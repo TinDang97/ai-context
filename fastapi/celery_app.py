@@ -9,7 +9,7 @@ celery = Celery(
     "ai_context",
     broker=_redis_url,
     backend=_redis_url,
-    include=["tasks.ingest", "tasks.extraction"],
+    include=["tasks.ingest", "tasks.extraction", "tasks.assist"],
 )
 
 celery.conf.update(
@@ -21,5 +21,6 @@ celery.conf.update(
     task_routes={
         "tasks.ingest.*": {"queue": "ingest"},
         "tasks.extraction.*": {"queue": "extraction"},
+        "tasks.assist.*": {"queue": "assist"},
     },
 )
