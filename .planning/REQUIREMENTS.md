@@ -23,11 +23,11 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Agent Assist
 
-- [ ] **ASSIST-01**: Agent sees a customer context card when opening a conversation — includes name, channel history, inferred tier, and summary of past issues
-- [ ] **ASSIST-02**: Live sentiment indicator updates after each customer message — frustration/satisfaction level visible to agent throughout the conversation
-- [ ] **ASSIST-03**: Claude generates 2-3 suggested responses based on the current conversation context, updated per agent turn
-- [ ] **ASSIST-04**: Claude surfaces next-best-action prompts (e.g. "Offer refund", "Escalate to L2", "Send KB article") appropriate to the conversation state
-- [ ] **ASSIST-05**: Auto-generated conversation summary is available — updated as the conversation progresses
+- [x] **ASSIST-01**: Agent sees a customer context card when opening a conversation — includes name, channel history, inferred tier, and summary of past issues
+- [x] **ASSIST-02**: Live sentiment indicator updates after each customer message — frustration/satisfaction level visible to agent throughout the conversation
+- [x] **ASSIST-03**: Claude generates 2-3 suggested responses based on the current conversation context, updated per agent turn
+- [x] **ASSIST-04**: Claude surfaces next-best-action prompts (e.g. "Offer refund", "Escalate to L2", "Send KB article") appropriate to the conversation state
+- [x] **ASSIST-05**: Auto-generated conversation summary is available — updated as the conversation progresses
 
 ### Widget
 
@@ -87,11 +87,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 | INGEST-03 | Phase 2 | Complete |
 | INGEST-04 | Phase 2 | Complete |
 | INGEST-05 | Phase 2 | Complete |
-| ASSIST-01 | Phase 3 | Pending |
-| ASSIST-02 | Phase 3 | Pending |
-| ASSIST-03 | Phase 3 | Pending |
-| ASSIST-04 | Phase 3 | Pending |
-| ASSIST-05 | Phase 3 | Pending |
+| ASSIST-01 | Phase 3 | Complete |
+| ASSIST-02 | Phase 3 | Complete |
+| ASSIST-03 | Phase 3 | Complete |
+| ASSIST-04 | Phase 3 | Complete |
+| ASSIST-05 | Phase 3 | Complete |
 | WIDGET-01 | Phase 4 | Pending |
 | WIDGET-02 | Phase 4 | Pending |
 | WIDGET-03 | Phase 4 | Pending |
