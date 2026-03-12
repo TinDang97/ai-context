@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-agent-assist-pipeline 03-02-PLAN.md
-last_updated: "2026-03-12T09:11:44.741Z"
+stopped_at: "Completed 03-agent-assist-pipeline 03-03-PLAN.md (awaiting checkpoint:human-verify Task 2)"
+last_updated: "2026-03-12T09:18:24.289Z"
 last_activity: 2026-03-12 — Phase 2 Plan 02 complete (webhook receiver + conversation buffer)
 progress:
   total_phases: 6
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 10
-  completed_plans: 9
+  completed_plans: 10
   percent: 71
 ---
 
@@ -63,6 +63,7 @@ Progress: [███████░░░] 71%
 | Phase 02-ingestion-pipeline P04 | 3 | 2 tasks | 4 files |
 | Phase 03-agent-assist-pipeline P01 | 20 | 2 tasks | 8 files |
 | Phase 03-agent-assist-pipeline P02 | 9 | 2 tasks | 10 files |
+| Phase 03-agent-assist-pipeline P03 | 12 | 1 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -105,6 +106,9 @@ Recent decisions affecting current work:
 - [Phase 03-agent-assist-pipeline]: _redis_override keyword parameter in assist_event_generator enables fakeredis injection for test isolation without monkeypatching aioredis module
 - [Phase 03-agent-assist-pipeline]: fakeredis.FakeServer shared between publisher and subscriber clients enables cross-client pub/sub in tests
 - [Phase 03-agent-assist-pipeline]: conversation_status_changed resolved publishes close event to assist:{id} pub/sub so SSE connections terminate cleanly without polling
+- [Phase 03-agent-assist-pipeline]: Module-level langfuse = Langfuse() client used — auto-configures or no-ops, avoids per-call construction overhead
+- [Phase 03-agent-assist-pipeline]: trace_id validated as 32-char lowercase hex before TraceContext construction — prevents ValueError crash when Langfuse is disabled or trace_id is arbitrary
+- [Phase 03-agent-assist-pipeline]: run_assist_pipeline accepts optional trace_id to link Celery task span to upstream webhook trace for end-to-end Langfuse visibility
 
 ### Roadmap Evolution
 
@@ -122,6 +126,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-12T09:11:44.738Z
-Stopped at: Completed 03-agent-assist-pipeline 03-02-PLAN.md
+Last session: 2026-03-12T09:18:11.137Z
+Stopped at: Completed 03-agent-assist-pipeline 03-03-PLAN.md (awaiting checkpoint:human-verify Task 2)
 Resume file: None
