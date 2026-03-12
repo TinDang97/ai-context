@@ -15,11 +15,11 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Ingestion
 
-- [ ] **INGEST-01**: System receives Chatwoot webhook events via FastAPI and validates HMAC signature before processing
-- [ ] **INGEST-02**: Duplicate webhook events are deduplicated using Redis idempotency keys — the same event never triggers two profile updates
+- [x] **INGEST-01**: System receives Chatwoot webhook events via FastAPI and validates HMAC signature before processing
+- [x] **INGEST-02**: Duplicate webhook events are deduplicated using Redis idempotency keys — the same event never triggers two profile updates
 - [ ] **INGEST-03**: Gemini extracts structured customer context (name, intent, issue category, sentiment, key facts) from chat and email conversation text
 - [ ] **INGEST-04**: Voice call audio is transcribed via Gemini Audio and the transcript fed into the same extraction pipeline as text channels
-- [ ] **INGEST-05**: Customer profile is persisted in PostgreSQL and upserted on every new conversation event — one profile per customer across all channels
+- [x] **INGEST-05**: Customer profile is persisted in PostgreSQL and upserted on every new conversation event — one profile per customer across all channels
 
 ### Agent Assist
 
@@ -82,11 +82,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 | INFRA-01 | Phase 1 | Complete |
 | INFRA-02 | Phase 1 | Complete |
 | INFRA-03 | Phase 1 | Complete |
-| INGEST-01 | Phase 2 | Pending |
-| INGEST-02 | Phase 2 | Pending |
+| INGEST-01 | Phase 2 | Complete |
+| INGEST-02 | Phase 2 | Complete |
 | INGEST-03 | Phase 2 | Pending |
 | INGEST-04 | Phase 2 | Pending |
-| INGEST-05 | Phase 2 | Pending |
+| INGEST-05 | Phase 2 | Complete |
 | ASSIST-01 | Phase 3 | Pending |
 | ASSIST-02 | Phase 3 | Pending |
 | ASSIST-03 | Phase 3 | Pending |
