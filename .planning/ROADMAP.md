@@ -45,12 +45,13 @@ Plans:
   3. After a chat or email conversation, a PostgreSQL record exists for the customer containing name, intent, issue category, sentiment, and key facts extracted by Gemini
   4. After a voice call, a transcript exists in the system and the same extraction pipeline produces a structured profile record identical in schema to text-channel records
   5. Sending multiple Chatwoot events for the same customer results in one updated profile row — not duplicate rows
-**Plans**: TBD
+**Plans**: 4 plans
 
 Plans:
-- [ ] 02-01: FastAPI webhook receiver (HMAC verification, Redis deduplication, Celery enqueue)
-- [ ] 02-02: Langflow Flow A — Gemini 2.5 Flash extraction pipeline with PostgreSQL profile upsert
-- [ ] 02-03: Gemini Audio transcription adapter and voice routing through Flow A
+- [ ] 02-01-PLAN.md — Foundation: dependencies, DB models (CustomerProfile + FailedExtraction), Celery app config, HMAC verifier, Redis deduplication with tests
+- [ ] 02-02-PLAN.md — Webhook receiver: FastAPI endpoint, conversation message buffer, Celery ingest tasks, docker-compose worker service
+- [ ] 02-03-PLAN.md — Extraction pipeline: Gemini 2.5 Flash structured extraction, Langflow client, profile upsert with merge semantics, extraction Celery task
+- [ ] 02-04-PLAN.md — Voice adapter: Gemini Audio transcription, voice routing through extraction pipeline
 
 ### Phase 3: Agent Assist Pipeline
 **Goal**: Claude generates a customer context card, live sentiment, suggested responses, and action prompts for every active conversation — streamed to agents with p95 latency under 3 seconds
@@ -105,7 +106,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Infrastructure | 3/3 | Complete   | 2026-03-12 |
-| 2. Ingestion Pipeline | 0/3 | Not started | - |
+| 2. Ingestion Pipeline | 0/4 | Not started | - |
 | 3. Agent Assist Pipeline | 0/3 | Not started | - |
 | 4. Agent Widget | 0/2 | Not started | - |
 | 5. CRM Enrichment | 0/2 | Not started | - |
