@@ -39,13 +39,11 @@ describe("SuggestedResponses", () => {
   });
 
   it("shows 'Copied!' feedback after clicking a card", async () => {
-    vi.useFakeTimers();
     render(<SuggestedResponses responses={mockResponses} stale={false} />);
     const firstCard = screen.getByText("I understand your concern").closest("[data-testid='response-card']");
     fireEvent.click(firstCard!);
     await waitFor(() => {
       expect(screen.getByText("Copied!")).toBeInTheDocument();
     });
-    vi.useRealTimers();
   });
 });

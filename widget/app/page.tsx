@@ -1,7 +1,13 @@
+"use client";
+
+import { useAssistStream } from "@/hooks/useAssistStream";
+import { AssistPanel } from "@/components/AssistPanel";
+
 export default function Home() {
+  const state = useAssistStream();
   return (
-    <div className="flex items-center justify-center h-screen">
-      <p className="text-sm text-muted-foreground">AI Assist</p>
+    <div className="h-screen overflow-hidden">
+      <AssistPanel state={state} />
     </div>
   );
 }
