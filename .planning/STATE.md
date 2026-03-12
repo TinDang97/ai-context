@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-agent-assist-pipeline 03-01-PLAN.md
-last_updated: "2026-03-12T09:00:33.562Z"
+stopped_at: Completed 03-agent-assist-pipeline 03-02-PLAN.md
+last_updated: "2026-03-12T09:11:44.741Z"
 last_activity: 2026-03-12 — Phase 2 Plan 02 complete (webhook receiver + conversation buffer)
 progress:
   total_phases: 6
   completed_phases: 2
   total_plans: 10
-  completed_plans: 8
+  completed_plans: 9
   percent: 71
 ---
 
@@ -62,6 +62,7 @@ Progress: [███████░░░] 71%
 | Phase 02-ingestion-pipeline P03 | 4 | 2 tasks | 6 files |
 | Phase 02-ingestion-pipeline P04 | 3 | 2 tasks | 4 files |
 | Phase 03-agent-assist-pipeline P01 | 20 | 2 tasks | 8 files |
+| Phase 03-agent-assist-pipeline P02 | 9 | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -101,6 +102,9 @@ Recent decisions affecting current work:
 - [Phase 03-agent-assist-pipeline]: run_assist_flow re-exported at module level in assist_service.py to enable unittest.mock.patch without local-import workarounds
 - [Phase 03-agent-assist-pipeline]: infer_tier falls back to profile.sentiment when channel_history entries lack 'sentiment' key
 - [Phase 03-agent-assist-pipeline]: ASSIST_MODE fallback mirrors EXTRACTION_MODE pattern: langflow when flow ID set, anthropic otherwise
+- [Phase 03-agent-assist-pipeline]: _redis_override keyword parameter in assist_event_generator enables fakeredis injection for test isolation without monkeypatching aioredis module
+- [Phase 03-agent-assist-pipeline]: fakeredis.FakeServer shared between publisher and subscriber clients enables cross-client pub/sub in tests
+- [Phase 03-agent-assist-pipeline]: conversation_status_changed resolved publishes close event to assist:{id} pub/sub so SSE connections terminate cleanly without polling
 
 ### Roadmap Evolution
 
@@ -118,6 +122,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-12T09:00:33.560Z
-Stopped at: Completed 03-agent-assist-pipeline 03-01-PLAN.md
+Last session: 2026-03-12T09:11:44.738Z
+Stopped at: Completed 03-agent-assist-pipeline 03-02-PLAN.md
 Resume file: None
