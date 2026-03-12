@@ -31,9 +31,9 @@ Decimal phases appear between their surrounding integers in numeric order.
 **Plans**: 3 plans
 
 Plans:
-- [ ] 01-01-PLAN.md — Docker Compose stack with all services, FastAPI skeleton, health checks, Makefile, env files, and Wave 0 test scaffolding
-- [ ] 01-02-PLAN.md — Langflow hardening verification (network isolation, API key enforcement, CVE mitigation smoke tests)
-- [ ] 01-03-PLAN.md — Chatwoot Dashboard App iframe spike (postMessage validation, resize behavior, context injection, human verification)
+- [x] 01-01-PLAN.md — Docker Compose stack with all services, FastAPI skeleton, health checks, Makefile, env files, and Wave 0 test scaffolding
+- [x] 01-02-PLAN.md — Langflow hardening verification (network isolation, API key enforcement, CVE mitigation smoke tests)
+- [x] 01-03-PLAN.md — Chatwoot Dashboard App iframe spike (postMessage validation, resize behavior, context injection, human verification)
 
 ### Phase 2: Ingestion Pipeline
 **Goal**: Chatwoot webhook events are received, deduplicated, and converted into persistent customer profiles via Gemini extraction — covering chat, email, and voice channels
