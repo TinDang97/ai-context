@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: in-progress
-stopped_at: Completed 01-infrastructure-01-PLAN.md
-last_updated: "2026-03-12T05:42:59.883Z"
-last_activity: 2026-03-08 — Roadmap created from requirements and research
+status: executing
+stopped_at: Completed 01-infrastructure-02-PLAN.md
+last_updated: "2026-03-12T05:48:18.785Z"
+last_activity: 2026-03-12 — 01-02-PLAN.md completed (Langflow hardening verification tests + smoke test script)
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 3
-  completed_plans: 1
-  percent: 0
+  completed_plans: 2
+  percent: 33
 ---
 
 # Project State
@@ -26,11 +26,11 @@ See: .planning/PROJECT.md (updated 2026-03-08)
 ## Current Position
 
 Phase: 1 of 5 (Infrastructure)
-Plan: 1 of 3 in current phase
+Plan: 2 of 3 in current phase
 Status: In Progress
-Last activity: 2026-03-12 — 01-01-PLAN.md completed (docker-compose stack + FastAPI skeleton)
+Last activity: 2026-03-12 — 01-02-PLAN.md completed (Langflow hardening verification tests + smoke test script)
 
-Progress: [███░░░░░░░] 33%
+Progress: [███████░░░] 67%
 
 ## Performance Metrics
 
@@ -54,6 +54,7 @@ Progress: [███░░░░░░░] 33%
 | Phase 06-project-proposal P02 | 4 | 2 tasks | 1 files |
 | Phase 06-project-proposal P03 | 2 | 2 tasks | 5 files |
 | Phase 01-infrastructure P01 | 3 | 2 tasks | 15 files |
+| Phase 01-infrastructure P02 | 3 | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -76,6 +77,8 @@ Recent decisions affecting current work:
 - [Phase 01-infrastructure]: Nginx is the single external gateway — only container with port 80 exposed
 - [Phase 01-infrastructure]: PostgreSQL single shared instance with separate databases (chatwoot_db, langflow_db, app_db)
 - [Phase 01-infrastructure]: pytest-asyncio asyncio_mode=auto with ASGITransport pattern for FastAPI test client
+- [Phase 01-infrastructure]: Infrastructure-as-code tests parse files directly (no running stack required) — catches configuration drift early in CI
+- [Phase 01-infrastructure]: packaging.Version used for semver comparison in image version test — handles pre-release tags like 1.8.0-rc1
 
 ### Roadmap Evolution
 
@@ -93,6 +96,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-12T05:42:59.881Z
-Stopped at: Completed 01-infrastructure-01-PLAN.md
+Last session: 2026-03-12T05:48:18.784Z
+Stopped at: Completed 01-infrastructure-02-PLAN.md
 Resume file: None
