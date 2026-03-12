@@ -143,6 +143,19 @@ services:
       - internal
     restart: unless-stopped
 
+  widget:
+    build: ./widget
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/widget || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - internal
+      - proxy
+    restart: unless-stopped
+
   nginx:
     image: nginx:1.25-alpine
     ports:
@@ -153,6 +166,8 @@ services:
       chatwoot:
         condition: service_healthy
       fastapi:
+        condition: service_healthy
+      widget:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:80/ || exit 1"]
