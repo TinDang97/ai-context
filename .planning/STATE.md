@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: "Completed 03-agent-assist-pipeline 03-03-PLAN.md (awaiting checkpoint:human-verify Task 2)"
-last_updated: "2026-03-12T09:18:24.289Z"
+stopped_at: Completed 03-agent-assist-pipeline 03-03-PLAN.md (all tasks done, human verified)
+last_updated: "2026-03-12T11:17:56.840Z"
 last_activity: 2026-03-12 — Phase 2 Plan 02 complete (webhook receiver + conversation buffer)
 progress:
   total_phases: 6
@@ -64,6 +64,7 @@ Progress: [███████░░░] 71%
 | Phase 03-agent-assist-pipeline P01 | 20 | 2 tasks | 8 files |
 | Phase 03-agent-assist-pipeline P02 | 9 | 2 tasks | 10 files |
 | Phase 03-agent-assist-pipeline P03 | 12 | 1 tasks | 4 files |
+| Phase 03-agent-assist-pipeline P03 | 20 | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -109,6 +110,9 @@ Recent decisions affecting current work:
 - [Phase 03-agent-assist-pipeline]: Module-level langfuse = Langfuse() client used — auto-configures or no-ops, avoids per-call construction overhead
 - [Phase 03-agent-assist-pipeline]: trace_id validated as 32-char lowercase hex before TraceContext construction — prevents ValueError crash when Langfuse is disabled or trace_id is arbitrary
 - [Phase 03-agent-assist-pipeline]: run_assist_pipeline accepts optional trace_id to link Celery task span to upstream webhook trace for end-to-end Langfuse visibility
+- [Phase 03-agent-assist-pipeline]: AsyncAnthropic replaces sync Anthropic() in langflow_client.py — sync client blocks event loop under concurrent asyncio.gather calls
+- [Phase 03-agent-assist-pipeline]: messages.create with JSON schema in system prompt replaces messages.parse + output_format — enables ANTHROPIC_BASE_URL provider flexibility (Ollama, OpenRouter)
+- [Phase 03-agent-assist-pipeline]: LATENCY_MAX_CONCURRENT semaphore and LATENCY_P95_TARGET env vars parameterize latency integration test for configurable load and threshold testing
 
 ### Roadmap Evolution
 
@@ -126,6 +130,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-12T09:18:11.137Z
-Stopped at: Completed 03-agent-assist-pipeline 03-03-PLAN.md (awaiting checkpoint:human-verify Task 2)
+Last session: 2026-03-12T11:17:56.838Z
+Stopped at: Completed 03-agent-assist-pipeline 03-03-PLAN.md (all tasks done, human verified)
 Resume file: None
