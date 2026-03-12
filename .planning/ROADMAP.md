@@ -1,0 +1,124 @@
+# Roadmap: AI Context — Customer Intelligence Platform
+
+## Overview
+
+The platform is built in five sequential phases where each phase's output is the prerequisite for the next. Infrastructure comes first because Langflow cannot be migrated from SQLite to PostgreSQL after flows are stored. Ingestion comes second because no assist pipeline can run without at least one customer profile in the store. The agent assist pipeline comes third because the widget must wire to real streaming data, not a mock. The widget comes fourth as the only surface agents touch directly. CRM enrichment comes last because writing back to Twenty CRM is only safe after the extraction pipeline is validated on real data.
+
+## Phases
+
+**Phase Numbering:**
+- Integer phases (1, 2, 3): Planned milestone work
+- Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
+
+Decimal phases appear between their surrounding integers in numeric order.
+
+- [ ] **Phase 1: Infrastructure** - Docker Compose stack with all services running, Langflow hardened, and Chatwoot Dashboard App embedding validated
+- [ ] **Phase 2: Ingestion Pipeline** - Chatwoot webhook events flow into persistent customer profiles via Gemini extraction (chat, email, voice)
+- [ ] **Phase 3: Agent Assist Pipeline** - Claude generates real-time context cards, sentiment, suggested responses, and action prompts streamed to agents via SSE
+- [ ] **Phase 4: Agent Widget** - Embedded Chatwoot sidebar panel renders all assist outputs progressively with graceful degradation
+- [ ] **Phase 5: CRM Enrichment** - Extracted customer profiles written back to Twenty CRM as a non-blocking background flow
+
+## Phase Details
+
+### Phase 1: Infrastructure
+**Goal**: The complete self-hosted stack is running from a single command, Langflow is secured against known CVEs, and the Chatwoot widget embedding mechanism is validated before any UI work begins
+**Depends on**: Nothing (first phase)
+**Requirements**: INFRA-01, INFRA-02, INFRA-03
+**Success Criteria** (what must be TRUE):
+  1. Running `docker compose up` starts all services (Chatwoot, Langflow, PostgreSQL, Redis, FastAPI, Nginx) and they pass health checks
+  2. Langflow is accessible only from the internal Docker network — any direct external request to the Langflow API is refused
+  3. A test Chatwoot Dashboard App iframe loads in the agent sidebar, receives a `postMessage` from Chatwoot, and resizes correctly — confirming the embedding mechanism works before the widget is built
+**Plans**: 3 plans
+
+Plans:
+- [ ] 01-01-PLAN.md — Docker Compose stack with all services, FastAPI skeleton, health checks, Makefile, env files, and Wave 0 test scaffolding
+- [ ] 01-02-PLAN.md — Langflow hardening verification (network isolation, API key enforcement, CVE mitigation smoke tests)
+- [ ] 01-03-PLAN.md — Chatwoot Dashboard App iframe spike (postMessage validation, resize behavior, context injection, human verification)
+
+### Phase 2: Ingestion Pipeline
+**Goal**: Chatwoot webhook events are received, deduplicated, and converted into persistent customer profiles via Gemini extraction — covering chat, email, and voice channels
+**Depends on**: Phase 1
+**Requirements**: INGEST-01, INGEST-02, INGEST-03, INGEST-04, INGEST-05
+**Success Criteria** (what must be TRUE):
+  1. A Chatwoot chat or email message triggers a webhook call that is HMAC-verified and enqueued within 200ms — the sender receives a 200 response immediately
+  2. Sending the same webhook event twice results in exactly one profile update — the second event is silently dropped via Redis idempotency
+  3. After a chat or email conversation, a PostgreSQL record exists for the customer containing name, intent, issue category, sentiment, and key facts extracted by Gemini
+  4. After a voice call, a transcript exists in the system and the same extraction pipeline produces a structured profile record identical in schema to text-channel records
+  5. Sending multiple Chatwoot events for the same customer results in one updated profile row — not duplicate rows
+**Plans**: TBD
+
+Plans:
+- [ ] 02-01: FastAPI webhook receiver (HMAC verification, Redis deduplication, Celery enqueue)
+- [ ] 02-02: Langflow Flow A — Gemini 2.5 Flash extraction pipeline with PostgreSQL profile upsert
+- [ ] 02-03: Gemini Audio transcription adapter and voice routing through Flow A
+
+### Phase 3: Agent Assist Pipeline
+**Goal**: Claude generates a customer context card, live sentiment, suggested responses, and action prompts for every active conversation — streamed to agents with p95 latency under 3 seconds
+**Depends on**: Phase 2
+**Requirements**: ASSIST-01, ASSIST-02, ASSIST-03, ASSIST-04, ASSIST-05
+**Success Criteria** (what must be TRUE):
+  1. When an agent opens a conversation, a context card appears containing the customer's name, channel history, inferred tier, and past issue summary — sourced from the persisted profile
+  2. After each customer message, the sentiment indicator updates — visible frustration or satisfaction level reflects the current message, not a stale value
+  3. After each agent turn, 2-3 Claude-drafted reply suggestions appear that are contextually appropriate to the current conversation state
+  4. Next-best-action prompts (e.g. "Offer refund", "Escalate to L2", "Send KB article") are visible and appropriate to the conversation's current intent
+  5. A conversation summary is available and reflects the current state of the conversation — updated progressively, not just at conversation end
+**Plans**: TBD
+
+Plans:
+- [ ] 03-01: Langflow Flow C — Claude Sonnet 4.6 streaming assist with sliding context window and prompt caching
+- [ ] 03-02: FastAPI SSE hub — Redis pub/sub fan-out to agent browser connections with reconnect handling
+- [ ] 03-03: Latency validation — p95 < 3s under 10 concurrent conversations with Langfuse instrumentation
+
+### Phase 4: Agent Widget
+**Goal**: Agents see all assist outputs inside the Chatwoot sidebar without leaving their workspace — rendering progressively and showing a degraded state when the pipeline is unavailable
+**Depends on**: Phase 3
+**Requirements**: WIDGET-01, WIDGET-02, WIDGET-03
+**Success Criteria** (what must be TRUE):
+  1. After enabling the Dashboard App in Chatwoot, the agent sidebar shows the assist panel without any additional setup — embedded via the iframe mechanism validated in Phase 1
+  2. When an agent opens a conversation, the customer context card appears immediately from cache; sentiment and suggestions stream in as Claude responds — agents never wait for a full page load
+  3. When the AI pipeline is unavailable, the panel shows the last-known state with a visible degraded indicator — not a blank panel or spinner
+**Plans**: TBD
+
+Plans:
+- [ ] 04-01: Next.js Dashboard App with postMessage listener, SSE client, and progressive rendering
+- [ ] 04-02: Graceful degradation state and visual degraded indicator
+
+### Phase 5: CRM Enrichment
+**Goal**: Extracted customer profiles are written back to Twenty CRM after each conversation, linking Chatwoot records to CRM contacts, without ever blocking the real-time assist pipeline
+**Depends on**: Phase 4
+**Requirements**: CRM-01, CRM-02, CRM-03
+**Success Criteria** (what must be TRUE):
+  1. After a conversation ends, the corresponding Twenty CRM contact record is updated with extracted attributes (inferred tier, issue history, sentiment trend) — visible in the CRM without manual entry
+  2. The Chatwoot conversation URL or ID is stored on the Twenty CRM contact record — an agent can navigate from CRM to the Chatwoot conversation directly
+  3. CRM writes never delay the context card or suggested responses visible to the agent — the enrichment flow runs entirely in the background on a separate Celery queue
+**Plans**: TBD
+
+Plans:
+- [ ] 05-01: Langflow Flow B — Gemini background enrichment and Twenty CRM write-back via GraphQL
+- [ ] 05-02: Chatwoot conversation linking to Twenty CRM contact records with idempotent writes
+
+## Progress
+
+**Execution Order:**
+Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
+
+| Phase | Plans Complete | Status | Completed |
+|-------|----------------|--------|-----------|
+| 1. Infrastructure | 0/3 | Planning complete | - |
+| 2. Ingestion Pipeline | 0/3 | Not started | - |
+| 3. Agent Assist Pipeline | 0/3 | Not started | - |
+| 4. Agent Widget | 0/2 | Not started | - |
+| 5. CRM Enrichment | 0/2 | Not started | - |
+
+### Phase 6: Project Proposal — executive summary, feature overview, architecture overview, and implementation roadmap with ballpark cost estimates (dev, infra, AI API, licensing) delivered as a Marp document and slide deck for customer, technical, and business stakeholders
+
+**Goal:** A single Marp Markdown file that renders as both a shareable PDF proposal and an interactive HTML slide deck — covering executive summary, feature overview, architecture diagrams, implementation roadmap (Gantt), and ballpark cost estimates — reviewed and approved by human stakeholders before execution begins
+**Requirements**: PROP-01, PROP-02, PROP-03, PROP-04, PROP-05, PROP-06, PROP-07, PROP-08
+**Depends on:** Phase 5
+**Plans:** 3/4 plans executed
+
+Plans:
+- [ ] 06-01-PLAN.md — Marp document scaffold: proposal.md skeleton (24 slides) + four Mermaid .mmd diagram sources
+- [ ] 06-02-PLAN.md — Business content: executive summary slides 3-5 + business stakeholder section slides 7-11 with cost comparison
+- [ ] 06-03-PLAN.md — Technical content: render .mmd to SVG via mmdc, embed diagrams, author technical + roadmap slides
+- [ ] 06-04-PLAN.md — Dual export (PDF + HTML) + human visual review checkpoint
