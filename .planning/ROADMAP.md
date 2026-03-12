@@ -78,11 +78,11 @@ Plans:
   1. After enabling the Dashboard App in Chatwoot, the agent sidebar shows the assist panel without any additional setup — embedded via the iframe mechanism validated in Phase 1
   2. When an agent opens a conversation, the customer context card appears immediately from cache; sentiment and suggestions stream in as Claude responds — agents never wait for a full page load
   3. When the AI pipeline is unavailable, the panel shows the last-known state with a visible degraded indicator — not a blank panel or spinner
-**Plans**: TBD
+**Plans**: 2 plans
 
 Plans:
-- [ ] 04-01: Next.js Dashboard App with postMessage listener, SSE client, and progressive rendering
-- [ ] 04-02: Graceful degradation state and visual degraded indicator
+- [ ] 04-01-PLAN.md — Next.js scaffold, TypeScript types, useAssistStream hook, Dockerfile, docker-compose widget service, Nginx proxy
+- [ ] 04-02-PLAN.md — UI components (AssistPanel, ContextCard, SentimentBadge, SuggestedResponses, NextBestActions, ConversationSummary, SkeletonPanel, DegradedBanner), page wiring, human verification
 
 ### Phase 5: CRM Enrichment
 **Goal**: Extracted customer profiles are written back to Twenty CRM after each conversation, linking Chatwoot records to CRM contacts, without ever blocking the real-time assist pipeline
