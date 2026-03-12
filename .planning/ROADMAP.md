@@ -63,12 +63,12 @@ Plans:
   3. After each agent turn, 2-3 Claude-drafted reply suggestions appear that are contextually appropriate to the current conversation state
   4. Next-best-action prompts (e.g. "Offer refund", "Escalate to L2", "Send KB article") are visible and appropriate to the conversation's current intent
   5. A conversation summary is available and reflects the current state of the conversation — updated progressively, not just at conversation end
-**Plans**: TBD
+**Plans**: 3 plans
 
 Plans:
-- [ ] 03-01: Langflow Flow C — Claude Sonnet 4.6 streaming assist with sliding context window and prompt caching
-- [ ] 03-02: FastAPI SSE hub — Redis pub/sub fan-out to agent browser connections with reconnect handling
-- [ ] 03-03: Latency validation — p95 < 3s under 10 concurrent conversations with Langfuse instrumentation
+- [ ] 03-01-PLAN.md — Assist schemas, Claude Sonnet 4.6 structured output service with prompt caching, context card REST endpoint, inferred tier heuristic
+- [ ] 03-02-PLAN.md — SSE hub (Redis pub/sub to EventSourceResponse), Celery assist task, webhook dispatch, dedicated assist worker
+- [ ] 03-03-PLAN.md — Langfuse instrumentation, p95 latency validation under 10 concurrent conversations, human verification
 
 ### Phase 4: Agent Widget
 **Goal**: Agents see all assist outputs inside the Chatwoot sidebar without leaving their workspace — rendering progressively and showing a degraded state when the pipeline is unavailable
