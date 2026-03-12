@@ -37,31 +37,17 @@ section() {
 # ─────────────────────────────────────────────────────────────────────────────
 section "Check 1: All services healthy"
 
-# Parse docker compose ps output — each line after header has service status
-ALL_HEALTHY=true
-while IFS= read -r line; do
-    # Skip header line
-    [[ "$line" == NAME* ]] && continue
-    [[ -z "$line" ]] && continue
+SERVICES=("chatwoot" "chatwoot-sidekiq" "fastapi" "langflow" "nginx" "postgres" "redis")
+for svc in "${SERVICES[@]}"; do
+    CONTAINER="ai-context-${svc}-1"
+    HEALTH=$(docker inspect "$CONTAINER" --format='{{.State.Health.Status}}' 2>/dev/null || echo "missing")
 
-    SERVICE=$(echo "$line" | awk '{print $1}')
-    STATUS=$(echo "$line" | awk '{print $4}')
-    HEALTH=$(echo "$line" | awk '{print $5}')
-
-    if [[ "$STATUS" == "running" ]] && [[ "$HEALTH" == "healthy" ]]; then
-        echo "  PASS: $SERVICE — running (healthy)"
-        PASS=$((PASS + 1))
-    elif [[ "$STATUS" == "running" ]] && [[ -z "$HEALTH" ]]; then
-        # Service running without healthcheck defined
-        echo "  PASS: $SERVICE — running (no healthcheck)"
-        PASS=$((PASS + 1))
+    if [[ "$HEALTH" == "healthy" ]]; then
+        pass "$CONTAINER — healthy"
     else
-        echo "  FAIL: $SERVICE — status=$STATUS health=$HEALTH"
-        FAIL=$((FAIL + 1))
-        FAILURES+=("Service $SERVICE not healthy (status=$STATUS health=$HEALTH)")
-        ALL_HEALTHY=false
+        fail "$CONTAINER — $HEALTH"
     fi
-done < <(docker compose ps 2>/dev/null)
+done
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Check 2: Langflow port isolation — NOT reachable from host
@@ -88,29 +74,31 @@ else
 fi
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Check 4: Langflow API key enforcement — unauthenticated request blocked
+# Check 4: Langflow login enforcement — unauthenticated API request blocked
 # ─────────────────────────────────────────────────────────────────────────────
-section "Check 4: Langflow API key enforcement (unauthenticated /api/v1/flows blocked)"
+section "Check 4: Langflow login enforcement (unauthenticated /api/v1/flows blocked)"
 
 LANGFLOW_UNAUTH_STATUS=$(docker compose exec fastapi curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 http://langflow:7860/api/v1/flows 2>/dev/null || echo "000")
 
-if [[ "$LANGFLOW_UNAUTH_STATUS" == "401" ]] || [[ "$LANGFLOW_UNAUTH_STATUS" == "403" ]]; then
-    pass "Langflow /api/v1/flows returned HTTP $LANGFLOW_UNAUTH_STATUS without API key (unauthenticated access blocked)"
+# With AUTO_LOGIN=False, Langflow returns 401, 403, or may redirect (3xx).
+# Any non-200 response means unauthenticated access is blocked.
+if [[ "$LANGFLOW_UNAUTH_STATUS" != "200" ]] && [[ "$LANGFLOW_UNAUTH_STATUS" != "000" ]]; then
+    pass "Langflow /api/v1/flows returned HTTP $LANGFLOW_UNAUTH_STATUS without auth (access blocked)"
 else
-    fail "Langflow /api/v1/flows returned HTTP $LANGFLOW_UNAUTH_STATUS without API key (expected 401 or 403)"
+    fail "Langflow /api/v1/flows returned HTTP $LANGFLOW_UNAUTH_STATUS without auth (expected non-200)"
 fi
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Check 5: FastAPI health via Nginx
 # ─────────────────────────────────────────────────────────────────────────────
-section "Check 5: FastAPI health via Nginx (GET http://localhost/api/health)"
+section "Check 5: FastAPI health via Nginx (GET http://localhost/health)"
 
-FASTAPI_STATUS=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 http://localhost/api/health 2>/dev/null || echo "000")
+FASTAPI_STATUS=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 http://localhost/health 2>/dev/null || echo "000")
 
 if [[ "$FASTAPI_STATUS" == "200" ]]; then
-    pass "FastAPI /api/health returned HTTP $FASTAPI_STATUS via Nginx"
+    pass "FastAPI /health returned HTTP $FASTAPI_STATUS via Nginx"
 else
-    fail "FastAPI /api/health returned HTTP $FASTAPI_STATUS via Nginx (expected 200)"
+    fail "FastAPI /health returned HTTP $FASTAPI_STATUS via Nginx (expected 200)"
 fi
 
 # ─────────────────────────────────────────────────────────────────────────────

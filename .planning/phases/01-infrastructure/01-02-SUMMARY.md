@@ -70,7 +70,15 @@ Each task was committed atomically:
 1. **Task 1: Stack smoke test script** - `771c18f` (feat)
 2. **Task 2: Langflow hardening unit tests** - `c54179b` (test)
 
-**Plan metadata:** (docs commit follows)
+**Plan metadata:** `887a148` (docs: complete Langflow hardening verification plan)
+
+## Self-Check: PASSED
+
+- FOUND: scripts/smoke-test-stack.sh
+- FOUND: fastapi/tests/test_langflow_hardening.py
+- FOUND: .planning/phases/01-infrastructure/01-02-SUMMARY.md
+- FOUND: commit 771c18f (smoke test script)
+- FOUND: commit c54179b (hardening tests)
 
 ## Files Created/Modified
 

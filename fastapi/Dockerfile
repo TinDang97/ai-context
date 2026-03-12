@@ -23,6 +23,7 @@ WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 
 COPY main.py .
+COPY static/ ./static/
 
 ENV PATH="/app/.venv/bin:$PATH"
 
