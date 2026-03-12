@@ -1,0 +1,53 @@
+// TypeScript interfaces mirroring fastapi/services/assist_schemas.py exactly
+
+export interface ContextCardResponse {
+  name: string;
+  channel_history: Array<{ channel: string; conversation_id: number; timestamp: string }>;
+  inferred_tier: string; // "VIP" | "Returning" | "New"
+  past_issue_summary: string;
+}
+
+export interface SentimentResult {
+  label: "positive" | "neutral" | "negative" | "frustrated";
+  intensity: number; // 0.0–1.0
+  trend: "escalating" | "stable" | "improving";
+}
+
+export interface SuggestedResponse {
+  text: string;
+  tone: "empathetic" | "professional" | "casual";
+  confidence: number; // 0.0–1.0
+}
+
+export interface NextBestAction {
+  action: string;
+  reason: string;
+  priority: "high" | "medium" | "low";
+}
+
+export interface AssistResponse {
+  sentiment: SentimentResult;
+  suggested_responses: [SuggestedResponse, SuggestedResponse, SuggestedResponse]; // exactly 3
+  next_best_actions: NextBestAction[]; // 1-3
+  conversation_summary: string[]; // 3-5
+}
+
+export type AssistStatus = "idle" | "connecting" | "live" | "stale" | "degraded";
+
+export interface AssistState {
+  conversationId: number | null;
+  contextCard: ContextCardResponse | null;
+  assistData: AssistResponse | null;
+  status: AssistStatus;
+  lastUpdated: number | null;
+}
+
+// Discriminated union for reducer actions
+export type AssistAction =
+  | { type: "SET_CONVERSATION"; payload: number }
+  | { type: "SET_CONTEXT_CARD"; payload: ContextCardResponse }
+  | { type: "ASSIST_UPDATE"; payload: AssistResponse }
+  | { type: "SSE_ERROR" }
+  | { type: "SSE_CLOSED" }
+  | { type: "STARTUP_TIMEOUT" }
+  | { type: "RESET" };
