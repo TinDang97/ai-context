@@ -1,0 +1,3 @@
+CREATE DATABASE chatwoot_db;
+CREATE DATABASE langflow_db;
+CREATE DATABASE app_db;

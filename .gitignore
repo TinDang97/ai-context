@@ -205,3 +205,13 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+tmp/*
+
+# Docker Compose bind mount data directories
+data/
+
+# Actual env files with secrets — only .example files are committed
+*.env
+
+# Python cache
+*.pyc
