@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, Request, Response
 
 from services.deduplication import is_duplicate
 from services.hmac_verifier import verify_chatwoot_signature
+from tasks.assist import generate_assist
 from tasks.extraction import extract_voice_conversation
 from tasks.ingest import buffer_message_task, trigger_extraction_task
 
@@ -124,6 +125,7 @@ async def receive_chatwoot_webhook(
                         audio_url,
                         contact_meta,
                     )
+                    generate_assist.delay(conversation_id, contact_id)
                     return Response(content='{"status":"ok"}', media_type="application/json")
                 # No audio URL extractable — fall through to text path
                 logger.warning(
@@ -141,6 +143,7 @@ async def receive_chatwoot_webhook(
                 email,
                 name,
             )
+            generate_assist.delay(conversation_id, contact_id)
             return Response(content='{"status":"ok"}', media_type="application/json")
         else:
             # Outgoing or other message types — ignore
@@ -149,9 +152,13 @@ async def receive_chatwoot_webhook(
     elif event_type == "conversation_status_changed":
         status = payload.get("status", "")
         if status == "resolved":
-            conversation_id = payload.get("id", 0)
+            conversation_id = payload.get("conversation", {}).get("id") or payload.get("id", 0)
             contact_id = payload.get("meta", {}).get("sender", {}).get("id", 0)
             trigger_extraction_task.delay(conversation_id, contact_id)
+            # Publish close event to assist pub/sub so SSE connections terminate cleanly
+            close_event = json.dumps({"type": "close", "reason": "conversation_resolved"})
+            async with get_redis_client() as redis_client:
+                await redis_client.publish(f"assist:{conversation_id}", close_event)
             return Response(content='{"status":"ok"}', media_type="application/json")
         else:
             return Response(content='{"status":"ignored"}', media_type="application/json")

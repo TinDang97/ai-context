@@ -2,17 +2,19 @@
 
 Provides:
 - GET /api/v1/assist/{conversation_id}/context — context card (cached 60s)
+- GET /api/v1/assist/{conversation_id}/stream  — SSE stream of assist_update events
 """
 import logging
 import os
 from contextlib import asynccontextmanager
 
 import redis.asyncio as aioredis
-from fastapi import APIRouter
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
+from fastapi import APIRouter, Header
+from sse_starlette.sse import EventSourceResponse
 
 from services.assist_schemas import ContextCardResponse
 from services.assist_service import build_context_card
+from services.sse_hub import assist_event_generator
 
 logger = logging.getLogger(__name__)
 
@@ -75,3 +77,33 @@ async def get_context_card(conversation_id: int) -> ContextCardResponse:
         await redis_client.set(cache_key, card.model_dump_json(), ex=60)
 
     return card
+
+
+@router.get("/{conversation_id}/stream")
+async def stream_assist(
+    conversation_id: int,
+    last_event_id: str | None = Header(None, alias="Last-Event-ID"),
+) -> EventSourceResponse:
+    """Stream assist_update events for a conversation via Server-Sent Events.
+
+    Subscribes to the Redis pub/sub channel assist:{conversation_id} and
+    streams events to the connected agent browser. Supports reconnect via
+    the Last-Event-ID header — replays the last cached response on reconnect.
+
+    The X-Accel-Buffering: no header is critical — it disables Nginx proxy
+    buffering so SSE frames are flushed immediately to the browser.
+
+    Args:
+        conversation_id: Chatwoot conversation ID.
+        last_event_id: Value of the Last-Event-ID header sent by reconnecting clients.
+
+    Returns:
+        EventSourceResponse with assist_update events from Redis pub/sub.
+        Ping every 15s keeps the connection alive through Nginx proxy timeouts.
+    """
+    generator = assist_event_generator(conversation_id, last_event_id, _REDIS_URL)
+    return EventSourceResponse(
+        generator,
+        ping=15,
+        headers={"X-Accel-Buffering": "no"},
+    )

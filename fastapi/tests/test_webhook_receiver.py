@@ -87,10 +87,12 @@ class TestWebhookEndpoint:
         headers = _make_headers(webhook_secret, body)
 
         with patch("routers.webhooks.buffer_message_task") as mock_task, \
+             patch("routers.webhooks.generate_assist") as mock_assist, \
              patch("routers.webhooks.get_redis_client") as mock_redis:
             mock_redis.return_value.__aenter__ = AsyncMock(return_value=AsyncMock())
             mock_redis.return_value.__aexit__ = AsyncMock(return_value=None)
             mock_task.delay = MagicMock()
+            mock_assist.delay = MagicMock()
 
             # Patch is_duplicate to return False (not a duplicate)
             with patch("routers.webhooks.is_duplicate", return_value=False):
@@ -226,10 +228,12 @@ class TestWebhookEndpoint:
         headers = _make_headers(webhook_secret, body)
 
         with patch("routers.webhooks.buffer_message_task") as mock_task, \
+             patch("routers.webhooks.generate_assist") as mock_assist, \
              patch("routers.webhooks.get_redis_client") as mock_redis:
             mock_redis.return_value.__aenter__ = AsyncMock(return_value=AsyncMock())
             mock_redis.return_value.__aexit__ = AsyncMock(return_value=None)
             mock_task.delay = MagicMock()
+            mock_assist.delay = MagicMock()
 
             with patch("routers.webhooks.is_duplicate", return_value=False):
                 response = await client.post(
