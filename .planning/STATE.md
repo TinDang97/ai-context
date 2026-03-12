@@ -2,15 +2,15 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: planning
-stopped_at: Phase 1 context gathered
-last_updated: "2026-03-12T05:18:53.118Z"
+status: in-progress
+stopped_at: Completed 01-infrastructure-01-PLAN.md
+last_updated: "2026-03-12T05:42:59.883Z"
 last_activity: 2026-03-08 — Roadmap created from requirements and research
 progress:
   total_phases: 6
   completed_phases: 0
-  total_plans: 0
-  completed_plans: 0
+  total_plans: 3
+  completed_plans: 1
   percent: 0
 ---
 
@@ -26,33 +26,34 @@ See: .planning/PROJECT.md (updated 2026-03-08)
 ## Current Position
 
 Phase: 1 of 5 (Infrastructure)
-Plan: 0 of 3 in current phase
-Status: Ready to plan
-Last activity: 2026-03-08 — Roadmap created from requirements and research
+Plan: 1 of 3 in current phase
+Status: In Progress
+Last activity: 2026-03-12 — 01-01-PLAN.md completed (docker-compose stack + FastAPI skeleton)
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [███░░░░░░░] 33%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 0
-- Average duration: -
-- Total execution time: 0 hours
+- Total plans completed: 1
+- Average duration: 3 min
+- Total execution time: 0.05 hours
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| - | - | - | - |
+| 01-infrastructure | 1/3 | 3 min | 3 min |
 
 **Recent Trend:**
-- Last 5 plans: none yet
+- Last 5 plans: 01-01 (3 min)
 - Trend: -
 
 *Updated after each plan completion*
 | Phase 06-project-proposal P01 | 5 | 2 tasks | 5 files |
 | Phase 06-project-proposal P02 | 4 | 2 tasks | 1 files |
 | Phase 06-project-proposal P03 | 2 | 2 tasks | 5 files |
+| Phase 01-infrastructure P01 | 3 | 2 tasks | 15 files |
 
 ## Accumulated Context
 
@@ -71,6 +72,10 @@ Recent decisions affecting current work:
 - [Phase 06-project-proposal]: mmdc pnpm global install: puppeteer build scripts blocked but binary functional — no mermaid.live fallback needed
 - [Phase 06-project-proposal]: Marp SVG embed: Markdown image syntax (not HTML img tags) used for PDF reliability without --html flag
 - [Phase 06-project-proposal]: Dual-export from single proposal.md source (PDF + HTML) keeps content in sync without manual duplication
+- [Phase 01-infrastructure]: Langflow has no exposed ports and is not routed through Nginx — only FastAPI talks to it via internal Docker network
+- [Phase 01-infrastructure]: Nginx is the single external gateway — only container with port 80 exposed
+- [Phase 01-infrastructure]: PostgreSQL single shared instance with separate databases (chatwoot_db, langflow_db, app_db)
+- [Phase 01-infrastructure]: pytest-asyncio asyncio_mode=auto with ASGITransport pattern for FastAPI test client
 
 ### Roadmap Evolution
 
@@ -88,6 +93,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-12T05:18:53.115Z
-Stopped at: Phase 1 context gathered
-Resume file: .planning/phases/01-infrastructure/01-CONTEXT.md
+Last session: 2026-03-12T05:42:59.881Z
+Stopped at: Completed 01-infrastructure-01-PLAN.md
+Resume file: None
