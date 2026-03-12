@@ -9,6 +9,7 @@ Provides:
 import json
 from typing import Any
 
+from langfuse import Langfuse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +21,10 @@ from services.assist_schemas import AssistResponse, ContextCardResponse
 # This re-export also avoids a circular import: langflow_client imports assist_schemas
 # (assist_schemas has no dependency on langflow_client or assist_service).
 from services.langflow_client import run_assist_flow as run_assist_flow  # noqa: F401
+
+# Module-level Langfuse client. Auto-configures from LANGFUSE_SECRET_KEY,
+# LANGFUSE_PUBLIC_KEY, LANGFUSE_HOST env vars. When unset, it no-ops gracefully.
+langfuse = Langfuse()
 
 
 # ---------------------------------------------------------------------------
@@ -193,6 +198,7 @@ async def run_assist_pipeline(
     session: AsyncSession,
     conversation_id: int,
     contact_id: int,
+    trace_id: str | None = None,
 ) -> AssistResponse:
     """Run the full assist pipeline for a conversation turn.
 
@@ -209,39 +215,74 @@ async def run_assist_pipeline(
         session: Async SQLAlchemy session.
         conversation_id: Chatwoot conversation ID.
         contact_id: Chatwoot contact ID.
+        trace_id: Optional Langfuse trace ID to link this pipeline call to an upstream trace.
 
     Returns:
         Validated AssistResponse from Claude.
     """
-    # 1. Load CustomerProfile
-    result = await session.execute(
-        select(CustomerProfile).where(CustomerProfile.chatwoot_contact_id == contact_id)
-    )
-    profile: CustomerProfile | None = result.scalar_one_or_none()
+    from langfuse.types import TraceContext
 
-    # 2. Read messages from Redis buffer (LRANGE — read without draining)
-    buffer_key = f"conv:buffer:{conversation_id}"
-    raw_messages = await redis_client.lrange(buffer_key, 0, -1)
-    messages: list[dict] = [
-        json.loads(m.decode() if isinstance(m, bytes) else m) for m in raw_messages
-    ]
+    # Only construct TraceContext when Langfuse is enabled AND trace_id is a valid
+    # 32-char lowercase hex string (Langfuse requirement). Invalid IDs are silently
+    # dropped rather than crashing the pipeline.
+    trace_context: TraceContext | None = None
+    if trace_id and langfuse._tracing_enabled:
+        import re
+        if re.fullmatch(r"[0-9a-f]{32}", trace_id):
+            trace_context = TraceContext(trace_id=trace_id)
 
-    # 3. Load previous summary
-    summary_key = f"assist:summary:{conversation_id}"
-    raw_summary = await redis_client.get(summary_key)
-    previous_summary: str | None = None
-    if raw_summary:
-        previous_summary = raw_summary.decode() if isinstance(raw_summary, bytes) else raw_summary
+    with langfuse.start_as_current_observation(
+        name="assist_pipeline",
+        as_type="span",
+        trace_context=trace_context,
+        metadata={"conversation_id": conversation_id, "contact_id": contact_id},
+    ):
+        # 1. Load CustomerProfile + read Redis buffer/summary under load_context span
+        with langfuse.start_as_current_observation(name="load_context", as_type="span"):
+            result = await session.execute(
+                select(CustomerProfile).where(CustomerProfile.chatwoot_contact_id == contact_id)
+            )
+            profile: CustomerProfile | None = result.scalar_one_or_none()
 
-    # 4. Format sliding window
-    conversation_text = format_sliding_window(messages, previous_summary)
+            # 2. Read messages from Redis buffer (LRANGE — read without draining)
+            buffer_key = f"conv:buffer:{conversation_id}"
+            raw_messages = await redis_client.lrange(buffer_key, 0, -1)
+            messages: list[dict] = [
+                json.loads(m.decode() if isinstance(m, bytes) else m) for m in raw_messages
+            ]
 
-    # 5. Call Claude via run_assist_flow (imported at module level for patchability)
-    assist_response = await run_assist_flow(profile, messages=messages, previous_summary=previous_summary)
+            # 3. Load previous summary
+            summary_key = f"assist:summary:{conversation_id}"
+            raw_summary = await redis_client.get(summary_key)
+            previous_summary: str | None = None
+            if raw_summary:
+                previous_summary = raw_summary.decode() if isinstance(raw_summary, bytes) else raw_summary
 
-    # 6. Store updated summary in Redis (summarise the conversation_summary bullet points)
-    if assist_response.conversation_summary:
-        updated_summary = "\n".join(f"- {point}" for point in assist_response.conversation_summary)
-        await redis_client.set(summary_key, updated_summary)
+        # 4. Format sliding window (no I/O — runs outside timed spans)
+        format_sliding_window(messages, previous_summary)
+
+        # 5. Call Claude via run_assist_flow under claude_call generation span
+        with langfuse.start_as_current_observation(
+            name="claude_call",
+            as_type="generation",
+            input={"message_count": len(messages), "has_summary": previous_summary is not None},
+        ) as gen_span:
+            assist_response = await run_assist_flow(
+                profile, messages=messages, previous_summary=previous_summary
+            )
+            # Capture token usage if the response carries it
+            # run_assist_flow returns an AssistResponse (Pydantic) — usage lives on the raw
+            # anthropic response object which is not surfaced here. We update the span with
+            # a sentinel so the trace still shows an output shape.
+            if gen_span is not None:
+                langfuse.update_current_generation(
+                    output={"sentiment": assist_response.sentiment.label if assist_response.sentiment else None},
+                )
+
+        # 6. Store updated summary in Redis under redis_publish span
+        with langfuse.start_as_current_observation(name="redis_publish", as_type="span"):
+            if assist_response.conversation_summary:
+                updated_summary = "\n".join(f"- {point}" for point in assist_response.conversation_summary)
+                await redis_client.set(summary_key, updated_summary)
 
     return assist_response

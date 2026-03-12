@@ -35,7 +35,7 @@ _ASSIST_CACHE_TTL = 300  # seconds — used for SSE reconnect replay
     max_retries=1,
     acks_late=True,
 )
-def generate_assist(self, conversation_id: int, contact_id: int) -> None:
+def generate_assist(self, conversation_id: int, contact_id: int, trace_id: str | None = None) -> None:
     """Celery entry point: dispatched on every incoming customer message.
 
     Calls run_assist_pipeline() asynchronously, publishes the result JSON
@@ -48,11 +48,12 @@ def generate_assist(self, conversation_id: int, contact_id: int) -> None:
     Args:
         conversation_id: Chatwoot conversation ID.
         contact_id: Chatwoot contact ID.
+        trace_id: Optional Langfuse trace ID from the webhook handler for end-to-end tracing.
     """
-    asyncio.run(_run_assist(self, conversation_id, contact_id))
+    asyncio.run(_run_assist(self, conversation_id, contact_id, trace_id))
 
 
-async def _run_assist(task, conversation_id: int, contact_id: int) -> None:
+async def _run_assist(task, conversation_id: int, contact_id: int, trace_id: str | None = None) -> None:
     """Async inner function: run pipeline, publish, cache result."""
     redis_client = aioredis.from_url(_REDIS_URL)
     channel = f"assist:{conversation_id}"
@@ -63,7 +64,7 @@ async def _run_assist(task, conversation_id: int, contact_id: int) -> None:
         from db.engine import async_session
 
         async with async_session() as session:
-            result = await run_assist_pipeline(redis_client, session, conversation_id, contact_id)
+            result = await run_assist_pipeline(redis_client, session, conversation_id, contact_id, trace_id=trace_id)
 
         # Serialize and publish result to pub/sub channel
         result_json = result.model_dump_json()

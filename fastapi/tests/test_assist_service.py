@@ -245,3 +245,62 @@ async def test_run_assist_pipeline_stores_summary(redis_client):
     assert stored is not None
     summary_text = stored.decode() if isinstance(stored, bytes) else stored
     assert len(summary_text) > 0
+
+
+# ---------------------------------------------------------------------------
+# Langfuse instrumentation tests
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_langfuse_noop_without_env(redis_client, monkeypatch):
+    """When LANGFUSE_SECRET_KEY is unset, the pipeline runs without error.
+
+    Langfuse no-ops gracefully when credentials are missing — this test
+    confirms the instrumentation does not break the pipeline code path.
+    """
+    monkeypatch.delenv("LANGFUSE_SECRET_KEY", raising=False)
+    monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
+
+    assist_response = _make_assist_response()
+
+    with patch("services.assist_service.run_assist_flow", new=AsyncMock(return_value=assist_response)):
+        await redis_client.rpush(
+            "conv:buffer:200",
+            json.dumps({"content": "Test noop", "contact_id": 20, "channel": "web", "timestamp": "2024-01-01T00:00:00Z"}),
+        )
+
+        mock_session = AsyncMock()
+        mock_result = MagicMock()
+        mock_result.scalar_one_or_none.return_value = _make_profile(conversation_count=3)
+        mock_session.execute.return_value = mock_result
+
+        # Must not raise even without Langfuse credentials
+        result = await run_assist_pipeline(redis_client, mock_session, conversation_id=200, contact_id=20)
+
+    assert isinstance(result, AssistResponse)
+
+
+@pytest.mark.asyncio
+async def test_run_assist_pipeline_accepts_trace_id(redis_client):
+    """run_assist_pipeline accepts an optional trace_id without error."""
+    assist_response = _make_assist_response()
+
+    with patch("services.assist_service.run_assist_flow", new=AsyncMock(return_value=assist_response)):
+        await redis_client.rpush(
+            "conv:buffer:201",
+            json.dumps({"content": "Trace test", "contact_id": 21, "channel": "web", "timestamp": "2024-01-01T00:00:00Z"}),
+        )
+
+        mock_session = AsyncMock()
+        mock_result = MagicMock()
+        mock_result.scalar_one_or_none.return_value = _make_profile(conversation_count=3)
+        mock_session.execute.return_value = mock_result
+
+        # trace_id must be 32 lowercase hex chars for Langfuse; arbitrary strings are
+        # silently dropped (see assist_service validation guard)
+        result = await run_assist_pipeline(
+            redis_client, mock_session, conversation_id=201, contact_id=21,
+            trace_id="0" * 32
+        )
+
+    assert isinstance(result, AssistResponse)
