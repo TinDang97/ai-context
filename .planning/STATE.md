@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: verifying
-stopped_at: Completed 02-ingestion-pipeline/02-01-PLAN.md
-last_updated: "2026-03-12T07:32:09.895Z"
-last_activity: 2026-03-12 — Phase 1 verified and complete
+status: in-progress
+stopped_at: Completed 02-ingestion-pipeline/02-02-PLAN.md
+last_updated: "2026-03-12T07:37:01.000Z"
+last_activity: 2026-03-12 — Phase 2 Plan 02 complete (webhook receiver + conversation buffer)
 progress:
   total_phases: 6
   completed_phases: 1
   total_plans: 7
-  completed_plans: 4
-  percent: 100
+  completed_plans: 5
+  percent: 71
 ---
 
 # Project State
@@ -21,32 +21,33 @@ progress:
 See: .planning/PROJECT.md (updated 2026-03-08)
 
 **Core value:** An agent handling any conversation instantly knows who the customer is, what they feel, and what to do next — without leaving Chatwoot.
-**Current focus:** Phase 1 complete — ready for Phase 2
+**Current focus:** Phase 2 Plan 02 complete — webhook receiver + conversation buffer built
 
 ## Current Position
 
-Phase: 1 of 5 (Infrastructure) — COMPLETE
-Plan: 3 of 3 in current phase (all done)
-Status: Verified
-Last activity: 2026-03-12 — Phase 1 verified and complete
+Phase: 2 of 5 (Ingestion Pipeline) — IN PROGRESS
+Plan: 2 of 2 in current phase (all done)
+Status: In Progress
+Last activity: 2026-03-12 — Phase 2 Plan 02 complete (webhook receiver + conversation buffer)
 
-Progress: [██████████] 100%
+Progress: [███████░░░] 71%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 1
+- Total plans completed: 2
 - Average duration: 3 min
-- Total execution time: 0.05 hours
+- Total execution time: 0.1 hours
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
 | 01-infrastructure | 1/3 | 3 min | 3 min |
+| 02-ingestion-pipeline | 2/2 | 6 min | 3 min |
 
 **Recent Trend:**
-- Last 5 plans: 01-01 (3 min)
+- Last 5 plans: 01-01 (3 min), 02-01 (4 min), 02-02 (3 min)
 - Trend: -
 
 *Updated after each plan completion*
@@ -57,6 +58,7 @@ Progress: [██████████] 100%
 | Phase 01-infrastructure P02 | 3 | 2 tasks | 4 files |
 | Phase 01-infrastructure P03 | 15 | 2 tasks | 4 files |
 | Phase 02-ingestion-pipeline P01 | 4 | 2 tasks | 16 files |
+| Phase 02-ingestion-pipeline P02 | 3 | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -84,6 +86,10 @@ Recent decisions affecting current work:
 - [Phase 01-infrastructure]: Chatwoot Dashboard App iframe mechanism validated — postMessage push/pull proven, 100vh body height eliminates sidebar scrollbars, Phase 4 widget can proceed without browser extension fallback
 - [Phase 02-ingestion-pipeline]: sqlite+aiosqlite as test DB default in engine.py — asyncpg requires live PostgreSQL, aiosqlite enables import-time engine creation without a DB instance
 - [Phase 02-ingestion-pipeline]: hmac.compare_digest for Chatwoot HMAC verification — timing-safe comparison prevents timing oracle attacks
+- [Phase 02-ingestion-pipeline]: message_type == 0 (integer) treated as incoming — handles both string and integer variants from Chatwoot
+- [Phase 02-ingestion-pipeline]: asynccontextmanager get_redis_client() for per-request Redis in webhook endpoint — avoids lifespan complexity at this stage
+- [Phase 02-ingestion-pipeline]: HSETNX for contact metadata — first message wins, idempotent, no conditional branching needed
+- [Phase 02-ingestion-pipeline]: Celery sync tasks use asyncio.run() + aioredis.from_url() to reuse async buffer service without duplicating Redis logic
 
 ### Roadmap Evolution
 
@@ -101,6 +107,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-12T07:32:09.893Z
-Stopped at: Completed 02-ingestion-pipeline/02-01-PLAN.md
+Last session: 2026-03-12T07:37:01.000Z
+Stopped at: Completed 02-ingestion-pipeline/02-02-PLAN.md
 Resume file: None
