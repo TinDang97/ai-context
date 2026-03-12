@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 02-ingestion-pipeline/02-03-PLAN.md
-last_updated: "2026-03-12T07:44:40.820Z"
+stopped_at: Completed 02-ingestion-pipeline/02-04-PLAN.md
+last_updated: "2026-03-12T07:50:21.697Z"
 last_activity: 2026-03-12 — Phase 2 Plan 02 complete (webhook receiver + conversation buffer)
 progress:
   total_phases: 6
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 7
-  completed_plans: 6
+  completed_plans: 7
   percent: 71
 ---
 
@@ -60,6 +60,7 @@ Progress: [███████░░░] 71%
 | Phase 02-ingestion-pipeline P01 | 4 | 2 tasks | 16 files |
 | Phase 02-ingestion-pipeline P02 | 3 | 2 tasks | 7 files |
 | Phase 02-ingestion-pipeline P03 | 4 | 2 tasks | 6 files |
+| Phase 02-ingestion-pipeline P04 | 3 | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -94,6 +95,8 @@ Recent decisions affecting current work:
 - [Phase 02-ingestion-pipeline]: EXTRACTION_MODE fallback: direct Gemini when LANGFLOW_EXTRACTION_FLOW_ID unset — enables testing without Langflow running
 - [Phase 02-ingestion-pipeline]: key_facts merge: fetch-then-update within transaction (not ON CONFLICT DO UPDATE) — SELECT then UPDATE required for list merge logic
 - [Phase 02-ingestion-pipeline]: Dead-letter via failed_extractions table — after max retries, task stores failure and returns cleanly (no Celery dead-letter queue complexity)
+- [Phase 02-ingestion-pipeline]: Transcription failures skip retry — audio is immutable; only extraction failures use exponential backoff
+- [Phase 02-ingestion-pipeline]: Voice messages bypass conversation buffer — audio is single-shot artifact, goes directly to extract_voice_conversation task
 
 ### Roadmap Evolution
 
@@ -111,6 +114,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-12T07:44:29.638Z
-Stopped at: Completed 02-ingestion-pipeline/02-03-PLAN.md
+Last session: 2026-03-12T07:50:21.695Z
+Stopped at: Completed 02-ingestion-pipeline/02-04-PLAN.md
 Resume file: None

@@ -13,7 +13,7 @@ The platform is built in five sequential phases where each phase's output is the
 Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Infrastructure** - Docker Compose stack with all services running, Langflow hardened, and Chatwoot Dashboard App embedding validated (completed 2026-03-12)
-- [ ] **Phase 2: Ingestion Pipeline** - Chatwoot webhook events flow into persistent customer profiles via Gemini extraction (chat, email, voice)
+- [x] **Phase 2: Ingestion Pipeline** - Chatwoot webhook events flow into persistent customer profiles via Gemini extraction (chat, email, voice) (completed 2026-03-12)
 - [ ] **Phase 3: Agent Assist Pipeline** - Claude generates real-time context cards, sentiment, suggested responses, and action prompts streamed to agents via SSE
 - [ ] **Phase 4: Agent Widget** - Embedded Chatwoot sidebar panel renders all assist outputs progressively with graceful degradation
 - [ ] **Phase 5: CRM Enrichment** - Extracted customer profiles written back to Twenty CRM as a non-blocking background flow
@@ -106,7 +106,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Infrastructure | 3/3 | Complete   | 2026-03-12 |
-| 2. Ingestion Pipeline | 3/4 | In Progress|  |
+| 2. Ingestion Pipeline | 4/4 | Complete   | 2026-03-12 |
 | 3. Agent Assist Pipeline | 0/3 | Not started | - |
 | 4. Agent Widget | 0/2 | Not started | - |
 | 5. CRM Enrichment | 0/2 | Not started | - |
@@ -116,7 +116,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 **Goal:** A single Marp Markdown file that renders as both a shareable PDF proposal and an interactive HTML slide deck — covering executive summary, feature overview, architecture diagrams, implementation roadmap (Gantt), and ballpark cost estimates — reviewed and approved by human stakeholders before execution begins
 **Requirements**: PROP-01, PROP-02, PROP-03, PROP-04, PROP-05, PROP-06, PROP-07, PROP-08
 **Depends on:** Phase 5
-**Plans:** 3/4 plans executed
+**Plans:** 4/4 plans complete
 
 Plans:
 - [ ] 06-01-PLAN.md — Marp document scaffold: proposal.md skeleton (24 slides) + four Mermaid .mmd diagram sources
