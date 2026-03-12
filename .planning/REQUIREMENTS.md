@@ -10,7 +10,7 @@ Requirements for initial release. Each maps to roadmap phases.
 ### Infrastructure
 
 - [x] **INFRA-01**: System can be deployed via Docker Compose with all services (Chatwoot, Langflow, PostgreSQL, Redis, FastAPI) starting from a single command
-- [ ] **INFRA-02**: Chatwoot Dashboard App iframe integration is validated as the widget embedding mechanism (spike confirming postMessage API, resize behavior, context injection)
+- [x] **INFRA-02**: Chatwoot Dashboard App iframe integration is validated as the widget embedding mechanism (spike confirming postMessage API, resize behavior, context injection)
 - [x] **INFRA-03**: Langflow is hardened against active CVEs — network-isolated, API access restricted, not publicly exposed
 
 ### Ingestion
@@ -80,7 +80,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | Requirement | Phase | Status |
 |-------------|-------|--------|
 | INFRA-01 | Phase 1 | Complete |
-| INFRA-02 | Phase 1 | Pending |
+| INFRA-02 | Phase 1 | Complete |
 | INFRA-03 | Phase 1 | Complete |
 | INGEST-01 | Phase 2 | Pending |
 | INGEST-02 | Phase 2 | Pending |

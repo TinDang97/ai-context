@@ -12,7 +12,7 @@ The platform is built in five sequential phases where each phase's output is the
 
 Decimal phases appear between their surrounding integers in numeric order.
 
-- [ ] **Phase 1: Infrastructure** - Docker Compose stack with all services running, Langflow hardened, and Chatwoot Dashboard App embedding validated
+- [x] **Phase 1: Infrastructure** - Docker Compose stack with all services running, Langflow hardened, and Chatwoot Dashboard App embedding validated (completed 2026-03-12)
 - [ ] **Phase 2: Ingestion Pipeline** - Chatwoot webhook events flow into persistent customer profiles via Gemini extraction (chat, email, voice)
 - [ ] **Phase 3: Agent Assist Pipeline** - Claude generates real-time context cards, sentiment, suggested responses, and action prompts streamed to agents via SSE
 - [ ] **Phase 4: Agent Widget** - Embedded Chatwoot sidebar panel renders all assist outputs progressively with graceful degradation
@@ -104,7 +104,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Infrastructure | 2/3 | In Progress|  |
+| 1. Infrastructure | 3/3 | Complete   | 2026-03-12 |
 | 2. Ingestion Pipeline | 0/3 | Not started | - |
 | 3. Agent Assist Pipeline | 0/3 | Not started | - |
 | 4. Agent Widget | 0/2 | Not started | - |
@@ -115,7 +115,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 **Goal:** A single Marp Markdown file that renders as both a shareable PDF proposal and an interactive HTML slide deck — covering executive summary, feature overview, architecture diagrams, implementation roadmap (Gantt), and ballpark cost estimates — reviewed and approved by human stakeholders before execution begins
 **Requirements**: PROP-01, PROP-02, PROP-03, PROP-04, PROP-05, PROP-06, PROP-07, PROP-08
 **Depends on:** Phase 5
-**Plans:** 2/3 plans executed
+**Plans:** 3/3 plans complete
 
 Plans:
 - [ ] 06-01-PLAN.md — Marp document scaffold: proposal.md skeleton (24 slides) + four Mermaid .mmd diagram sources
