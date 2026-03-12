@@ -32,7 +32,7 @@ services:
   chatwoot:
     image: chatwoot/chatwoot:v4.4.0-ce
     env_file: chatwoot.env
-    command: bundle exec rails s -b 0.0.0.0 -p 3000
+    command: sh -c "rm -f /app/tmp/pids/server.pid && bundle exec rails s -b 0.0.0.0 -p 3000"
     depends_on:
       postgres:
         condition: service_healthy
