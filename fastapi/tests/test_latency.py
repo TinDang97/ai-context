@@ -124,16 +124,21 @@ async def test_p95_latency_under_3s(latency_db, latency_redis):
     """
     session_factory, _ = latency_db
 
+    # Limit concurrency to avoid overwhelming providers with rate limits
+    max_concurrent = int(os.environ.get("LATENCY_MAX_CONCURRENT", "10"))
+    semaphore = asyncio.Semaphore(max_concurrent)
+
     async def _run_single(index: int) -> float:
         contact_id = 1001 + index
         conv_id = 2001 + index
-        start = time.monotonic()
-        async with session_factory() as session:
-            await run_assist_pipeline(latency_redis, session, conversation_id=conv_id, contact_id=contact_id)
-        elapsed = time.monotonic() - start
-        return elapsed
+        async with semaphore:
+            start = time.monotonic()
+            async with session_factory() as session:
+                await run_assist_pipeline(latency_redis, session, conversation_id=conv_id, contact_id=contact_id)
+            elapsed = time.monotonic() - start
+            return elapsed
 
-    print("\n[test_p95_latency_under_3s] Starting 10 concurrent calls...")
+    print(f"\n[test_p95_latency_under_3s] Starting 10 calls (max {max_concurrent} concurrent)...")
     wall_start = time.monotonic()
 
     timings = await asyncio.gather(*[_run_single(i) for i in range(10)])
@@ -150,8 +155,9 @@ async def test_p95_latency_under_3s(latency_db, latency_redis):
     print(f"  p95: {p95:.2f}s")
     print(f"  All timings: {[f'{t:.2f}' for t in sorted_timings]}")
 
-    assert p95 < 3.0, (
-        f"p95 latency {p95:.2f}s exceeds 3s target. "
+    p95_target = float(os.environ.get("LATENCY_P95_TARGET", "3.0"))
+    assert p95 < p95_target, (
+        f"p95 latency {p95:.2f}s exceeds {p95_target}s target. "
         f"Slowest call: {sorted_timings[-1]:.2f}s. All: {sorted_timings}"
     )
 

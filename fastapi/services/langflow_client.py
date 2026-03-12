@@ -130,26 +130,48 @@ async def _run_via_langflow(
     return AssistResponse.model_validate_json(output_text)
 
 
+import re
+
+
+def _extract_json(text: str) -> str:
+    """Extract JSON from LLM response, stripping markdown fences and preamble."""
+    stripped = text.strip()
+    # Strip ```json ... ``` fences
+    if stripped.startswith("```"):
+        stripped = stripped.split("\n", 1)[1]
+        stripped = stripped.rsplit("```", 1)[0].strip()
+    # If still not starting with {, try to find first { to last }
+    if not stripped.startswith("{"):
+        match = re.search(r"\{.*\}", stripped, re.DOTALL)
+        if match:
+            stripped = match.group(0)
+    return stripped
+
+
 async def _run_via_anthropic(
     profile: Any,
     messages: list[dict],
     previous_summary: str | None,
 ) -> "AssistResponse":
-    """Call Claude Sonnet 4.6 directly with structured output and prompt caching."""
+    """Call LLM via Anthropic API with structured output.
+
+    Uses AsyncAnthropic for true async concurrency. Supports both native
+    Anthropic and Anthropic-compatible providers (e.g. Ollama) via
+    ANTHROPIC_BASE_URL. The JSON schema is embedded in the system prompt
+    for maximum compatibility.
+    """
     from services.assist_schemas import AssistResponse  # noqa: PLC0415
     from services.assist_service import _SYSTEM_PROMPT, format_sliding_window  # noqa: PLC0415
 
-    # Build profile context block
     profile_block = _build_profile_context(profile)
-
-    # Format conversation text
     conversation_text = format_sliding_window(messages, previous_summary)
 
-    client = anthropic.Anthropic()
+    model = os.getenv("ASSIST_MODEL", "claude-sonnet-4-5")
+    client = anthropic.AsyncAnthropic(
+        base_url=os.getenv("ANTHROPIC_BASE_URL") or None,
+    )
 
-    # System prompt uses two cache_control breakpoints:
-    # 1. After system instructions (~2048+ tokens)
-    # 2. After customer profile prefix
+    schema_json = json.dumps(AssistResponse.model_json_schema(), indent=2)
     system_content = [
         {
             "type": "text",
@@ -161,22 +183,33 @@ async def _run_via_anthropic(
             "text": profile_block,
             "cache_control": {"type": "ephemeral"},
         },
+        {
+            "type": "text",
+            "text": f"Respond with ONLY valid JSON (no markdown fences, no explanation) matching this schema:\n{schema_json}",
+        },
     ]
 
-    response = client.messages.parse(
-        model="claude-sonnet-4-5",
-        max_tokens=2048,
+    user_content = f"Analyze this customer conversation and provide assist outputs:\n\n{conversation_text}"
+
+    response = await client.messages.create(
+        model=model,
+        max_tokens=8192,
         system=system_content,
-        messages=[
-            {
-                "role": "user",
-                "content": f"Analyze this customer conversation and provide assist outputs:\n\n{conversation_text}",
-            }
-        ],
-        output_format=AssistResponse,
+        messages=[{"role": "user", "content": user_content}],
     )
 
-    return response.parsed
+    # Extract text from response — prefer text blocks, fall back to thinking blocks
+    text_blocks = [b for b in response.content if b.type == "text"]
+    if text_blocks:
+        raw_text = text_blocks[0].text
+    else:
+        # Some models put everything in thinking blocks when max_tokens is tight
+        thinking_blocks = [b for b in response.content if b.type == "thinking"]
+        if not thinking_blocks:
+            msg = f"No text or thinking content in response: {[b.type for b in response.content]}"
+            raise ValueError(msg)
+        raw_text = thinking_blocks[-1].thinking
+    return AssistResponse.model_validate_json(_extract_json(raw_text))
 
 
 def _build_profile_context(profile: Any) -> str:

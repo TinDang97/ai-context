@@ -23,6 +23,11 @@ WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 
 COPY main.py .
+COPY celery_app.py .
+COPY db/ ./db/
+COPY routers/ ./routers/
+COPY services/ ./services/
+COPY tasks/ ./tasks/
 COPY static/ ./static/
 
 ENV PATH="/app/.venv/bin:$PATH"
