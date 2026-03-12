@@ -2,15 +2,15 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: in-progress
-stopped_at: Completed 02-ingestion-pipeline/02-02-PLAN.md
-last_updated: "2026-03-12T07:37:01.000Z"
+status: executing
+stopped_at: Completed 02-ingestion-pipeline/02-03-PLAN.md
+last_updated: "2026-03-12T07:44:40.820Z"
 last_activity: 2026-03-12 — Phase 2 Plan 02 complete (webhook receiver + conversation buffer)
 progress:
   total_phases: 6
   completed_phases: 1
   total_plans: 7
-  completed_plans: 5
+  completed_plans: 6
   percent: 71
 ---
 
@@ -59,6 +59,7 @@ Progress: [███████░░░] 71%
 | Phase 01-infrastructure P03 | 15 | 2 tasks | 4 files |
 | Phase 02-ingestion-pipeline P01 | 4 | 2 tasks | 16 files |
 | Phase 02-ingestion-pipeline P02 | 3 | 2 tasks | 7 files |
+| Phase 02-ingestion-pipeline P03 | 4 | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -90,6 +91,9 @@ Recent decisions affecting current work:
 - [Phase 02-ingestion-pipeline]: asynccontextmanager get_redis_client() for per-request Redis in webhook endpoint — avoids lifespan complexity at this stage
 - [Phase 02-ingestion-pipeline]: HSETNX for contact metadata — first message wins, idempotent, no conditional branching needed
 - [Phase 02-ingestion-pipeline]: Celery sync tasks use asyncio.run() + aioredis.from_url() to reuse async buffer service without duplicating Redis logic
+- [Phase 02-ingestion-pipeline]: EXTRACTION_MODE fallback: direct Gemini when LANGFLOW_EXTRACTION_FLOW_ID unset — enables testing without Langflow running
+- [Phase 02-ingestion-pipeline]: key_facts merge: fetch-then-update within transaction (not ON CONFLICT DO UPDATE) — SELECT then UPDATE required for list merge logic
+- [Phase 02-ingestion-pipeline]: Dead-letter via failed_extractions table — after max retries, task stores failure and returns cleanly (no Celery dead-letter queue complexity)
 
 ### Roadmap Evolution
 
@@ -107,6 +111,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-12T07:37:01.000Z
-Stopped at: Completed 02-ingestion-pipeline/02-02-PLAN.md
+Last session: 2026-03-12T07:44:29.638Z
+Stopped at: Completed 02-ingestion-pipeline/02-03-PLAN.md
 Resume file: None
