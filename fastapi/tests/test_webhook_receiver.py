@@ -1,0 +1,267 @@
+"""Integration tests for the Chatwoot webhook receiver endpoint."""
+import hashlib
+import hmac
+import json
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+
+def _make_signature(secret: str, timestamp: str, body: bytes) -> str:
+    """Generate a valid X-Chatwoot-Signature for test payloads."""
+    message = f"{timestamp}.{body.decode()}"
+    digest = hmac.new(
+        secret.encode(),
+        message.encode(),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"sha256={digest}"
+
+
+def _make_headers(secret: str, body: bytes, timestamp: str = "1234567890") -> dict:
+    """Generate required Chatwoot webhook headers."""
+    return {
+        "X-Chatwoot-Signature": _make_signature(secret, timestamp, body),
+        "X-Chatwoot-Timestamp": timestamp,
+        "Content-Type": "application/json",
+    }
+
+
+@pytest.fixture
+def incoming_message_payload():
+    return {
+        "event": "message_created",
+        "id": 123,
+        "content": "Hello, I need help",
+        "message_type": "incoming",
+        "conversation": {
+            "id": 789,
+            "meta": {"sender": {"id": 456, "name": "Jane", "email": "jane@example.com"}},
+        },
+        "inbox": {"channel_type": "Channel::Email"},
+    }
+
+
+@pytest.fixture
+def outgoing_message_payload():
+    return {
+        "event": "message_created",
+        "id": 124,
+        "content": "Hello, how can I help?",
+        "message_type": "outgoing",
+        "conversation": {
+            "id": 789,
+            "meta": {"sender": {"id": 456, "name": "Agent", "email": "agent@example.com"}},
+        },
+        "inbox": {"channel_type": "Channel::Email"},
+    }
+
+
+@pytest.fixture
+def resolution_payload():
+    return {
+        "event": "conversation_status_changed",
+        "id": 789,
+        "status": "resolved",
+        "meta": {"sender": {"id": 456}},
+    }
+
+
+@pytest.fixture
+def conversation_created_payload():
+    return {
+        "event": "conversation_created",
+        "id": 790,
+        "meta": {"sender": {"id": 456}},
+    }
+
+
+class TestWebhookEndpoint:
+    """Tests for POST /api/v1/webhooks/chatwoot."""
+
+    async def test_valid_incoming_message_returns_200_and_enqueues_task(
+        self, client, webhook_secret, incoming_message_payload
+    ):
+        """POST with valid HMAC + incoming message_created returns 200 and enqueues buffer task."""
+        body = json.dumps(incoming_message_payload).encode()
+        headers = _make_headers(webhook_secret, body)
+
+        with patch("routers.webhooks.buffer_message_task") as mock_task, \
+             patch("routers.webhooks.get_redis_client") as mock_redis:
+            mock_redis.return_value.__aenter__ = AsyncMock(return_value=AsyncMock())
+            mock_redis.return_value.__aexit__ = AsyncMock(return_value=None)
+            mock_task.delay = MagicMock()
+
+            # Patch is_duplicate to return False (not a duplicate)
+            with patch("routers.webhooks.is_duplicate", return_value=False):
+                response = await client.post(
+                    "/api/v1/webhooks/chatwoot", content=body, headers=headers
+                )
+
+        assert response.status_code == 200
+        mock_task.delay.assert_called_once()
+
+    async def test_invalid_hmac_returns_401(
+        self, client, webhook_secret, incoming_message_payload
+    ):
+        """POST with invalid HMAC returns 401."""
+        body = json.dumps(incoming_message_payload).encode()
+        headers = {
+            "X-Chatwoot-Signature": "sha256=invalid_signature",
+            "X-Chatwoot-Timestamp": "1234567890",
+            "Content-Type": "application/json",
+        }
+
+        response = await client.post(
+            "/api/v1/webhooks/chatwoot", content=body, headers=headers
+        )
+
+        assert response.status_code == 401
+
+    async def test_duplicate_event_returns_200_no_task(
+        self, client, webhook_secret, incoming_message_payload
+    ):
+        """POST with duplicate event_id returns 200 but no task enqueued."""
+        body = json.dumps(incoming_message_payload).encode()
+        headers = _make_headers(webhook_secret, body)
+
+        with patch("routers.webhooks.buffer_message_task") as mock_task, \
+             patch("routers.webhooks.get_redis_client") as mock_redis:
+            mock_redis.return_value.__aenter__ = AsyncMock(return_value=AsyncMock())
+            mock_redis.return_value.__aexit__ = AsyncMock(return_value=None)
+            mock_task.delay = MagicMock()
+
+            # Patch is_duplicate to return True (this IS a duplicate)
+            with patch("routers.webhooks.is_duplicate", return_value=True):
+                response = await client.post(
+                    "/api/v1/webhooks/chatwoot", content=body, headers=headers
+                )
+
+        assert response.status_code == 200
+        mock_task.delay.assert_not_called()
+
+    async def test_outgoing_message_returns_200_no_task(
+        self, client, webhook_secret, outgoing_message_payload
+    ):
+        """POST with outgoing message_type returns 200 but no task enqueued."""
+        body = json.dumps(outgoing_message_payload).encode()
+        headers = _make_headers(webhook_secret, body)
+
+        with patch("routers.webhooks.buffer_message_task") as mock_task, \
+             patch("routers.webhooks.get_redis_client") as mock_redis:
+            mock_redis.return_value.__aenter__ = AsyncMock(return_value=AsyncMock())
+            mock_redis.return_value.__aexit__ = AsyncMock(return_value=None)
+            mock_task.delay = MagicMock()
+
+            with patch("routers.webhooks.is_duplicate", return_value=False):
+                response = await client.post(
+                    "/api/v1/webhooks/chatwoot", content=body, headers=headers
+                )
+
+        assert response.status_code == 200
+        mock_task.delay.assert_not_called()
+
+    async def test_resolution_event_triggers_extraction(
+        self, client, webhook_secret, resolution_payload
+    ):
+        """POST with conversation_status_changed 'resolved' triggers extraction task."""
+        body = json.dumps(resolution_payload).encode()
+        headers = _make_headers(webhook_secret, body)
+
+        with patch("routers.webhooks.trigger_extraction_task") as mock_trigger, \
+             patch("routers.webhooks.get_redis_client") as mock_redis:
+            mock_redis.return_value.__aenter__ = AsyncMock(return_value=AsyncMock())
+            mock_redis.return_value.__aexit__ = AsyncMock(return_value=None)
+            mock_trigger.delay = MagicMock()
+
+            with patch("routers.webhooks.is_duplicate", return_value=False):
+                response = await client.post(
+                    "/api/v1/webhooks/chatwoot", content=body, headers=headers
+                )
+
+        assert response.status_code == 200
+        mock_trigger.delay.assert_called_once()
+
+    async def test_conversation_created_event_returns_200_ignored(
+        self, client, webhook_secret, conversation_created_payload
+    ):
+        """POST with conversation_created event returns 200 with ignored status."""
+        body = json.dumps(conversation_created_payload).encode()
+        headers = _make_headers(webhook_secret, body)
+
+        with patch("routers.webhooks.buffer_message_task") as mock_buffer, \
+             patch("routers.webhooks.trigger_extraction_task") as mock_trigger, \
+             patch("routers.webhooks.get_redis_client") as mock_redis:
+            mock_redis.return_value.__aenter__ = AsyncMock(return_value=AsyncMock())
+            mock_redis.return_value.__aexit__ = AsyncMock(return_value=None)
+            mock_buffer.delay = MagicMock()
+            mock_trigger.delay = MagicMock()
+
+            with patch("routers.webhooks.is_duplicate", return_value=False):
+                response = await client.post(
+                    "/api/v1/webhooks/chatwoot", content=body, headers=headers
+                )
+
+        assert response.status_code == 200
+        assert response.json()["status"] == "ignored"
+        mock_buffer.delay.assert_not_called()
+        mock_trigger.delay.assert_not_called()
+
+    async def test_message_type_zero_treated_as_incoming(
+        self, client, webhook_secret
+    ):
+        """message_type=0 (integer) is treated as incoming and triggers buffer task."""
+        payload = {
+            "event": "message_created",
+            "id": 125,
+            "content": "Message with integer type",
+            "message_type": 0,
+            "conversation": {
+                "id": 789,
+                "meta": {"sender": {"id": 456, "name": "Jane", "email": "jane@example.com"}},
+            },
+            "inbox": {"channel_type": "Channel::Email"},
+        }
+        body = json.dumps(payload).encode()
+        headers = _make_headers(webhook_secret, body)
+
+        with patch("routers.webhooks.buffer_message_task") as mock_task, \
+             patch("routers.webhooks.get_redis_client") as mock_redis:
+            mock_redis.return_value.__aenter__ = AsyncMock(return_value=AsyncMock())
+            mock_redis.return_value.__aexit__ = AsyncMock(return_value=None)
+            mock_task.delay = MagicMock()
+
+            with patch("routers.webhooks.is_duplicate", return_value=False):
+                response = await client.post(
+                    "/api/v1/webhooks/chatwoot", content=body, headers=headers
+                )
+
+        assert response.status_code == 200
+        mock_task.delay.assert_called_once()
+
+    async def test_non_resolved_status_change_is_ignored(
+        self, client, webhook_secret
+    ):
+        """conversation_status_changed with status != 'resolved' is ignored."""
+        payload = {
+            "event": "conversation_status_changed",
+            "id": 789,
+            "status": "open",
+            "meta": {"sender": {"id": 456}},
+        }
+        body = json.dumps(payload).encode()
+        headers = _make_headers(webhook_secret, body)
+
+        with patch("routers.webhooks.trigger_extraction_task") as mock_trigger, \
+             patch("routers.webhooks.get_redis_client") as mock_redis:
+            mock_redis.return_value.__aenter__ = AsyncMock(return_value=AsyncMock())
+            mock_redis.return_value.__aexit__ = AsyncMock(return_value=None)
+            mock_trigger.delay = MagicMock()
+
+            with patch("routers.webhooks.is_duplicate", return_value=False):
+                response = await client.post(
+                    "/api/v1/webhooks/chatwoot", content=body, headers=headers
+                )
+
+        assert response.status_code == 200
+        mock_trigger.delay.assert_not_called()

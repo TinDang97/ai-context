@@ -105,6 +105,25 @@ services:
       - proxy
     restart: unless-stopped
 
+  fastapi-worker:
+    build: ./fastapi
+    env_file: fastapi.env
+    command: celery -A celery_app worker -Q ingest,extraction -c 4 --loglevel=info
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A celery_app inspect ping || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    networks:
+      - internal
+    restart: unless-stopped
+
   nginx:
     image: nginx:1.25-alpine
     ports:

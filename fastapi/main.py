@@ -3,7 +3,11 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 
+from routers import webhooks
+
 app = FastAPI()
+
+app.include_router(webhooks.router)
 
 STATIC_DIR = Path(__file__).parent / "static"
 

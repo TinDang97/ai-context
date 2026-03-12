@@ -1,0 +1,109 @@
+"""Chatwoot webhook receiver endpoint.
+
+Accepts POST events from Chatwoot, verifies HMAC-SHA256 signature,
+deduplicates via Redis, filters by event type, and dispatches Celery tasks.
+
+Design constraint: ALWAYS returns 200 — never blocks Chatwoot's retry logic.
+"""
+import json
+import logging
+import os
+from contextlib import asynccontextmanager
+
+import redis.asyncio as aioredis
+from fastapi import APIRouter, Depends, Request, Response
+
+from services.deduplication import is_duplicate
+from services.hmac_verifier import verify_chatwoot_signature
+from tasks.ingest import buffer_message_task, trigger_extraction_task
+
+logger = logging.getLogger(__name__)
+
+_REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379")
+
+router = APIRouter(prefix="/api/v1/webhooks")
+
+
+@asynccontextmanager
+async def get_redis_client():
+    """Yield a short-lived async Redis client for request-scoped deduplication checks."""
+    client = aioredis.from_url(_REDIS_URL)
+    try:
+        yield client
+    finally:
+        await client.aclose()
+
+
+@router.post("/chatwoot")
+async def receive_chatwoot_webhook(
+    request: Request,
+    raw_body: bytes = Depends(verify_chatwoot_signature),
+) -> Response:
+    """Accept Chatwoot webhook events.
+
+    Processing pipeline:
+    1. Verify HMAC (handled by verify_chatwoot_signature dependency — raises 401 on failure).
+    2. Deduplicate by event ID — silently return 200 on duplicate.
+    3. Route by event type:
+       - message_created + incoming → buffer_message_task.delay()
+       - conversation_status_changed + resolved → trigger_extraction_task.delay()
+       - all other events → return 200 {"status": "ignored"}
+
+    Always returns 200 — never blocks Chatwoot regardless of downstream state.
+    """
+    try:
+        payload = json.loads(raw_body)
+    except json.JSONDecodeError:
+        logger.warning("Received non-JSON webhook body — ignoring")
+        return Response(content='{"status":"ignored"}', media_type="application/json")
+
+    event_type = payload.get("event", "")
+    event_id = str(payload.get("id", ""))
+
+    # Deduplication check
+    async with get_redis_client() as redis_client:
+        if await is_duplicate(redis_client, event_id):
+            logger.debug("Duplicate webhook event %s — dropping silently", event_id)
+            return Response(content='{"status":"ok"}', media_type="application/json")
+
+    # Route by event type
+    if event_type == "message_created":
+        message_type = payload.get("message_type")
+        # Handle both string "incoming" and integer 0 (both represent incoming messages)
+        is_incoming = message_type == "incoming" or message_type == 0
+        if is_incoming:
+            conversation = payload.get("conversation", {})
+            conversation_id = conversation.get("id", 0)
+            sender = conversation.get("meta", {}).get("sender", {})
+            contact_id = sender.get("id", 0)
+            email = sender.get("email", "")
+            name = sender.get("name", "")
+            inbox = payload.get("inbox", {})
+            channel = inbox.get("channel_type", "")
+            content = payload.get("content", "")
+
+            buffer_message_task.delay(
+                conversation_id,
+                content,
+                contact_id,
+                channel,
+                email,
+                name,
+            )
+            return Response(content='{"status":"ok"}', media_type="application/json")
+        else:
+            # Outgoing or other message types — ignore
+            return Response(content='{"status":"ignored"}', media_type="application/json")
+
+    elif event_type == "conversation_status_changed":
+        status = payload.get("status", "")
+        if status == "resolved":
+            conversation_id = payload.get("id", 0)
+            contact_id = payload.get("meta", {}).get("sender", {}).get("id", 0)
+            trigger_extraction_task.delay(conversation_id, contact_id)
+            return Response(content='{"status":"ok"}', media_type="application/json")
+        else:
+            return Response(content='{"status":"ignored"}', media_type="application/json")
+
+    else:
+        return Response(content='{"status":"ignored"}', media_type="application/json")
