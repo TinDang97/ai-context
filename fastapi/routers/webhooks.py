@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, Request, Response
 
 from services.deduplication import is_duplicate
 from services.hmac_verifier import verify_chatwoot_signature
+from tasks.extraction import extract_voice_conversation
 from tasks.ingest import buffer_message_task, trigger_extraction_task
 
 logger = logging.getLogger(__name__)
@@ -22,6 +23,23 @@ logger = logging.getLogger(__name__)
 _REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379")
 
 router = APIRouter(prefix="/api/v1/webhooks")
+
+_AUDIO_FILE_TYPES = frozenset({"audio", "audio/mpeg", "audio/wav", "audio/ogg", "audio/aac", "audio/flac"})
+
+
+def _find_audio_attachment(attachments: list) -> dict | None:
+    """Return the first audio attachment from a Chatwoot attachments array, or None.
+
+    Chatwoot audio attachments have file_type == "audio" (or an audio/* MIME type)
+    and a data_url field pointing to the recording file.
+    """
+    for att in attachments:
+        if not isinstance(att, dict):
+            continue
+        file_type = att.get("file_type", "")
+        if file_type in _AUDIO_FILE_TYPES or str(file_type).startswith("audio"):
+            return att
+    return None
 
 
 @asynccontextmanager
@@ -80,8 +98,41 @@ async def receive_chatwoot_webhook(
             name = sender.get("name", "")
             inbox = payload.get("inbox", {})
             channel = inbox.get("channel_type", "")
-            content = payload.get("content", "")
 
+            # Detect voice/audio content — Chatwoot sends audio attachments with
+            # content_type "audio" or attachments array entries with file_type "audio"
+            content_type = payload.get("content_type", "")
+            attachments = payload.get("attachments", [])
+            audio_attachment = _find_audio_attachment(attachments)
+
+            if content_type == "audio" or audio_attachment is not None:
+                # Voice message: transcribe audio then extract
+                audio_url = (
+                    audio_attachment.get("data_url", "")
+                    if audio_attachment is not None
+                    else payload.get("content", "")
+                )
+                if audio_url:
+                    contact_meta = {
+                        "contact_id": contact_id,
+                        "channel": channel or "voice",
+                        "email": email,
+                        "name": name,
+                    }
+                    extract_voice_conversation.delay(
+                        conversation_id,
+                        audio_url,
+                        contact_meta,
+                    )
+                    return Response(content='{"status":"ok"}', media_type="application/json")
+                # No audio URL extractable — fall through to text path
+                logger.warning(
+                    "Voice content_type detected but no audio URL found for conversation %d",
+                    conversation_id,
+                )
+
+            # Text path: buffer message for idle-timer extraction
+            content = payload.get("content", "")
             buffer_message_task.delay(
                 conversation_id,
                 content,
