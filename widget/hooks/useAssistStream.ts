@@ -1,0 +1,168 @@
+"use client";
+
+import { useEffect, useReducer, useRef } from "react";
+import type {
+  AssistState,
+  AssistAction,
+  AssistResponse,
+  ContextCardResponse,
+} from "@/lib/types";
+
+const initialState: AssistState = {
+  conversationId: null,
+  contextCard: null,
+  assistData: null,
+  status: "idle",
+  lastUpdated: null,
+};
+
+function assistReducer(state: AssistState, action: AssistAction): AssistState {
+  switch (action.type) {
+    case "SET_CONVERSATION":
+      return {
+        ...initialState,
+        conversationId: action.payload,
+        status: "connecting",
+      };
+
+    case "SET_CONTEXT_CARD":
+      return {
+        ...state,
+        contextCard: action.payload,
+      };
+
+    case "ASSIST_UPDATE":
+      return {
+        ...state,
+        assistData: action.payload,
+        status: "live",
+        lastUpdated: Date.now(),
+      };
+
+    case "SSE_ERROR":
+      // If we have data already, go stale. Otherwise stay connecting (handled by STARTUP_TIMEOUT)
+      if (state.assistData !== null) {
+        return {
+          ...state,
+          status: "stale",
+          lastUpdated: state.lastUpdated,
+        };
+      }
+      // No data yet — stay in current state; STARTUP_TIMEOUT will handle degraded
+      return state;
+
+    case "STARTUP_TIMEOUT":
+      // Only degrade if we never received data and still not live
+      if (state.status !== "live" && state.assistData === null) {
+        return {
+          ...state,
+          status: "degraded",
+        };
+      }
+      return state;
+
+    case "SSE_CLOSED":
+      return {
+        ...state,
+        status: state.assistData !== null ? "stale" : "degraded",
+      };
+
+    case "RESET":
+      return initialState;
+
+    default:
+      return state;
+  }
+}
+
+export function useAssistStream(): AssistState {
+  const [state, dispatch] = useReducer(assistReducer, initialState);
+  const conversationIdRef = useRef<number | null>(null);
+
+  // Effect 1: Mount — add postMessage listener, send fetch-info
+  useEffect(() => {
+    const handleMessage = (event: MessageEvent) => {
+      const eventData =
+        typeof event.data === "string" ? JSON.parse(event.data) : event.data;
+      if (!eventData || eventData.event !== "appContext") return;
+      const { conversation } = eventData.data ?? {};
+      if (!conversation?.id) return;
+      const newId = conversation.id as number;
+      if (newId !== conversationIdRef.current) {
+        conversationIdRef.current = newId;
+        dispatch({ type: "SET_CONVERSATION", payload: newId });
+      }
+    };
+
+    window.addEventListener("message", handleMessage);
+    window.parent.postMessage("chatwoot-dashboard-app:fetch-info", "*");
+
+    return () => {
+      window.removeEventListener("message", handleMessage);
+    };
+  }, []);
+
+  // Effect 2: When conversationId changes — fetch context card, open EventSource, start 10s timeout
+  useEffect(() => {
+    const conversationId = state.conversationId;
+    if (conversationId === null) return;
+
+    let es: EventSource | null = null;
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
+
+    // Fetch context card
+    const fetchContext = async () => {
+      try {
+        const response = await fetch(`/api/v1/assist/${conversationId}/context`);
+        if (!response.ok) return;
+        const data = (await response.json()) as ContextCardResponse;
+        if (!cancelled) {
+          dispatch({ type: "SET_CONTEXT_CARD", payload: data });
+        }
+      } catch {
+        // Silently ignore fetch errors; degraded state handled by SSE
+      }
+    };
+
+    fetchContext();
+
+    // Open EventSource for SSE stream
+    es = new EventSource(`/api/v1/assist/${conversationId}/stream`);
+
+    es.addEventListener("assist_update", (event: Event) => {
+      if (cancelled) return;
+      const msgEvent = event as MessageEvent;
+      const data = JSON.parse(msgEvent.data) as AssistResponse;
+      dispatch({ type: "ASSIST_UPDATE", payload: data });
+    });
+
+    es.addEventListener("error", () => {
+      if (cancelled) return;
+      dispatch({ type: "SSE_ERROR" });
+    });
+
+    es.addEventListener("close", () => {
+      if (cancelled) return;
+      es?.close();
+      dispatch({ type: "SSE_CLOSED" });
+    });
+
+    // 10s startup timeout — if no data received, transition to degraded
+    timeoutId = setTimeout(() => {
+      if (!cancelled) {
+        dispatch({ type: "STARTUP_TIMEOUT" });
+      }
+    }, 10000);
+
+    return () => {
+      cancelled = true;
+      es?.close();
+      if (timeoutId !== null) {
+        clearTimeout(timeoutId);
+      }
+    };
+  }, [state.conversationId]);
+
+  return state;
+}
