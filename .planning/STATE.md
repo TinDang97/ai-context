@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.1
 milestone_name: Platform-Agnostic Dashboard
 status: planning
-stopped_at: Completed 09-rename-01-PLAN.md
-last_updated: "2026-03-13T13:31:26.593Z"
+stopped_at: Completed 10-01-PLAN.md
+last_updated: "2026-03-13T14:10:15.756Z"
 last_activity: 2026-03-13 — Roadmap v1.1 written; 14/14 requirements mapped across 4 phases
 progress:
   total_phases: 4
   completed_phases: 1
-  total_plans: 1
-  completed_plans: 1
+  total_plans: 4
+  completed_plans: 2
   percent: 0
 ---
 
@@ -21,14 +21,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-03-13)
 
 **Core value:** An agent handling any conversation instantly knows who the customer is, what they feel, and what to do next — regardless of which omnichannel platform they use.
-**Current focus:** v1.1 Phase 9 — Rename (ready to plan)
+**Current focus:** v1.1 Phase 10 — Generic Webhook + Langflow Integration
 
 ## Current Position
 
-Phase: 9 of 12 (Rename)
-Plan: —
-Status: Ready to plan
-Last activity: 2026-03-13 — Roadmap v1.1 written; 14/14 requirements mapped across 4 phases
+Phase: 10 of 12 (Generic Webhook + Langflow Integration)
+Plan: 01 complete (2 remaining)
+Status: In Progress
+Last activity: 2026-03-13 — Phase 10 Plan 01 complete: Alembic init + INTEGER→TEXT migration + str ID sweep
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -61,6 +61,8 @@ Recent decisions affecting current work:
 - v1.1 planning: Phase 12 (manager analytics) depends on Phase 11 app structure and nginx routing being established
 - [Phase 09-rename]: Directory names (fastapi/, widget/) intentionally NOT renamed — only Docker service keys, nginx upstreams, exec targets changed
 - [Phase 09-rename]: Service naming convention: aictx prefix for FastAPI services, dashboard for Next.js widget
+- [Phase 10-generic-webhook-langflow-integration]: Alembic env.py uses synchronous engine — strips asyncpg/aiosqlite prefixes for migration connections
+- [Phase 10-generic-webhook-langflow-integration]: str() at webhook boundary (routers/webhooks.py) — single conversion point for Chatwoot int IDs
 
 ### Pending Todos
 
@@ -69,11 +71,12 @@ None yet.
 ### Blockers/Concerns
 
 - Phase 10: Langflow API Request component output envelope format is not pinned — inspect real callback POST body before writing the callback Pydantic model (documented gap in research/SUMMARY.md)
-- Phase 10: Alembic migration for conversation_id/contact_id TEXT change — run `\d customer_profiles` against running DB before writing migration to confirm no blocking constraints
+- ~~Phase 10: Alembic migration for conversation_id/contact_id TEXT change~~ — RESOLVED: migration 0001 uses batch_alter_table + postgresql_using cast
 - Phase 11: Nginx Basic Auth volume mount status unknown — inspect docker-compose.yml nginx volumes before implementing Basic Auth gate on /dashboard
+- Deferred: tasks/assist.py + services/sse_hub.py + services/assist_service.py + services/crm_client.py + routers/assist.py still use int type annotations for IDs — functionally correct (runtime coercion), clean up in a future plan
 
 ## Session Continuity
 
-Last session: 2026-03-13T13:28:56.251Z
-Stopped at: Completed 09-rename-01-PLAN.md
+Last session: 2026-03-13T14:10:07.844Z
+Stopped at: Completed 10-01-PLAN.md
 Resume file: None
