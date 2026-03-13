@@ -17,6 +17,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 3: Agent Assist Pipeline** - Claude generates real-time context cards, sentiment, suggested responses, and action prompts streamed to agents via SSE (completed 2026-03-12)
 - [ ] **Phase 4: Agent Widget** - Embedded Chatwoot sidebar panel renders all assist outputs progressively with graceful degradation
 - [x] **Phase 5: CRM Enrichment** - Extracted customer profiles written back to Twenty CRM as a non-blocking background flow (completed 2026-03-13)
+- [ ] **Phase 6: Project Proposal** - Marp document + slide deck with executive summary, feature overview, architecture, roadmap, and cost estimates
 
 ## Phase Details
 
@@ -98,10 +99,22 @@ Plans:
 - [ ] 05-01-PLAN.md — CRM client (Twenty REST API), enrich_crm_contact Celery task with Redis deduplication, unit tests, Celery routing, Docker CRM worker service
 - [ ] 05-02-PLAN.md — Wire CRM dispatch into extraction pipeline, custom field provisioning script for Twenty CRM
 
+### Phase 6: Project Proposal
+**Goal:** A single Marp Markdown file that renders as both a shareable PDF proposal and an interactive HTML slide deck — covering executive summary, feature overview, architecture diagrams, implementation roadmap (Gantt), and ballpark cost estimates — reviewed and approved by human stakeholders before execution begins
+**Requirements**: PROP-01, PROP-02, PROP-03, PROP-04, PROP-05, PROP-06, PROP-07, PROP-08
+**Depends on:** Phase 5
+**Plans:** 4 plans
+
+Plans:
+- [ ] 06-01-PLAN.md — Marp document scaffold: proposal.md skeleton (24 slides) + three Mermaid .mmd diagram sources + smoke test
+- [ ] 06-02-PLAN.md — Business content: executive summary slides 3-5 + business stakeholder section slides 7-11 with cost comparison
+- [ ] 06-03-PLAN.md — Technical content: render .mmd to SVG via mmdc, embed diagrams, author technical + roadmap slides
+- [ ] 06-04-PLAN.md — Dual export (PDF + HTML) + human visual review checkpoint
+
 ## Progress
 
 **Execution Order:**
-Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
+Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
@@ -110,16 +123,4 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | 3. Agent Assist Pipeline | 3/3 | Complete   | 2026-03-12 |
 | 4. Agent Widget | 0/2 | Not started | - |
 | 5. CRM Enrichment | 2/2 | Complete   | 2026-03-13 |
-
-### Phase 6: Project Proposal — executive summary, feature overview, architecture overview, and implementation roadmap with ballpark cost estimates (dev, infra, AI API, licensing) delivered as a Marp document and slide deck for customer, technical, and business stakeholders
-
-**Goal:** A single Marp Markdown file that renders as both a shareable PDF proposal and an interactive HTML slide deck — covering executive summary, feature overview, architecture diagrams, implementation roadmap (Gantt), and ballpark cost estimates — reviewed and approved by human stakeholders before execution begins
-**Requirements**: PROP-01, PROP-02, PROP-03, PROP-04, PROP-05, PROP-06, PROP-07, PROP-08
-**Depends on:** Phase 5
-**Plans:** 2/2 plans complete
-
-Plans:
-- [ ] 06-01-PLAN.md — Marp document scaffold: proposal.md skeleton (24 slides) + four Mermaid .mmd diagram sources
-- [ ] 06-02-PLAN.md — Business content: executive summary slides 3-5 + business stakeholder section slides 7-11 with cost comparison
-- [ ] 06-03-PLAN.md — Technical content: render .mmd to SVG via mmdc, embed diagrams, author technical + roadmap slides
-- [ ] 06-04-PLAN.md — Dual export (PDF + HTML) + human visual review checkpoint
+| 6. Project Proposal | 0/4 | Not started | - |
