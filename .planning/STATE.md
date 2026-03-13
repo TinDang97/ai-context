@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 06-project-proposal-03-PLAN.md
-last_updated: "2026-03-13T02:39:17.513Z"
+stopped_at: "Checkpoint: 06-04 Task 2 — awaiting human visual review of proposal PDF and HTML"
+last_updated: "2026-03-13T02:41:45.348Z"
 last_activity: 2026-03-12 — Phase 2 Plan 02 complete (webhook receiver + conversation buffer)
 progress:
   total_phases: 6
-  completed_phases: 5
+  completed_phases: 6
   total_plans: 18
-  completed_plans: 17
+  completed_plans: 18
   percent: 75
 ---
 
@@ -70,6 +70,7 @@ Progress: [████████░░] 75%
 | Phase 06-project-proposal P01 | 3 | 2 tasks | 5 files |
 | Phase 06-project-proposal P02 | 2 | 2 tasks | 1 files |
 | Phase 06-project-proposal P03 | 2 | 2 tasks | 4 files |
+| Phase 06-project-proposal P04 | 3 | 1 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -130,6 +131,8 @@ Recent decisions affecting current work:
 - [Phase 06-project-proposal]: SaaS Comparison footnote clarifies March 2026 list prices are ballpark approximations
 - [Phase 06-project-proposal]: Architecture slide annotation focuses on deployment simplicity: single Docker Compose, Nginx as sole gateway, Langflow internal-only
 - [Phase 06-project-proposal]: All SVG embeds use Markdown image syntax confirmed — no HTML img tags in proposal.md (PDF reliability)
+- [Phase 06-project-proposal]: Dual-export from single proposal.md source (PDF + HTML) keeps content in sync without manual duplication
+- [Phase 06-project-proposal]: --allow-local-files flag required for marp PDF export to resolve local SVG embeds
 
 ### Roadmap Evolution
 
@@ -147,6 +150,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-13T02:39:17.512Z
-Stopped at: Completed 06-project-proposal-03-PLAN.md
+Last session: 2026-03-13T02:41:45.346Z
+Stopped at: Checkpoint: 06-04 Task 2 — awaiting human visual review of proposal PDF and HTML
 Resume file: None
