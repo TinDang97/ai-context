@@ -118,6 +118,20 @@ async def _run_extraction(
         contact_id,
     )
 
+    # Dispatch CRM enrichment — failure must never cause extraction to fail
+    try:
+        celery.send_task(
+            "tasks.crm.enrich_crm_contact",
+            args=[conversation_id, contact_id, channel],
+            queue="crm",
+        )
+    except Exception as exc:
+        logger.warning(
+            "extract_conversation: CRM dispatch failed for conversation %d: %s",
+            conversation_id,
+            exc,
+        )
+
 
 @celery.task(
     name="tasks.extraction.extract_voice_conversation",
@@ -264,3 +278,17 @@ async def _run_voice_extraction(
         conversation_id,
         contact_id,
     )
+
+    # Dispatch CRM enrichment — failure must never cause extraction to fail
+    try:
+        celery.send_task(
+            "tasks.crm.enrich_crm_contact",
+            args=[conversation_id, contact_id, channel],
+            queue="crm",
+        )
+    except Exception as exc:
+        logger.warning(
+            "extract_voice_conversation: CRM dispatch failed for conversation %d: %s",
+            conversation_id,
+            exc,
+        )

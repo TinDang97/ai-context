@@ -263,7 +263,7 @@ async def test_extract_conversation_dispatches_crm_task():
         patch("services.langflow_client.run_extraction_flow", new_callable=AsyncMock, return_value=extraction),
         patch("services.profile_upsert.upsert_customer_profile", new_callable=AsyncMock),
         patch("db.engine.async_session", return_value=mock_session),
-        patch("celery_app.celery") as mock_celery,
+        patch("tasks.extraction.celery") as mock_celery,
     ):
         from tasks.extraction import _run_extraction
         await _run_extraction(task, conversation_id=7, messages=[{"content": "hello"}], contact_meta=contact_meta)
@@ -291,7 +291,7 @@ async def test_extract_conversation_crm_dispatch_failure_does_not_fail_extractio
         patch("services.langflow_client.run_extraction_flow", new_callable=AsyncMock, return_value=extraction),
         patch("services.profile_upsert.upsert_customer_profile", new_callable=AsyncMock),
         patch("db.engine.async_session", return_value=mock_session),
-        patch("celery_app.celery") as mock_celery,
+        patch("tasks.extraction.celery") as mock_celery,
     ):
         mock_celery.send_task.side_effect = Exception("broker unreachable")
 
@@ -319,7 +319,7 @@ async def test_extract_voice_dispatches_crm_task():
         patch("services.langflow_client.run_extraction_flow", new_callable=AsyncMock, return_value=extraction),
         patch("services.profile_upsert.upsert_customer_profile", new_callable=AsyncMock),
         patch("db.engine.async_session", return_value=mock_session),
-        patch("celery_app.celery") as mock_celery,
+        patch("tasks.extraction.celery") as mock_celery,
     ):
         # Mock httpx download
         mock_response = MagicMock()
