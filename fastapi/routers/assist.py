@@ -64,14 +64,12 @@ async def get_context_card(conversation_id: int) -> ContextCardResponse:
             cached_str = cached.decode() if isinstance(cached, bytes) else cached
             return ContextCardResponse.model_validate_json(cached_str)
 
-        # Cache miss — query DB
+        # Cache miss — resolve contact_id from conv:meta Redis hash, then query DB
+        raw_contact_id = await redis_client.hget(f"conv:meta:{conversation_id}", "contact_id")
+        contact_id = int(raw_contact_id.decode() if isinstance(raw_contact_id, bytes) else raw_contact_id) if raw_contact_id else conversation_id
+
         async with get_async_session() as session:
-            # For the context card, we look up by contact_id derived from conversation.
-            # In v1, we accept conversation_id and use it as contact_id lookup.
-            # The build_context_card function accepts contact_id; in v1 we pass
-            # conversation_id as contact_id since the context card is per-contact.
-            # Plan 02 will refine this with a proper conversation->contact mapping.
-            card = await build_context_card(session, contact_id=conversation_id)
+            card = await build_context_card(session, contact_id=contact_id)
 
         # Store in Redis with 60s TTL
         await redis_client.set(cache_key, card.model_dump_json(), ex=60)
