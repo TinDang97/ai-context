@@ -18,7 +18,7 @@ Requirements for initial release. Each maps to roadmap phases.
 - [x] **INGEST-01**: System receives Chatwoot webhook events via FastAPI and validates HMAC signature before processing
 - [x] **INGEST-02**: Duplicate webhook events are deduplicated using Redis idempotency keys — the same event never triggers two profile updates
 - [x] **INGEST-03**: Gemini extracts structured customer context (name, intent, issue category, sentiment, key facts) from chat and email conversation text
-- [ ] **INGEST-04**: Voice call audio is transcribed via Gemini Audio and the transcript fed into the same extraction pipeline as text channels
+- [x] **INGEST-04**: Voice call audio is transcribed via Gemini Audio and the transcript fed into the same extraction pipeline as text channels
 - [x] **INGEST-05**: Customer profile is persisted in PostgreSQL and upserted on every new conversation event — one profile per customer across all channels
 
 ### Agent Assist
@@ -31,9 +31,9 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Widget
 
-- [ ] **WIDGET-01**: Agent assist is surfaced as an embedded sidebar panel inside the Chatwoot agent workspace (Dashboard App iframe mechanism)
-- [ ] **WIDGET-02**: Widget renders progressively — context card appears immediately on conversation open; suggestions stream in as Claude responds
-- [ ] **WIDGET-03**: Widget shows last-known state with a degraded indicator when the AI pipeline is unavailable — never shows a blank panel
+- [x] **WIDGET-01**: Agent assist is surfaced as an embedded sidebar panel inside the Chatwoot agent workspace (Dashboard App iframe mechanism)
+- [x] **WIDGET-02**: Widget renders progressively — context card appears immediately on conversation open; suggestions stream in as Claude responds
+- [x] **WIDGET-03**: Widget shows last-known state with a degraded indicator when the AI pipeline is unavailable — never shows a blank panel
 
 ### CRM Enrichment
 
@@ -85,16 +85,16 @@ Which phases cover which requirements. Updated during roadmap creation.
 | INGEST-01 | Phase 2 | Complete |
 | INGEST-02 | Phase 2 | Complete |
 | INGEST-03 | Phase 2 | Complete |
-| INGEST-04 | Phase 8 | Pending |
+| INGEST-04 | Phase 8 | Complete |
 | INGEST-05 | Phase 2 | Complete |
 | ASSIST-01 | Phase 7 | Complete |
 | ASSIST-02 | Phase 3 | Complete |
 | ASSIST-03 | Phase 3 | Complete |
 | ASSIST-04 | Phase 3 | Complete |
 | ASSIST-05 | Phase 3 | Complete |
-| WIDGET-01 | Phase 8 | Pending |
-| WIDGET-02 | Phase 8 | Pending |
-| WIDGET-03 | Phase 8 | Pending |
+| WIDGET-01 | Phase 8 | Complete |
+| WIDGET-02 | Phase 8 | Complete |
+| WIDGET-03 | Phase 8 | Complete |
 | CRM-01 | Phase 5 | Complete |
 | CRM-02 | Phase 5 | Complete |
 | CRM-03 | Phase 5 | Complete |

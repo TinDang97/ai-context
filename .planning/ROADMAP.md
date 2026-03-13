@@ -15,11 +15,11 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 1: Infrastructure** - Docker Compose stack with all services running, Langflow hardened, and Chatwoot Dashboard App embedding validated (completed 2026-03-12)
 - [x] **Phase 2: Ingestion Pipeline** - Chatwoot webhook events flow into persistent customer profiles via Gemini extraction (chat, email, voice) (completed 2026-03-12)
 - [x] **Phase 3: Agent Assist Pipeline** - Claude generates real-time context cards, sentiment, suggested responses, and action prompts streamed to agents via SSE (completed 2026-03-12)
-- [ ] **Phase 4: Agent Widget** - Embedded Chatwoot sidebar panel renders all assist outputs progressively with graceful degradation
+- [x] **Phase 4: Agent Widget** - Embedded Chatwoot sidebar panel renders all assist outputs progressively with graceful degradation (completed 2026-03-12)
 - [x] **Phase 5: CRM Enrichment** - Extracted customer profiles written back to Twenty CRM as a non-blocking background flow (completed 2026-03-13)
 - [x] **Phase 6: Project Proposal** - Marp document + slide deck with executive summary, feature overview, architecture, roadmap, and cost estimates (completed 2026-03-13)
 - [x] **Phase 7: Integration Bug Fixes** - Fix Nginx webhook routing and assist.py contact_id mismatch that break the E2E pipeline (completed 2026-03-13)
-- [ ] **Phase 8: Verification & Metadata Reconciliation** - Independent verification of WIDGET-01/02/03 and metadata cleanup across phases
+- [x] **Phase 8: Verification & Metadata Reconciliation** - Independent verification of WIDGET-01/02/03 and metadata cleanup across phases (completed 2026-03-13)
 
 ## Phase Details
 
@@ -51,10 +51,10 @@ Plans:
 **Plans**: 4 plans
 
 Plans:
-- [ ] 02-01-PLAN.md — Foundation: dependencies, DB models (CustomerProfile + FailedExtraction), Celery app config, HMAC verifier, Redis deduplication with tests
-- [ ] 02-02-PLAN.md — Webhook receiver: FastAPI endpoint, conversation message buffer, Celery ingest tasks, docker-compose worker service
-- [ ] 02-03-PLAN.md — Extraction pipeline: Gemini 2.5 Flash structured extraction, Langflow client, profile upsert with merge semantics, extraction Celery task
-- [ ] 02-04-PLAN.md — Voice adapter: Gemini Audio transcription, voice routing through extraction pipeline
+- [x] 02-01-PLAN.md — Foundation: dependencies, DB models (CustomerProfile + FailedExtraction), Celery app config, HMAC verifier, Redis deduplication with tests
+- [x] 02-02-PLAN.md — Webhook receiver: FastAPI endpoint, conversation message buffer, Celery ingest tasks, docker-compose worker service
+- [x] 02-03-PLAN.md — Extraction pipeline: Gemini 2.5 Flash structured extraction, Langflow client, profile upsert with merge semantics, extraction Celery task
+- [x] 02-04-PLAN.md — Voice adapter: Gemini Audio transcription, voice routing through extraction pipeline
 
 ### Phase 3: Agent Assist Pipeline
 **Goal**: Claude generates a customer context card, live sentiment, suggested responses, and action prompts for every active conversation — streamed to agents with p95 latency under 3 seconds
@@ -69,9 +69,9 @@ Plans:
 **Plans**: 3 plans
 
 Plans:
-- [ ] 03-01-PLAN.md — Assist schemas, Claude Sonnet 4.6 structured output service with prompt caching, context card REST endpoint, inferred tier heuristic
-- [ ] 03-02-PLAN.md — SSE hub (Redis pub/sub to EventSourceResponse), Celery assist task, webhook dispatch, dedicated assist worker
-- [ ] 03-03-PLAN.md — Langfuse instrumentation, p95 latency validation under 10 concurrent conversations, human verification
+- [x] 03-01-PLAN.md — Assist schemas, Claude Sonnet 4.6 structured output service with prompt caching, context card REST endpoint, inferred tier heuristic
+- [x] 03-02-PLAN.md — SSE hub (Redis pub/sub to EventSourceResponse), Celery assist task, webhook dispatch, dedicated assist worker
+- [x] 03-03-PLAN.md — Langfuse instrumentation, p95 latency validation under 10 concurrent conversations, human verification
 
 ### Phase 4: Agent Widget
 **Goal**: Agents see all assist outputs inside the Chatwoot sidebar without leaving their workspace — rendering progressively and showing a degraded state when the pipeline is unavailable
@@ -84,8 +84,8 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 04-01-PLAN.md — Next.js scaffold, TypeScript types, useAssistStream hook, Dockerfile, docker-compose widget service, Nginx proxy
-- [ ] 04-02-PLAN.md — UI components (AssistPanel, ContextCard, SentimentBadge, SuggestedResponses, NextBestActions, ConversationSummary, SkeletonPanel, DegradedBanner), page wiring, human verification
+- [x] 04-01-PLAN.md — Next.js scaffold, TypeScript types, useAssistStream hook, Dockerfile, docker-compose widget service, Nginx proxy
+- [x] 04-02-PLAN.md — UI components (AssistPanel, ContextCard, SentimentBadge, SuggestedResponses, NextBestActions, ConversationSummary, SkeletonPanel, DegradedBanner), page wiring, human verification
 
 ### Phase 5: CRM Enrichment
 **Goal**: Extracted customer profiles are written back to Twenty CRM after each conversation, linking Chatwoot records to CRM contacts, without ever blocking the real-time assist pipeline
@@ -98,8 +98,8 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 05-01-PLAN.md — CRM client (Twenty REST API), enrich_crm_contact Celery task with Redis deduplication, unit tests, Celery routing, Docker CRM worker service
-- [ ] 05-02-PLAN.md — Wire CRM dispatch into extraction pipeline, custom field provisioning script for Twenty CRM
+- [x] 05-01-PLAN.md — CRM client (Twenty REST API), enrich_crm_contact Celery task with Redis deduplication, unit tests, Celery routing, Docker CRM worker service
+- [x] 05-02-PLAN.md — Wire CRM dispatch into extraction pipeline, custom field provisioning script for Twenty CRM
 
 ### Phase 7: Integration Bug Fixes
 **Goal**: Fix the two integration defects that break the E2E pipeline — Nginx missing webhook route and assist.py contact_id mismatch
@@ -112,7 +112,7 @@ Plans:
 **Plans**: 1 plan
 
 Plans:
-- [ ] 07-01-PLAN.md — Add Nginx webhook location block, fix assist.py conversation_id→contact_id lookup via Redis, tests
+- [x] 07-01-PLAN.md — Add Nginx webhook location block, fix assist.py conversation_id→contact_id lookup via Redis, tests
 
 ### Phase 8: Verification & Metadata Reconciliation
 **Goal**: Independently verify WIDGET-01/02/03 and reconcile metadata inconsistencies across phases
@@ -126,7 +126,7 @@ Plans:
 **Plans**: 1 plan
 
 Plans:
-- [ ] 08-01-PLAN.md — Run Phase 4 verification, fix INGEST-04 SUMMARY frontmatter, final ROADMAP reconciliation
+- [x] 08-01-PLAN.md — Run Phase 4 verification, fix INGEST-04 SUMMARY frontmatter, final ROADMAP reconciliation
 
 ## Progress
 
@@ -142,4 +142,4 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8
 | 5. CRM Enrichment | 2/2 | Complete   | 2026-03-13 |
 | 6. Project Proposal | 4/4 | Complete   | 2026-03-13 |
 | 7. Integration Bug Fixes | 1/1 | Complete   | 2026-03-13 |
-| 8. Verification & Metadata | 0/1 | Not started | - |
+| 8. Verification & Metadata | 1/1 | Complete   | 2026-03-13 |
