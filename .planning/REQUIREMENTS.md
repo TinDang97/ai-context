@@ -9,8 +9,8 @@ Requirements for Platform-Agnostic Dashboard milestone. Each maps to roadmap pha
 
 ### Rename
 
-- [ ] **RENAME-01**: Rename `fastapi/` directory and Docker service to `aictx` across all config files (docker-compose, nginx, env files, imports)
-- [ ] **RENAME-02**: Rename `widget/` directory and Docker service to `dashboard` across all config files (docker-compose, nginx, healthchecks)
+- [x] **RENAME-01**: Rename `fastapi/` directory and Docker service to `aictx` across all config files (docker-compose, nginx, env files, imports)
+- [x] **RENAME-02**: Rename `widget/` directory and Docker service to `dashboard` across all config files (docker-compose, nginx, healthchecks)
 - [ ] **RENAME-03**: Migrate `conversation_id` from INTEGER to TEXT in PostgreSQL schema, Redis keys, Celery task signatures, and all dependent code
 
 ### Webhook
@@ -70,8 +70,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| RENAME-01 | Phase 9 | Pending |
-| RENAME-02 | Phase 9 | Pending |
+| RENAME-01 | Phase 9 | Complete |
+| RENAME-02 | Phase 9 | Complete |
 | RENAME-03 | Phase 10 | Pending |
 | HOOK-01 | Phase 10 | Pending |
 | HOOK-02 | Phase 10 | Pending |

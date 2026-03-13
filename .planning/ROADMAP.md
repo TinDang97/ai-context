@@ -27,7 +27,7 @@ Full details: `milestones/v1.0-ROADMAP.md`
 
 **Milestone Goal:** Decouple from Chatwoot, make Langflow the webhook-triggered analysis engine, and build a standalone Next.js dashboard for both agent assist and manager analytics.
 
-- [ ] **Phase 9: Rename** — Atomically rename backend to aictx and widget to dashboard across all config files
+- [x] **Phase 9: Rename** — Atomically rename backend to aictx and widget to dashboard across all config files (completed 2026-03-13)
 - [ ] **Phase 10: Generic Webhook + Langflow Integration** — Platform-agnostic webhook ingestion schema, Chatwoot adapter, and atomic Langflow trigger+callback
 - [ ] **Phase 11: Agent Workspace Dashboard** — Standalone Next.js dashboard with conversation list, assist panel, role navigation, and graceful degradation
 - [ ] **Phase 12: Manager Analytics** — Volume and sentiment trend views backed by aggregated SQL queries on existing customer profiles
@@ -43,7 +43,7 @@ Full details: `milestones/v1.0-ROADMAP.md`
   2. All nginx upstream references point to `aictx:8000` (no remaining `fastapi` references in nginx.conf)
   3. All existing infra tests pass with updated service name assertions
   4. No mixed-state references remain — grep for `fastapi` and `widget` service names returns zero hits in docker-compose.yml, nginx.conf, Makefile, and smoke test scripts
-**Plans:** 1 plan
+**Plans:** 1/1 plans complete
 
 Plans:
 - [ ] 09-01-PLAN.md — Atomic service rename (fastapi->aictx, widget->dashboard) across all config files
@@ -93,7 +93,7 @@ Plans:
 | 6. Project Proposal | v1.0 | 4/4 | Complete | 2026-03-13 |
 | 7. Integration Bug Fixes | v1.0 | 1/1 | Complete | 2026-03-13 |
 | 8. Verification & Metadata | v1.0 | 1/1 | Complete | 2026-03-13 |
-| 9. Rename | v1.1 | 0/1 | Not started | - |
+| 9. Rename | 1/1 | Complete   | 2026-03-13 | - |
 | 10. Generic Webhook + Langflow Integration | v1.1 | 0/? | Not started | - |
 | 11. Agent Workspace Dashboard | v1.1 | 0/? | Not started | - |
 | 12. Manager Analytics | v1.1 | 0/? | Not started | - |

@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.1
 milestone_name: Platform-Agnostic Dashboard
 status: planning
-stopped_at: null
-last_updated: "2026-03-13T13:00:00.000Z"
-last_activity: "2026-03-13 - Roadmap created for v1.1 (4 phases, 14 requirements)"
+stopped_at: Completed 09-rename-01-PLAN.md
+last_updated: "2026-03-13T13:28:56.253Z"
+last_activity: 2026-03-13 — Roadmap v1.1 written; 14/14 requirements mapped across 4 phases
 progress:
   total_phases: 4
-  completed_phases: 0
-  total_plans: 0
-  completed_plans: 0
+  completed_phases: 1
+  total_plans: 1
+  completed_plans: 1
   percent: 0
 ---
 
@@ -46,6 +46,7 @@ Progress: [░░░░░░░░░░] 0%
 | - | - | - | - |
 
 *Updated after each plan completion*
+| Phase 09-rename P01 | 2 | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -58,6 +59,8 @@ Recent decisions affecting current work:
 - v1.1 planning: RENAME-03 (conversation_id int→str) goes with Phase 10 webhook schema, not Phase 9 rename — it is a type migration prerequisite for generic ingestion, not housekeeping
 - v1.1 planning: Phase 11 (agent workspace) can begin immediately after Phase 9, in parallel with Phase 10 — no dependency on Langflow webhook integration
 - v1.1 planning: Phase 12 (manager analytics) depends on Phase 11 app structure and nginx routing being established
+- [Phase 09-rename]: Directory names (fastapi/, widget/) intentionally NOT renamed — only Docker service keys, nginx upstreams, exec targets changed
+- [Phase 09-rename]: Service naming convention: aictx prefix for FastAPI services, dashboard for Next.js widget
 
 ### Pending Todos
 
@@ -71,6 +74,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-13
-Stopped at: Roadmap created — ready to plan Phase 9
+Last session: 2026-03-13T13:28:56.251Z
+Stopped at: Completed 09-rename-01-PLAN.md
 Resume file: None
