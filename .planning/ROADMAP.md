@@ -46,7 +46,7 @@ Full details: `milestones/v1.0-ROADMAP.md`
 **Plans:** 1/1 plans complete
 
 Plans:
-- [ ] 09-01-PLAN.md — Atomic service rename (fastapi->aictx, widget->dashboard) across all config files
+- [x] 09-01-PLAN.md — Atomic service rename (fastapi->aictx, widget->dashboard) across all config files
 
 ### Phase 10: Generic Webhook + Langflow Integration
 **Goal**: Any omnichannel platform can deliver events to aictx via a normalized envelope, and aictx asynchronously triggers Langflow and receives results back via a secured callback
@@ -58,7 +58,12 @@ Plans:
   3. Langflow fires and the aictx callback endpoint receives the result — a round-trip with a real flow produces a profile upsert or Redis publish
   4. A callback POST missing the `LANGFLOW_CALLBACK_SECRET` Bearer token is rejected with 401
   5. Non-Chatwoot string conversation IDs (e.g., UUIDs) are stored and retrieved correctly from PostgreSQL without type errors
-**Plans**: TBD
+**Plans:** 3 plans
+
+Plans:
+- [ ] 10-01-PLAN.md — Alembic init + INTEGER-to-TEXT migration for conversation_id/contact_id (RENAME-03)
+- [ ] 10-02-PLAN.md — Generic webhook schema, ingest endpoint, and Chatwoot adapter (HOOK-01/02/03)
+- [ ] 10-03-PLAN.md — Langflow trigger task and secured callback endpoint (HOOK-04/05/06)
 
 ### Phase 11: Agent Workspace Dashboard
 **Goal**: An agent can open the standalone dashboard, select a conversation, and receive the full AI assist experience (context card, sentiment, suggestions, actions) without using the Chatwoot iframe widget
@@ -93,7 +98,7 @@ Plans:
 | 6. Project Proposal | v1.0 | 4/4 | Complete | 2026-03-13 |
 | 7. Integration Bug Fixes | v1.0 | 1/1 | Complete | 2026-03-13 |
 | 8. Verification & Metadata | v1.0 | 1/1 | Complete | 2026-03-13 |
-| 9. Rename | 1/1 | Complete   | 2026-03-13 | - |
-| 10. Generic Webhook + Langflow Integration | v1.1 | 0/? | Not started | - |
+| 9. Rename | v1.1 | 1/1 | Complete | 2026-03-13 |
+| 10. Generic Webhook + Langflow Integration | v1.1 | 0/3 | Planning complete | - |
 | 11. Agent Workspace Dashboard | v1.1 | 0/? | Not started | - |
 | 12. Manager Analytics | v1.1 | 0/? | Not started | - |
