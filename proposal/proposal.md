@@ -189,7 +189,9 @@ Every component in the v1 stack is open-source with $0 licensing cost.
 
 ![w:900px](img/architecture.svg)
 
-[Content placeholder — filled in Plan 02]
+- Single Docker Compose deployment — one `docker compose up` starts the full stack
+- Nginx as sole external gateway — only container with port 80 exposed
+- Langflow isolated on internal network only — FastAPI calls it; never routable from outside
 
 ---
 
@@ -199,7 +201,8 @@ Every component in the v1 stack is open-source with $0 licensing cost.
 
 ![w:900px](img/data-flow.svg)
 
-[Content placeholder — filled in Plan 02]
+- Webhook to profile in < 30 seconds end-to-end
+- Assist card streamed via SSE in < 3 seconds (p95)
 
 ---
 
@@ -207,7 +210,18 @@ Every component in the v1 stack is open-source with $0 licensing cost.
 
 ## Technology Stack
 
-[Content placeholder — filled in Plan 02]
+| Layer | Technology | Role |
+|-------|-----------|------|
+| Gateway | Nginx | Reverse proxy, SSL termination |
+| Backend | FastAPI + Celery | REST API, async task processing |
+| Orchestration | Langflow | Visual AI flow builder |
+| Extraction AI | Gemini 2.5 Flash | Multimodal context extraction |
+| Assist AI | Claude Sonnet | Context cards, suggestions, actions |
+| Database | PostgreSQL | Customer profiles, app state |
+| Cache/Pub-Sub | Redis | Dedup, buffering, SSE pub/sub |
+| Chat Platform | Chatwoot | Omnichannel agent workspace |
+| CRM | Twenty CRM | Contact enrichment target |
+| Widget | Next.js | Agent sidebar (Dashboard App) |
 
 ---
 
@@ -215,7 +229,12 @@ Every component in the v1 stack is open-source with $0 licensing cost.
 
 ## Ingestion Pipeline
 
-[Content placeholder — filled in Plan 02]
+- Chatwoot sends webhook on every message (chat, email, voice)
+- HMAC signature verification + Redis idempotency dedup
+- Conversation buffer accumulates messages per contact
+- Gemini 2.5 Flash extracts: name, intent, issue category, sentiment, key facts
+- CustomerProfile upserted in PostgreSQL (one record per customer, all channels merged)
+- Voice messages transcribed via Gemini Audio before extraction
 
 ---
 
@@ -223,7 +242,12 @@ Every component in the v1 stack is open-source with $0 licensing cost.
 
 ## Agent Assist Pipeline
 
-[Content placeholder — filled in Plan 02]
+- On conversation open: context card assembled from stored profile (name, tier, history, past issues)
+- On each message: Claude generates sentiment update, 2-3 suggested responses, next-best-action prompts
+- Results streamed via Redis pub/sub to SSE endpoint
+- Widget receives Server-Sent Events and renders progressively
+- Conversation summary updated continuously (not just at close)
+- Langfuse tracing for observability across the full pipeline
 
 ---
 
@@ -231,7 +255,11 @@ Every component in the v1 stack is open-source with $0 licensing cost.
 
 ## CRM Enrichment
 
-[Content placeholder — filled in Plan 02]
+- After conversation ends, extracted profile written to Twenty CRM
+- Chatwoot conversation linked to CRM contact record
+- Runs on dedicated Celery queue — never blocks assist pipeline
+- Redis dedup prevents double writes on retries
+- Fire-and-forget: CRM unavailability does not affect agent experience
 
 ---
 
@@ -243,11 +271,11 @@ Every component in the v1 stack is open-source with $0 licensing cost.
 
 <!-- _class: default -->
 
-## Timeline
+## Implementation Timeline
 
 ![fit](img/gantt.svg)
 
-[Content placeholder — filled in Plan 02]
+6 phases, ~8.5–14 weeks for one engineer
 
 ---
 
@@ -255,7 +283,14 @@ Every component in the v1 stack is open-source with $0 licensing cost.
 
 ## Phase Summaries
 
-[Content placeholder — filled in Plan 02]
+| Phase | Duration | Key Deliverable |
+|-------|----------|----------------|
+| 1. Infrastructure | 1-2 weeks | Docker Compose stack, Langflow hardening |
+| 2. Ingestion | 2-3 weeks | Webhook receiver, Gemini extraction |
+| 3. Agent Assist | 2-3 weeks | Claude pipeline, SSE streaming |
+| 4. Widget | 2-3 weeks | Chatwoot sidebar panel |
+| 5. CRM | 1-2 weeks | Twenty CRM write-back |
+| 6. Proposal | 0.5-1 week | This document |
 
 ---
 
@@ -263,7 +298,12 @@ Every component in the v1 stack is open-source with $0 licensing cost.
 
 ## Risks & Mitigation
 
-[Content placeholder — filled in Plan 02]
+| Risk | Impact | Mitigation |
+|------|--------|-----------|
+| AI API pricing changes | Cost variance | Pay-per-use model; switch providers via Langflow |
+| Langflow throughput limits | Latency degradation | Direct API fallback mode (already implemented) |
+| Chatwoot iframe limitations | Widget rendering issues | Spike validated in Phase 1; browser extension fallback |
+| Single-server bottleneck | Scalability ceiling | Horizontal scaling via Docker Swarm/K8s when needed |
 
 ---
 
