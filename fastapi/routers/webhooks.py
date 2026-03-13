@@ -1,9 +1,10 @@
-"""Chatwoot webhook receiver endpoint.
+"""Webhook receiver endpoints.
 
-Accepts POST events from Chatwoot, verifies HMAC-SHA256 signature,
-deduplicates via Redis, filters by event type, and dispatches Celery tasks.
+Accepts POST events from Chatwoot and generic platform sources. HMAC verification
+is applied to the Chatwoot-specific endpoint only. The generic /ingest endpoint
+is platform-agnostic and relies on the caller to produce a normalized envelope.
 
-Design constraint: ALWAYS returns 200 — never blocks Chatwoot's retry logic.
+Design constraint: ALWAYS returns 200 — never blocks upstream retry logic.
 """
 import json
 import logging
@@ -13,8 +14,10 @@ from contextlib import asynccontextmanager
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, Request, Response
 
+from schemas.webhook import GenericWebhookEvent
 from services.deduplication import is_duplicate
 from services.hmac_verifier import verify_chatwoot_signature
+from services.webhook_adapter import chatwoot_to_generic
 from tasks.assist import generate_assist
 from tasks.extraction import extract_voice_conversation
 from tasks.ingest import buffer_message_task, trigger_extraction_task
@@ -29,9 +32,9 @@ _AUDIO_FILE_TYPES = frozenset({"audio", "audio/mpeg", "audio/wav", "audio/ogg", 
 
 
 def _find_audio_attachment(attachments: list) -> dict | None:
-    """Return the first audio attachment from a Chatwoot attachments array, or None.
+    """Return the first audio attachment from an attachments array, or None.
 
-    Chatwoot audio attachments have file_type == "audio" (or an audio/* MIME type)
+    Audio attachments have file_type == "audio" (or an audio/* MIME type)
     and a data_url field pointing to the recording file.
     """
     for att in attachments:
@@ -53,6 +56,87 @@ async def get_redis_client():
         await client.aclose()
 
 
+async def _dispatch_event(event: GenericWebhookEvent) -> Response:
+    """Shared dispatch function for normalized webhook events.
+
+    Pipeline:
+    1. Deduplicate by event_id via Redis — drop silently on duplicate.
+    2. Route by event_type:
+       - message_created → buffer_message_task + generate_assist (voice path if audio)
+       - conversation_resolved → trigger_extraction_task + Redis close event publish
+
+    Always returns 200 Response.
+
+    Args:
+        event: Normalized GenericWebhookEvent.
+
+    Returns:
+        JSON Response with {"status": "ok"} or {"status": "ignored"}.
+    """
+    async with get_redis_client() as redis_client:
+        if await is_duplicate(redis_client, event.event_id):
+            logger.debug("Duplicate webhook event %s — dropping silently", event.event_id)
+            return Response(content='{"status":"ok"}', media_type="application/json")
+
+        if event.event_type == "message_created":
+            audio_attachment = _find_audio_attachment(event.attachments)
+
+            if audio_attachment is not None:
+                # Voice message: transcribe audio then extract
+                audio_url = audio_attachment.get("data_url", "")
+                if audio_url:
+                    contact_meta = {
+                        "contact_id": event.contact.id,
+                        "channel": event.channel or "voice",
+                        "email": event.contact.email or "",
+                        "name": event.contact.name or "",
+                    }
+                    extract_voice_conversation.delay(
+                        event.conversation_id,
+                        audio_url,
+                        contact_meta,
+                    )
+                    generate_assist.delay(event.conversation_id, event.contact.id)
+                    return Response(content='{"status":"ok"}', media_type="application/json")
+                # No audio URL extractable — fall through to text path
+                logger.warning(
+                    "Audio attachment found but no data_url for conversation %s",
+                    event.conversation_id,
+                )
+
+            # Text path: buffer message for idle-timer extraction
+            buffer_message_task.delay(
+                event.conversation_id,
+                event.content or "",
+                event.contact.id,
+                event.channel,
+                event.contact.email or "",
+                event.contact.name or "",
+            )
+            generate_assist.delay(event.conversation_id, event.contact.id)
+            return Response(content='{"status":"ok"}', media_type="application/json")
+
+        elif event.event_type == "conversation_resolved":
+            trigger_extraction_task.delay(event.conversation_id, event.contact.id)
+            # Publish close event to assist pub/sub so SSE connections terminate cleanly
+            close_event = json.dumps({"type": "close", "reason": "conversation_resolved"})
+            await redis_client.publish(f"assist:{event.conversation_id}", close_event)
+            return Response(content='{"status":"ok"}', media_type="application/json")
+
+        else:
+            return Response(content='{"status":"ignored"}', media_type="application/json")
+
+
+@router.post("/ingest")
+async def receive_generic_webhook(event: GenericWebhookEvent) -> Response:
+    """Accept normalized GenericWebhookEvent from any platform.
+
+    No HMAC verification — callers are responsible for producing the normalized
+    envelope. Returns 200 always.
+    """
+    return await _dispatch_event(event)
+
+
 @router.post("/chatwoot")
 async def receive_chatwoot_webhook(
     request: Request,
@@ -62,11 +146,9 @@ async def receive_chatwoot_webhook(
 
     Processing pipeline:
     1. Verify HMAC (handled by verify_chatwoot_signature dependency — raises 401 on failure).
-    2. Deduplicate by event ID — silently return 200 on duplicate.
-    3. Route by event type:
-       - message_created + incoming → buffer_message_task.delay()
-       - conversation_status_changed + resolved → trigger_extraction_task.delay()
-       - all other events → return 200 {"status": "ignored"}
+    2. Translate payload to GenericWebhookEvent via chatwoot_to_generic adapter.
+    3. If adapter returns None (ignored event), return 200 {"status": "ignored"}.
+    4. Otherwise delegate to _dispatch_event (dedup + routing).
 
     Always returns 200 — never blocks Chatwoot regardless of downstream state.
     """
@@ -76,92 +158,8 @@ async def receive_chatwoot_webhook(
         logger.warning("Received non-JSON webhook body — ignoring")
         return Response(content='{"status":"ignored"}', media_type="application/json")
 
-    event_type = payload.get("event", "")
-    event_id = str(payload.get("id", ""))
-
-    # Deduplication check
-    async with get_redis_client() as redis_client:
-        if await is_duplicate(redis_client, event_id):
-            logger.debug("Duplicate webhook event %s — dropping silently", event_id)
-            return Response(content='{"status":"ok"}', media_type="application/json")
-
-    # Route by event type
-    if event_type == "message_created":
-        message_type = payload.get("message_type")
-        # Handle both string "incoming" and integer 0 (both represent incoming messages)
-        is_incoming = message_type == "incoming" or message_type == 0
-        if is_incoming:
-            conversation = payload.get("conversation", {})
-            conversation_id = str(conversation.get("id", ""))
-            sender = conversation.get("meta", {}).get("sender", {})
-            contact_id = str(sender.get("id", ""))
-            email = sender.get("email", "")
-            name = sender.get("name", "")
-            inbox = payload.get("inbox", {})
-            channel = inbox.get("channel_type", "")
-
-            # Detect voice/audio content — Chatwoot sends audio attachments with
-            # content_type "audio" or attachments array entries with file_type "audio"
-            content_type = payload.get("content_type", "")
-            attachments = payload.get("attachments", [])
-            audio_attachment = _find_audio_attachment(attachments)
-
-            if content_type == "audio" or audio_attachment is not None:
-                # Voice message: transcribe audio then extract
-                audio_url = (
-                    audio_attachment.get("data_url", "")
-                    if audio_attachment is not None
-                    else payload.get("content", "")
-                )
-                if audio_url:
-                    contact_meta = {
-                        "contact_id": contact_id,
-                        "channel": channel or "voice",
-                        "email": email,
-                        "name": name,
-                    }
-                    extract_voice_conversation.delay(
-                        conversation_id,
-                        audio_url,
-                        contact_meta,
-                    )
-                    generate_assist.delay(conversation_id, contact_id)
-                    return Response(content='{"status":"ok"}', media_type="application/json")
-                # No audio URL extractable — fall through to text path
-                logger.warning(
-                    "Voice content_type detected but no audio URL found for conversation %d",
-                    conversation_id,
-                )
-
-            # Text path: buffer message for idle-timer extraction
-            content = payload.get("content", "")
-            buffer_message_task.delay(
-                conversation_id,
-                content,
-                contact_id,
-                channel,
-                email,
-                name,
-            )
-            generate_assist.delay(conversation_id, contact_id)
-            return Response(content='{"status":"ok"}', media_type="application/json")
-        else:
-            # Outgoing or other message types — ignore
-            return Response(content='{"status":"ignored"}', media_type="application/json")
-
-    elif event_type == "conversation_status_changed":
-        status = payload.get("status", "")
-        if status == "resolved":
-            conversation_id = str(payload.get("conversation", {}).get("id") or payload.get("id", ""))
-            contact_id = str(payload.get("meta", {}).get("sender", {}).get("id", ""))
-            trigger_extraction_task.delay(conversation_id, contact_id)
-            # Publish close event to assist pub/sub so SSE connections terminate cleanly
-            close_event = json.dumps({"type": "close", "reason": "conversation_resolved"})
-            async with get_redis_client() as redis_client:
-                await redis_client.publish(f"assist:{conversation_id}", close_event)
-            return Response(content='{"status":"ok"}', media_type="application/json")
-        else:
-            return Response(content='{"status":"ignored"}', media_type="application/json")
-
-    else:
+    event = chatwoot_to_generic(payload)
+    if event is None:
         return Response(content='{"status":"ignored"}', media_type="application/json")
+
+    return await _dispatch_event(event)
