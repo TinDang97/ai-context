@@ -2,11 +2,22 @@
 
 ## What This Is
 
-An open-source, self-hosted customer intelligence platform that extracts and synthesizes customer context from omnichannel conversations (chat, voice, email) and delivers real-time AI-powered assist to support agents inside Chatwoot. Gemini handles multimodal context gathering; Claude (Anthropic) powers agent-facing summaries, suggested responses, and action recommendations. The full pipeline runs as a Docker Compose stack with FastAPI, Celery workers, Redis pub/sub, and a Next.js widget embedded in the Chatwoot sidebar.
+An open-source, self-hosted customer intelligence platform that extracts and synthesizes customer context from omnichannel conversations (chat, voice, email) and delivers real-time AI-powered assist to support agents and analytics to managers. Platform-agnostic — accepts webhooks from any omnichannel platform via a generic schema. Langflow handles conversation analysis flows triggered via internal webhooks. The backend (aictx) normalizes, stores, and serves data to a standalone Next.js dashboard.
 
 ## Core Value
 
-An agent handling any conversation instantly knows who the customer is, what they feel, and what to do next — without leaving Chatwoot.
+An agent handling any conversation instantly knows who the customer is, what they feel, and what to do next — regardless of which omnichannel platform they use.
+
+## Current Milestone: v1.1 Platform-Agnostic Dashboard
+
+**Goal:** Decouple from Chatwoot, make Langflow the webhook-triggered analysis engine, and build a standalone Next.js dashboard for both agent assist and manager analytics.
+
+**Target features:**
+- Rename FastAPI backend to aictx
+- Generic webhook ingestion with platform-agnostic schema
+- Langflow webhook trigger integration (internal webhook pattern)
+- Standalone Next.js dashboard (agent workspace + manager analytics)
+- Replace Chatwoot sidebar widget with dashboard
 
 ## Requirements
 
@@ -34,43 +45,48 @@ An agent handling any conversation instantly knows who the customer is, what the
 
 ### Active
 
-- [ ] VIDEO-01: Video call audio/video captured into transcription pipeline
-- [ ] VIDEO-02: Speaker diarization for multi-party video calls
-- [ ] OBS-01: Structured logs for Langflow flow execution metrics
-- [ ] OBS-02: Langfuse tracing for per-conversation AI call chains
-- [ ] ASSIST-06: Agent feedback on suggestions (rate/dismiss)
-- [ ] ASSIST-07: Knowledge base article suggestions linked to action prompts
-- [ ] SEC-01: Authentication on /api/v1/assist/* endpoints
+- [ ] RENAME-01: Rename FastAPI backend directory and service to aictx
+- [ ] WEBHOOK-01: Generic webhook endpoint with platform-agnostic schema
+- [ ] WEBHOOK-02: Langflow webhook trigger (aictx → Langflow via internal webhook)
+- [ ] WEBHOOK-03: Langflow result callback (Langflow → aictx via internal webhook)
+- [ ] DASH-01: Standalone Next.js dashboard with agent workspace
+- [ ] DASH-02: Manager analytics views (trends, sentiment, volumes)
+- [ ] DASH-03: Real-time assist in dashboard (context cards, suggestions, actions)
 
 ### Out of Scope
 
-- Video call ingestion — high complexity (AV sync, speaker diarization), deferred post-MVP
+- Platform-specific adapters (Zendesk, Intercom, etc.) — generic schema first, adapters in future milestones
+- Video call ingestion — high complexity, deferred
 - Proprietary CRM integrations (HubSpot, Salesforce) — open-source first
 - Cloud/SaaS hosted version — self-hosted only, data sovereignty is core value
-- Custom omnichannel platform — Chatwoot covers this
-- Real-time voice streaming (sub-second) — Gemini Audio batch sufficient for v1
-- Agent authentication / SSO — relies on Chatwoot's own auth for v1
+- Real-time voice streaming (sub-second) — Gemini Audio batch sufficient
 
 ## Context
 
 Shipped v1.0 MVP with ~109K LOC across Python and TypeScript.
 
 **Tech stack:**
-- **Backend:** FastAPI + Celery (4 worker types: ingest, extraction, assist, crm) + PostgreSQL + Redis
+- **Backend (aictx):** FastAPI + Celery (4 worker types: ingest, extraction, assist, crm) + PostgreSQL + Redis
 - **Frontend:** Next.js 15 (App Router, standalone Docker build) + shadcn/ui + Tailwind CSS
 - **AI:** Gemini 2.5 Flash (extraction, voice transcription) + Claude Sonnet 4.6 (agent assist)
-- **Infrastructure:** Docker Compose (8 services), Nginx reverse proxy, Langflow orchestration backbone
+- **Infrastructure:** Docker Compose, Nginx reverse proxy, Langflow (webhook-triggered analysis flows)
 - **Observability:** Langfuse tracing (optional)
 - **CRM:** Twenty CRM (REST API integration)
+
+**v1.1 architecture shift:**
+- Langflow moves from pull-based (`/api/v1/run/`) to push-based (webhook trigger)
+- aictx receives generic webhooks, normalizes, triggers Langflow, receives results back
+- Standalone dashboard replaces embedded Chatwoot widget
 
 **Known tech debt (6 items):** No auth on assist endpoints, iframe hydration timing, widget depends_on missing, setup guide date placeholder, proposal slide 24 placeholder, implicit SSE proxy_buffering.
 
 ## Constraints
 
-- **Tech Stack**: Langflow (orchestration), Chatwoot (omnichannel), Gemini API (context gathering), Anthropic API (agent assist), Twenty CRM
+- **Tech Stack**: Langflow (analysis engine), Gemini API (extraction), Anthropic API (assist), Twenty CRM
 - **Deployment**: Self-hosted only — no managed cloud services for core data processing
 - **Privacy**: Customer conversation data must not leave self-hosted infrastructure
 - **Open Source Preference**: Prefer open-source components throughout the stack
+- **Platform-Agnostic**: No hard dependency on any specific omnichannel platform
 
 ## Key Decisions
 
@@ -85,7 +101,11 @@ Shipped v1.0 MVP with ~109K LOC across Python and TypeScript.
 | Redis pub/sub for SSE streaming | Low-latency assist delivery to widget | ✓ Good — p95 < 3s achieved |
 | Celery queue isolation (ingest/extraction/assist/crm) | Prevent CRM writes from blocking real-time assist | ✓ Good — background enrichment never delays assist |
 | Infrastructure-as-code tests | Parse config files directly, no running stack | ✓ Good — catches drift in CI |
-| No auth on assist endpoints (v1.0) | Network-level isolation sufficient for v1 | ⚠️ Revisit — add SEC-01 in next milestone |
+| No auth on assist endpoints (v1.0) | Network-level isolation sufficient for v1 | ⚠️ Revisit — add in v1.1 |
+| Rename backend to aictx | Better reflects platform identity vs generic "fastapi" | — Pending |
+| Langflow webhook trigger (Option 1) | Push-based: aictx triggers Langflow via internal webhook, Langflow calls back | — Pending |
+| Generic webhook schema | Platform-agnostic ingestion — adapters normalize to common format | — Pending |
+| Replace Chatwoot widget with standalone dashboard | Single app for agent workspace + manager analytics | — Pending |
 
 ---
-*Last updated: 2026-03-13 after v1.0 milestone*
+*Last updated: 2026-03-13 after v1.1 milestone started*
