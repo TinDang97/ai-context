@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Phase 4 context gathered
-last_updated: "2026-03-12T13:13:42.313Z"
+stopped_at: Completed 05-crm-enrichment-01-PLAN.md
+last_updated: "2026-03-13T01:55:39.269Z"
 last_activity: 2026-03-12 — Phase 2 Plan 02 complete (webhook receiver + conversation buffer)
 progress:
   total_phases: 6
-  completed_phases: 3
-  total_plans: 10
-  completed_plans: 10
+  completed_phases: 4
+  total_plans: 14
+  completed_plans: 13
   percent: 71
 ---
 
@@ -65,6 +65,7 @@ Progress: [███████░░░] 71%
 | Phase 03-agent-assist-pipeline P02 | 9 | 2 tasks | 10 files |
 | Phase 03-agent-assist-pipeline P03 | 12 | 1 tasks | 4 files |
 | Phase 03-agent-assist-pipeline P03 | 20 | 2 tasks | 6 files |
+| Phase 05-crm-enrichment P01 | 3 | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -113,6 +114,10 @@ Recent decisions affecting current work:
 - [Phase 03-agent-assist-pipeline]: AsyncAnthropic replaces sync Anthropic() in langflow_client.py — sync client blocks event loop under concurrent asyncio.gather calls
 - [Phase 03-agent-assist-pipeline]: messages.create with JSON schema in system prompt replaces messages.parse + output_format — enables ANTHROPIC_BASE_URL provider flexibility (Ollama, OpenRouter)
 - [Phase 03-agent-assist-pipeline]: LATENCY_MAX_CONCURRENT semaphore and LATENCY_P95_TARGET env vars parameterize latency integration test for configurable load and threshold testing
+- [Phase 05-crm-enrichment]: json.dumps for Twenty REST filter params (not f-string) — correct URL encoding per REST spec
+- [Phase 05-crm-enrichment]: TWENTY_API_KEY guard at task entry — empty key skips silently; CRM enrichment optional, not blocking
+- [Phase 05-crm-enrichment]: Redis dedup key crm:enriched:{conversation_id} with 24h TTL — prevents double CRM writes on Celery retry, self-expiring
+- [Phase 05-crm-enrichment]: fastapi-crm-worker uses -c 2 concurrency (vs -c 4 for others) — CRM writes not latency-sensitive
 
 ### Roadmap Evolution
 
@@ -130,6 +135,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-12T13:13:42.311Z
-Stopped at: Phase 4 context gathered
-Resume file: .planning/phases/04-agent-widget/04-CONTEXT.md
+Last session: 2026-03-13T01:55:39.267Z
+Stopped at: Completed 05-crm-enrichment-01-PLAN.md
+Resume file: None

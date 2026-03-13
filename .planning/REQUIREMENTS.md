@@ -37,9 +37,9 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### CRM Enrichment
 
-- [ ] **CRM-01**: Extracted customer profile is written back to Twenty CRM after each conversation ends — contact record enriched with inferred attributes
-- [ ] **CRM-02**: Chatwoot conversation records are linked to the corresponding Twenty CRM contact record
-- [ ] **CRM-03**: CRM enrichment runs as a background flow — never blocks real-time agent assist pipeline
+- [x] **CRM-01**: Extracted customer profile is written back to Twenty CRM after each conversation ends — contact record enriched with inferred attributes
+- [x] **CRM-02**: Chatwoot conversation records are linked to the corresponding Twenty CRM contact record
+- [x] **CRM-03**: CRM enrichment runs as a background flow — never blocks real-time agent assist pipeline
 
 ## v2 Requirements
 
@@ -95,9 +95,9 @@ Which phases cover which requirements. Updated during roadmap creation.
 | WIDGET-01 | Phase 4 | Pending |
 | WIDGET-02 | Phase 4 | Pending |
 | WIDGET-03 | Phase 4 | Pending |
-| CRM-01 | Phase 5 | Pending |
-| CRM-02 | Phase 5 | Pending |
-| CRM-03 | Phase 5 | Pending |
+| CRM-01 | Phase 5 | Complete |
+| CRM-02 | Phase 5 | Complete |
+| CRM-03 | Phase 5 | Complete |
 
 **Coverage:**
 - v1 requirements: 19 total

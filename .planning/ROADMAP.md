@@ -109,14 +109,14 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | 2. Ingestion Pipeline | 4/4 | Complete   | 2026-03-12 |
 | 3. Agent Assist Pipeline | 3/3 | Complete   | 2026-03-12 |
 | 4. Agent Widget | 0/2 | Not started | - |
-| 5. CRM Enrichment | 0/2 | Not started | - |
+| 5. CRM Enrichment | 1/2 | In Progress|  |
 
 ### Phase 6: Project Proposal — executive summary, feature overview, architecture overview, and implementation roadmap with ballpark cost estimates (dev, infra, AI API, licensing) delivered as a Marp document and slide deck for customer, technical, and business stakeholders
 
 **Goal:** A single Marp Markdown file that renders as both a shareable PDF proposal and an interactive HTML slide deck — covering executive summary, feature overview, architecture diagrams, implementation roadmap (Gantt), and ballpark cost estimates — reviewed and approved by human stakeholders before execution begins
 **Requirements**: PROP-01, PROP-02, PROP-03, PROP-04, PROP-05, PROP-06, PROP-07, PROP-08
 **Depends on:** Phase 5
-**Plans:** 3/3 plans complete
+**Plans:** 1/2 plans executed
 
 Plans:
 - [ ] 06-01-PLAN.md — Marp document scaffold: proposal.md skeleton (24 slides) + four Mermaid .mmd diagram sources
