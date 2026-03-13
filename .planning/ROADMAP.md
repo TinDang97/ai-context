@@ -92,11 +92,11 @@ Plans:
   1. After a conversation ends, the corresponding Twenty CRM contact record is updated with extracted attributes (inferred tier, issue history, sentiment trend) — visible in the CRM without manual entry
   2. The Chatwoot conversation URL or ID is stored on the Twenty CRM contact record — an agent can navigate from CRM to the Chatwoot conversation directly
   3. CRM writes never delay the context card or suggested responses visible to the agent — the enrichment flow runs entirely in the background on a separate Celery queue
-**Plans**: TBD
+**Plans**: 2 plans
 
 Plans:
-- [ ] 05-01: Langflow Flow B — Gemini background enrichment and Twenty CRM write-back via GraphQL
-- [ ] 05-02: Chatwoot conversation linking to Twenty CRM contact records with idempotent writes
+- [ ] 05-01-PLAN.md — CRM client (Twenty REST API), enrich_crm_contact Celery task with Redis deduplication, unit tests, Celery routing, Docker CRM worker service
+- [ ] 05-02-PLAN.md — Wire CRM dispatch into extraction pipeline, custom field provisioning script for Twenty CRM
 
 ## Progress
 
