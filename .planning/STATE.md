@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.1
 milestone_name: Platform-Agnostic Dashboard
 status: executing
-stopped_at: Completed 10-02-PLAN.md
-last_updated: "2026-03-13T14:16:23.272Z"
-last_activity: "2026-03-13 — Phase 10 Plan 01 complete: Alembic init + INTEGER→TEXT migration + str ID sweep"
+stopped_at: Completed 10-03-PLAN.md
+last_updated: "2026-03-13T14:45:00.000Z"
+last_activity: "2026-03-13 — Phase 10 Plan 03 complete: Langflow webhook trigger + callback round-trip"
 progress:
   total_phases: 4
   completed_phases: 1
   total_plans: 4
-  completed_plans: 3
-  percent: 0
+  completed_plans: 4
+  percent: 25
 ---
 
 # Project State
@@ -26,11 +26,11 @@ See: .planning/PROJECT.md (updated 2026-03-13)
 ## Current Position
 
 Phase: 10 of 12 (Generic Webhook + Langflow Integration)
-Plan: 01 complete (2 remaining)
-Status: In Progress
-Last activity: 2026-03-13 — Phase 10 Plan 01 complete: Alembic init + INTEGER→TEXT migration + str ID sweep
+Plan: 03 complete (0 remaining — phase complete)
+Status: Phase 10 Complete
+Last activity: 2026-03-13 — Phase 10 Plan 03 complete: Langflow webhook trigger + callback round-trip
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [██░░░░░░░░] 25%
 
 ## Performance Metrics
 
@@ -48,6 +48,7 @@ Progress: [░░░░░░░░░░] 0%
 *Updated after each plan completion*
 | Phase 09-rename P01 | 2 | 2 tasks | 7 files |
 | Phase 10 P02 | 22 | 2 tasks | 7 files |
+| Phase 10 P03 | ~25min | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -66,6 +67,9 @@ Recent decisions affecting current work:
 - [Phase 10-generic-webhook-langflow-integration]: str() at webhook boundary (routers/webhooks.py) — single conversion point for Chatwoot int IDs
 - [Phase 10]: GenericWebhookEvent is the canonical event envelope — all adapters produce this model, all dispatch logic consumes it
 - [Phase 10]: No HMAC on /ingest endpoint — platform-agnostic; callers handle their own auth before posting
+- [Phase 10-03]: tasks.langflow uses existing extraction queue — no new queue created per research recommendation
+- [Phase 10-03]: Correlation ID stored in Redis BEFORE HTTP POST fires — prevents race condition where Langflow responds faster than task can store it
+- [Phase 10-03]: Downstream Langflow result dispatch deferred — langflow:result:{correlation_id} stored raw; dispatch added when response format confirmed in production
 
 ### Pending Todos
 
@@ -73,13 +77,13 @@ None yet.
 
 ### Blockers/Concerns
 
-- Phase 10: Langflow API Request component output envelope format is not pinned — inspect real callback POST body before writing the callback Pydantic model (documented gap in research/SUMMARY.md)
+- ~~Phase 10: Langflow API Request component output envelope format is not pinned~~ — RESOLVED: using extra="allow" on LangflowCallbackPayload; raw result stored for future dispatch when format confirmed
 - ~~Phase 10: Alembic migration for conversation_id/contact_id TEXT change~~ — RESOLVED: migration 0001 uses batch_alter_table + postgresql_using cast
 - Phase 11: Nginx Basic Auth volume mount status unknown — inspect docker-compose.yml nginx volumes before implementing Basic Auth gate on /dashboard
 - Deferred: tasks/assist.py + services/sse_hub.py + services/assist_service.py + services/crm_client.py + routers/assist.py still use int type annotations for IDs — functionally correct (runtime coercion), clean up in a future plan
 
 ## Session Continuity
 
-Last session: 2026-03-13T14:16:23.270Z
-Stopped at: Completed 10-02-PLAN.md
+Last session: 2026-03-13T14:45:00.000Z
+Stopped at: Completed 10-03-PLAN.md
 Resume file: None
