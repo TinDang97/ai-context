@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 05-crm-enrichment-01-PLAN.md
-last_updated: "2026-03-13T01:55:39.269Z"
+stopped_at: Completed 05-crm-enrichment-02-PLAN.md
+last_updated: "2026-03-13T02:00:04.000Z"
 last_activity: 2026-03-12 — Phase 2 Plan 02 complete (webhook receiver + conversation buffer)
 progress:
   total_phases: 6
   completed_phases: 4
   total_plans: 14
-  completed_plans: 13
-  percent: 71
+  completed_plans: 14
+  percent: 75
 ---
 
 # Project State
@@ -30,7 +30,7 @@ Plan: 2 of 2 in current phase (all done)
 Status: In Progress
 Last activity: 2026-03-12 — Phase 2 Plan 02 complete (webhook receiver + conversation buffer)
 
-Progress: [███████░░░] 71%
+Progress: [████████░░] 75%
 
 ## Performance Metrics
 
@@ -66,6 +66,7 @@ Progress: [███████░░░] 71%
 | Phase 03-agent-assist-pipeline P03 | 12 | 1 tasks | 4 files |
 | Phase 03-agent-assist-pipeline P03 | 20 | 2 tasks | 6 files |
 | Phase 05-crm-enrichment P01 | 3 | 2 tasks | 7 files |
+| Phase 05-crm-enrichment P02 | 5 | 2 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -118,6 +119,8 @@ Recent decisions affecting current work:
 - [Phase 05-crm-enrichment]: TWENTY_API_KEY guard at task entry — empty key skips silently; CRM enrichment optional, not blocking
 - [Phase 05-crm-enrichment]: Redis dedup key crm:enriched:{conversation_id} with 24h TTL — prevents double CRM writes on Celery retry, self-expiring
 - [Phase 05-crm-enrichment]: fastapi-crm-worker uses -c 2 concurrency (vs -c 4 for others) — CRM writes not latency-sensitive
+- [Phase 05-crm-enrichment]: Patch tasks.extraction.celery (not celery_app.celery) for test isolation — celery is module-level import in consuming module
+- [Phase 05-crm-enrichment]: try/except wraps celery.send_task in extraction — CRM dispatch is fire-and-forget, profile already committed before attempt
 
 ### Roadmap Evolution
 
@@ -135,6 +138,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-13T01:55:39.267Z
-Stopped at: Completed 05-crm-enrichment-01-PLAN.md
+Last session: 2026-03-13T02:00:04.000Z
+Stopped at: Completed 05-crm-enrichment-02-PLAN.md
 Resume file: None

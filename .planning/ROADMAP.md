@@ -16,7 +16,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 2: Ingestion Pipeline** - Chatwoot webhook events flow into persistent customer profiles via Gemini extraction (chat, email, voice) (completed 2026-03-12)
 - [x] **Phase 3: Agent Assist Pipeline** - Claude generates real-time context cards, sentiment, suggested responses, and action prompts streamed to agents via SSE (completed 2026-03-12)
 - [ ] **Phase 4: Agent Widget** - Embedded Chatwoot sidebar panel renders all assist outputs progressively with graceful degradation
-- [ ] **Phase 5: CRM Enrichment** - Extracted customer profiles written back to Twenty CRM as a non-blocking background flow
+- [x] **Phase 5: CRM Enrichment** - Extracted customer profiles written back to Twenty CRM as a non-blocking background flow (completed 2026-03-13)
 
 ## Phase Details
 
@@ -109,14 +109,14 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | 2. Ingestion Pipeline | 4/4 | Complete   | 2026-03-12 |
 | 3. Agent Assist Pipeline | 3/3 | Complete   | 2026-03-12 |
 | 4. Agent Widget | 0/2 | Not started | - |
-| 5. CRM Enrichment | 1/2 | In Progress|  |
+| 5. CRM Enrichment | 2/2 | Complete   | 2026-03-13 |
 
 ### Phase 6: Project Proposal — executive summary, feature overview, architecture overview, and implementation roadmap with ballpark cost estimates (dev, infra, AI API, licensing) delivered as a Marp document and slide deck for customer, technical, and business stakeholders
 
 **Goal:** A single Marp Markdown file that renders as both a shareable PDF proposal and an interactive HTML slide deck — covering executive summary, feature overview, architecture diagrams, implementation roadmap (Gantt), and ballpark cost estimates — reviewed and approved by human stakeholders before execution begins
 **Requirements**: PROP-01, PROP-02, PROP-03, PROP-04, PROP-05, PROP-06, PROP-07, PROP-08
 **Depends on:** Phase 5
-**Plans:** 1/2 plans executed
+**Plans:** 2/2 plans complete
 
 Plans:
 - [ ] 06-01-PLAN.md — Marp document scaffold: proposal.md skeleton (24 slides) + four Mermaid .mmd diagram sources
