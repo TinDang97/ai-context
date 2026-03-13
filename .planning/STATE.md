@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.1
 milestone_name: Platform-Agnostic Dashboard
 status: completed
-stopped_at: Completed 10-03-PLAN.md
-last_updated: "2026-03-13T14:21:41.789Z"
+stopped_at: Completed 11-02-PLAN.md
+last_updated: "2026-03-13T14:54:09.971Z"
 last_activity: "2026-03-13 — Phase 10 Plan 03 complete: Langflow webhook trigger + callback round-trip"
 progress:
   total_phases: 4
   completed_phases: 2
-  total_plans: 4
-  completed_plans: 4
+  total_plans: 7
+  completed_plans: 6
   percent: 25
 ---
 
@@ -21,16 +21,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-03-13)
 
 **Core value:** An agent handling any conversation instantly knows who the customer is, what they feel, and what to do next — regardless of which omnichannel platform they use.
-**Current focus:** v1.1 Phase 10 — Generic Webhook + Langflow Integration
+**Current focus:** v1.1 Phase 11 — Agent Workspace Dashboard
 
 ## Current Position
 
-Phase: 10 of 12 (Generic Webhook + Langflow Integration)
-Plan: 03 complete (0 remaining — phase complete)
-Status: Phase 10 Complete
-Last activity: 2026-03-13 — Phase 10 Plan 03 complete: Langflow webhook trigger + callback round-trip
+Phase: 11 of 12 (Agent Workspace Dashboard)
+Plan: 01 complete (3 remaining)
+Status: In Progress
+Last activity: 2026-03-13 — Phase 11 Plan 01 complete: useAssistStream controlled prop + string IDs + nginx /dashboard route
 
-Progress: [██░░░░░░░░] 25%
+Progress: [███░░░░░░░] 31%
 
 ## Performance Metrics
 
@@ -49,6 +49,7 @@ Progress: [██░░░░░░░░] 25%
 | Phase 09-rename P01 | 2 | 2 tasks | 7 files |
 | Phase 10 P02 | 22 | 2 tasks | 7 files |
 | Phase 10 P03 | ~25min | 2 tasks | 8 files |
+| Phase 11-agent-workspace-dashboard P02 | 4 | 1 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -70,6 +71,8 @@ Recent decisions affecting current work:
 - [Phase 10-03]: tasks.langflow uses existing extraction queue — no new queue created per research recommendation
 - [Phase 10-03]: Correlation ID stored in Redis BEFORE HTTP POST fires — prevents race condition where Langflow responds faster than task can store it
 - [Phase 10-03]: Downstream Langflow result dispatch deferred — langflow:result:{correlation_id} stored raw; dispatch added when response format confirmed in production
+- [Phase 11-agent-workspace-dashboard]: Used get_redis() generator Depends() pattern (not asynccontextmanager) — enables dependency_overrides in tests without patching
+- [Phase 11-agent-workspace-dashboard]: ISO 8601 string sort for last_activity — lexicographic order equals chronological order, no datetime parsing needed
 
 ### Pending Todos
 
@@ -84,6 +87,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-13T14:45:00.000Z
-Stopped at: Completed 10-03-PLAN.md
+Last session: 2026-03-13T14:54:09.969Z
+Stopped at: Completed 11-02-PLAN.md
 Resume file: None

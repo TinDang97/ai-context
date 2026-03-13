@@ -74,7 +74,7 @@ Plans:
   2. Selecting a conversation loads the assist panel and streams context card, sentiment, suggested responses, and next-best-actions via SSE
   3. An agent can switch between agent and manager views using navigation controls
   4. When the SSE connection drops, a stale banner appears without crashing the page — the app degrades gracefully and shows the last known state
-**Plans:** 3 plans
+**Plans:** 2/3 plans executed
 
 Plans:
 - [ ] 11-01-PLAN.md — Foundation: types, useAssistStream refactor, basePath removal, nginx /dashboard route (DASH-02, DASH-05)
@@ -105,5 +105,5 @@ Plans:
 | 8. Verification & Metadata | v1.0 | 1/1 | Complete | 2026-03-13 |
 | 9. Rename | v1.1 | 1/1 | Complete | 2026-03-13 |
 | 10. Generic Webhook + Langflow Integration | 3/3 | Complete    | 2026-03-13 | - |
-| 11. Agent Workspace Dashboard | v1.1 | 0/3 | Planned | - |
+| 11. Agent Workspace Dashboard | 2/3 | In Progress|  | - |
 | 12. Manager Analytics | v1.1 | 0/? | Not started | - |
