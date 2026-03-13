@@ -75,19 +75,21 @@ function assistReducer(state: AssistState, action: AssistAction): AssistState {
   }
 }
 
-export function useAssistStream(): AssistState {
+export function useAssistStream(conversationId?: string | null): AssistState {
   const [state, dispatch] = useReducer(assistReducer, initialState);
-  const conversationIdRef = useRef<number | null>(null);
+  const conversationIdRef = useRef<string | null>(null);
 
-  // Effect 1: Mount — add postMessage listener, send fetch-info
+  // Effect 1 (uncontrolled/postMessage mode): only active when no conversationId prop
   useEffect(() => {
+    if (conversationId !== undefined) return;
+
     const handleMessage = (event: MessageEvent) => {
       const eventData =
         typeof event.data === "string" ? JSON.parse(event.data) : event.data;
       if (!eventData || eventData.event !== "appContext") return;
       const { conversation } = eventData.data ?? {};
       if (!conversation?.id) return;
-      const newId = conversation.id as number;
+      const newId = String(conversation.id);
       if (newId !== conversationIdRef.current) {
         conversationIdRef.current = newId;
         dispatch({ type: "SET_CONVERSATION", payload: newId });
@@ -100,12 +102,24 @@ export function useAssistStream(): AssistState {
     return () => {
       window.removeEventListener("message", handleMessage);
     };
-  }, []);
+  }, [conversationId]);
 
-  // Effect 2: When conversationId changes — fetch context card, open EventSource, start 10s timeout
+  // Effect 2 (controlled prop mode): fires when conversationId prop is explicitly provided
   useEffect(() => {
-    const conversationId = state.conversationId;
-    if (conversationId === null) return;
+    if (conversationId === undefined) return;
+
+    if (conversationId === null) {
+      dispatch({ type: "RESET" });
+      return;
+    }
+
+    dispatch({ type: "SET_CONVERSATION", payload: conversationId });
+  }, [conversationId]);
+
+  // Effect 3: When conversationId changes — fetch context card, open EventSource, start 10s timeout
+  useEffect(() => {
+    const currentConversationId = state.conversationId;
+    if (currentConversationId === null) return;
 
     let es: EventSource | null = null;
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
@@ -114,7 +128,7 @@ export function useAssistStream(): AssistState {
     // Fetch context card
     const fetchContext = async () => {
       try {
-        const response = await fetch(`/api/v1/assist/${conversationId}/context`);
+        const response = await fetch(`/api/v1/assist/${currentConversationId}/context`);
         if (!response.ok) return;
         const data = (await response.json()) as ContextCardResponse;
         if (!cancelled) {
@@ -128,7 +142,7 @@ export function useAssistStream(): AssistState {
     fetchContext();
 
     // Open EventSource for SSE stream
-    es = new EventSource(`/api/v1/assist/${conversationId}/stream`);
+    es = new EventSource(`/api/v1/assist/${currentConversationId}/stream`);
 
     es.addEventListener("assist_update", (event: Event) => {
       if (cancelled) return;

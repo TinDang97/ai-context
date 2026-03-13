@@ -35,7 +35,7 @@ export interface AssistResponse {
 export type AssistStatus = "idle" | "connecting" | "live" | "stale" | "degraded";
 
 export interface AssistState {
-  conversationId: number | null;
+  conversationId: string | null;
   contextCard: ContextCardResponse | null;
   assistData: AssistResponse | null;
   status: AssistStatus;
@@ -44,10 +44,21 @@ export interface AssistState {
 
 // Discriminated union for reducer actions
 export type AssistAction =
-  | { type: "SET_CONVERSATION"; payload: number }
+  | { type: "SET_CONVERSATION"; payload: string }
   | { type: "SET_CONTEXT_CARD"; payload: ContextCardResponse }
   | { type: "ASSIST_UPDATE"; payload: AssistResponse }
   | { type: "SSE_ERROR" }
   | { type: "SSE_CLOSED" }
   | { type: "STARTUP_TIMEOUT" }
   | { type: "RESET" };
+
+export interface ConversationSummaryItem {
+  conversation_id: string;
+  contact_name: string;
+  channel: string;
+  sentiment_label: string | null;
+  last_message_preview: string;
+  last_activity: string;
+}
+
+export type ViewMode = "agent" | "manager";

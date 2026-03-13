@@ -133,7 +133,7 @@ describe("useAssistStream", () => {
       simulateAppContext(42);
     });
 
-    expect(result.current.conversationId).toBe(42);
+    expect(result.current.conversationId).toBe("42");
     expect(result.current.status).toBe("connecting");
   });
 
