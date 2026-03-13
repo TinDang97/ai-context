@@ -30,7 +30,7 @@ Full details: `milestones/v1.0-ROADMAP.md`
 - [x] **Phase 9: Rename** — Atomically rename backend to aictx and widget to dashboard across all config files (completed 2026-03-13)
 - [x] **Phase 10: Generic Webhook + Langflow Integration** — Platform-agnostic webhook ingestion schema, Chatwoot adapter, and atomic Langflow trigger+callback (completed 2026-03-13)
 - [x] **Phase 11: Agent Workspace Dashboard** — Standalone Next.js dashboard with conversation list, assist panel, role navigation, and graceful degradation (completed 2026-03-13)
-- [ ] **Phase 12: Manager Analytics** — Volume and sentiment trend views backed by aggregated SQL queries on existing customer profiles
+- [x] **Phase 12: Manager Analytics** — Volume and sentiment trend views backed by aggregated SQL queries on existing customer profiles (completed 2026-03-13)
 
 ## Phase Details
 
@@ -89,7 +89,7 @@ Plans:
   1. The analytics view renders volume charts (conversation counts by channel and time) and sentiment trend charts defaulting to the last 7 days
   2. A date range control allows switching between 7-day and 30-day views and the charts re-render with updated data
   3. Analytics data refreshes automatically every 30-60 seconds without a full page reload
-**Plans:** 1/2 plans executed
+**Plans:** 2/2 plans complete
 
 Plans:
 - [ ] 12-01-PLAN.md — FastAPI analytics endpoint with volume and sentiment aggregation (DASH-03)
@@ -110,4 +110,4 @@ Plans:
 | 9. Rename | v1.1 | 1/1 | Complete | 2026-03-13 |
 | 10. Generic Webhook + Langflow Integration | 3/3 | Complete    | 2026-03-13 | - |
 | 11. Agent Workspace Dashboard | 3/3 | Complete    | 2026-03-13 | - |
-| 12. Manager Analytics | 1/2 | In Progress|  | - |
+| 12. Manager Analytics | 2/2 | Complete   | 2026-03-13 | - |
