@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 def test_nginx_webhook_location():
-    """nginx.conf contains a location block for /api/v1/webhooks/ proxying to fastapi_app."""
+    """nginx.conf contains a location block for /api/v1/webhooks/ proxying to aictx_app."""
     nginx_conf_path = Path(__file__).resolve().parents[2] / "nginx" / "nginx.conf"
     assert nginx_conf_path.exists(), f"nginx.conf not found at {nginx_conf_path}"
 
@@ -18,6 +18,6 @@ def test_nginx_webhook_location():
         "nginx.conf is missing the /api/v1/webhooks/ location block. "
         "Webhook POSTs will fall through to Chatwoot Rails instead of FastAPI."
     )
-    assert "proxy_pass http://fastapi_app" in content, (
-        "nginx.conf /api/v1/webhooks/ block must proxy_pass to http://fastapi_app"
+    assert "proxy_pass http://aictx_app" in content, (
+        "nginx.conf /api/v1/webhooks/ block must proxy_pass to http://aictx_app"
     )

@@ -22,4 +22,4 @@ chatwoot-prepare:
 	docker compose run --rm chatwoot bundle exec rails db:chatwoot_prepare
 
 test:
-	docker compose exec fastapi pytest tests/ -x -q
+	docker compose exec aictx pytest tests/ -x -q

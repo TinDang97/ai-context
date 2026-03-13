@@ -37,7 +37,7 @@ section() {
 # ─────────────────────────────────────────────────────────────────────────────
 section "Check 1: All services healthy"
 
-SERVICES=("chatwoot" "chatwoot-sidekiq" "fastapi" "langflow" "nginx" "postgres" "redis")
+SERVICES=("chatwoot" "chatwoot-sidekiq" "aictx" "langflow" "nginx" "postgres" "redis")
 for svc in "${SERVICES[@]}"; do
     CONTAINER="ai-context-${svc}-1"
     HEALTH=$(docker inspect "$CONTAINER" --format='{{.State.Health.Status}}' 2>/dev/null || echo "missing")
@@ -65,7 +65,7 @@ fi
 # ─────────────────────────────────────────────────────────────────────────────
 section "Check 3: Langflow internal reachability (FastAPI -> Langflow /health)"
 
-LANGFLOW_INTERNAL_STATUS=$(docker compose exec fastapi curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 http://langflow:7860/health 2>/dev/null || echo "000")
+LANGFLOW_INTERNAL_STATUS=$(docker compose exec aictx curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 http://langflow:7860/health 2>/dev/null || echo "000")
 
 if [[ "$LANGFLOW_INTERNAL_STATUS" == "200" ]]; then
     pass "Langflow /health returned HTTP $LANGFLOW_INTERNAL_STATUS from inside Docker network"
@@ -78,7 +78,7 @@ fi
 # ─────────────────────────────────────────────────────────────────────────────
 section "Check 4: Langflow login enforcement (unauthenticated /api/v1/flows blocked)"
 
-LANGFLOW_UNAUTH_STATUS=$(docker compose exec fastapi curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 http://langflow:7860/api/v1/flows 2>/dev/null || echo "000")
+LANGFLOW_UNAUTH_STATUS=$(docker compose exec aictx curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 http://langflow:7860/api/v1/flows 2>/dev/null || echo "000")
 
 # With AUTO_LOGIN=False, Langflow returns 401, 403, or may redirect (3xx).
 # Any non-200 response means unauthenticated access is blocked.

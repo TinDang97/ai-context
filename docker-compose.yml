@@ -30,7 +30,7 @@ services:
     restart: unless-stopped
 
   chatwoot:
-    image: chatwoot/chatwoot:v4.4.0-ce
+    image: chatwoot/chatwoot:v4.11.2-ce
     env_file: chatwoot.env
     command: sh -c "rm -f /app/tmp/pids/server.pid && bundle exec rails s -b 0.0.0.0 -p 3000"
     depends_on:
@@ -86,9 +86,9 @@ services:
       - internal
     restart: unless-stopped
 
-  fastapi:
+  aictx:
     build: ./fastapi
-    env_file: fastapi.env
+    env_file: aictx.env
     depends_on:
       postgres:
         condition: service_healthy
@@ -105,9 +105,9 @@ services:
       - proxy
     restart: unless-stopped
 
-  fastapi-worker:
+  aictx-worker:
     build: ./fastapi
-    env_file: fastapi.env
+    env_file: aictx.env
     command: celery -A celery_app worker -Q ingest,extraction -c 4 --loglevel=info
     depends_on:
       postgres:
@@ -124,9 +124,9 @@ services:
       - internal
     restart: unless-stopped
 
-  fastapi-assist-worker:
+  aictx-assist-worker:
     build: ./fastapi
-    env_file: fastapi.env
+    env_file: aictx.env
     command: celery -A celery_app worker -Q assist -c 4 --loglevel=info
     depends_on:
       postgres:
@@ -143,9 +143,9 @@ services:
       - internal
     restart: unless-stopped
 
-  fastapi-crm-worker:
+  aictx-crm-worker:
     build: ./fastapi
-    env_file: fastapi.env
+    env_file: aictx.env
     command: celery -A celery_app worker -Q crm -c 2 --loglevel=info
     depends_on:
       postgres:
@@ -162,7 +162,7 @@ services:
       - internal
     restart: unless-stopped
 
-  widget:
+  dashboard:
     build: ./widget
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/widget || exit 1"]
@@ -184,9 +184,9 @@ services:
     depends_on:
       chatwoot:
         condition: service_healthy
-      fastapi:
+      aictx:
         condition: service_healthy
-      widget:
+      dashboard:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:80/ || exit 1"]
