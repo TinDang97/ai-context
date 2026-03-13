@@ -1,0 +1,37 @@
+graph LR
+    subgraph Agent Interface
+        AB[Agent Browser]
+        CW[Chatwoot\nopen-source]
+        WG[Next.js Widget\nDashboard App iframe]
+    end
+
+    subgraph Docker Compose Stack
+        NG[Nginx\nreverse proxy]
+        FA[FastAPI\nwebhooks · REST · SSE]
+        CL[Celery Workers\ningest · assist · CRM]
+        LF[Langflow\ninternal orchestration]
+        RD[Redis\npub/sub · cache · buffer]
+        PG[PostgreSQL\ncustomer profiles · app data]
+    end
+
+    subgraph External APIs
+        GM[Gemini\nextraction]
+        AN[Claude / Anthropic\nassist]
+        TC[Twenty CRM\nenrichment target]
+    end
+
+    AB -->|uses| CW
+    CW -->|Dashboard App iframe| WG
+    CW -->|webhooks| NG
+    AB -->|REST| NG
+    WG -->|SSE| NG
+
+    NG --> FA
+    FA --> CL
+    FA <--> RD
+    CL <--> RD
+    CL <--> PG
+    CL -->|flow calls| LF
+    LF --> GM
+    LF --> AN
+    CL --> TC

@@ -1,0 +1,19 @@
+gantt
+    dateFormat X
+    axisFormat Week %W
+    title Implementation Roadmap
+    section Phase 1 — Infrastructure
+    Docker Compose + Services    :done, p1a, 0, 2w
+    Langflow hardening           :done, p1b, after p1a, 1w
+    section Phase 2 — Ingestion
+    Webhook receiver + dedup     :done, p2a, after p1b, 2w
+    Gemini extraction pipeline   :done, p2b, after p2a, 2w
+    section Phase 3 — Agent Assist
+    Assist pipeline              :done, p3a, after p2b, 3w
+    SSE streaming                :done, p3b, after p3a, 1w
+    section Phase 4 — Widget
+    Dashboard App widget         :active, p4a, after p3b, 3w
+    section Phase 5 — CRM
+    Twenty CRM enrichment        :done, p5a, after p4a, 2w
+    section Phase 6 — Proposal
+    Marp proposal document       :active, p6a, after p5a, 1w

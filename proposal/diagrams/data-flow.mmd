@@ -1,0 +1,20 @@
+graph TD
+    CW[Chatwoot webhook] -->|POST /webhook| FA[FastAPI]
+    FA -->|HMAC verify| HV{Valid?}
+    HV -->|no| RJ[Reject 401]
+    HV -->|yes| DD[Redis dedup\ncheck message_id]
+    DD -->|duplicate| SK[Skip]
+    DD -->|new| CI[Celery ingest task]
+
+    CI -->|buffer messages| CB[Conversation buffer\nRedis LPUSH]
+    CB -->|threshold reached| EX[Trigger extraction]
+    EX -->|prompt + messages| GM[Gemini API\nextraction]
+    GM -->|structured data| PG[PostgreSQL\ncustomer profile upsert]
+
+    CO[Conversation open\nevent] -->|trigger| AS[Celery assist task]
+    AS -->|profile + history| AN[Claude API\nassist]
+    AN -->|context card\nsuggestions\nsentiment| PB[Redis pub/sub\nassist:conv_id]
+    PB -->|SSE stream| WG[Next.js Widget]
+
+    PG -->|profile ready| CR[Celery CRM task]
+    CR -->|upsert person + note| TC[Twenty CRM\nwrite-back]
