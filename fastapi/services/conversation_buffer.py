@@ -10,9 +10,9 @@ from datetime import datetime, timezone
 
 async def buffer_message(
     redis_client,
-    conversation_id: int,
+    conversation_id: str,
     content: str,
-    contact_id: int,
+    contact_id: str,
     channel: str,
     email: str = "",
     name: str = "",
@@ -55,7 +55,7 @@ async def buffer_message(
 
 async def drain_buffer(
     redis_client,
-    conversation_id: int,
+    conversation_id: str,
 ) -> tuple[list[dict], dict | None]:
     """Atomically read and delete all buffered messages for a conversation.
 

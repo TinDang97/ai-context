@@ -283,8 +283,8 @@ async def test_store_failed_extraction(session: AsyncSession):
     """Failed extraction is stored in failed_extractions table."""
     await store_failed_extraction(
         session=session,
-        conversation_id=9001,
-        contact_id=201,
+        conversation_id="9001",
+        contact_id="201",
         raw_text="raw conversation content",
         error_message="Gemini API timeout",
         channel="web",
@@ -294,11 +294,11 @@ async def test_store_failed_extraction(session: AsyncSession):
     from sqlalchemy import select
 
     result = await session.execute(
-        select(FailedExtraction).where(FailedExtraction.conversation_id == 9001)
+        select(FailedExtraction).where(FailedExtraction.conversation_id == "9001")
     )
     record = result.scalar_one()
 
-    assert record.contact_id == 201
+    assert record.contact_id == "201"
     assert record.raw_text == "raw conversation content"
     assert record.error_message == "Gemini API timeout"
     assert record.channel == "web"

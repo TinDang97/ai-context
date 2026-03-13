@@ -270,7 +270,7 @@ async def test_extract_conversation_dispatches_crm_task():
 
     mock_celery.send_task.assert_called_once_with(
         "tasks.crm.enrich_crm_contact",
-        args=[7, 42, "chat"],
+        args=[7, "42", "chat"],
         queue="crm",
     )
 
@@ -336,6 +336,6 @@ async def test_extract_voice_dispatches_crm_task():
 
     mock_celery.send_task.assert_called_once_with(
         "tasks.crm.enrich_crm_contact",
-        args=[11, 99, "voice"],
+        args=[11, "99", "voice"],
         queue="crm",
     )

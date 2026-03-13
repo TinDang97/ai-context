@@ -26,9 +26,9 @@ def _get_sync_redis() -> redis.Redis:
 @celery.task(name="tasks.ingest.buffer_message_task", queue="ingest", bind=True)
 def buffer_message_task(
     self,
-    conversation_id: int,
+    conversation_id: str,
     content: str,
-    contact_id: int,
+    contact_id: str,
     channel: str,
     email: str = "",
     name: str = "",
@@ -81,7 +81,7 @@ def buffer_message_task(
 
 
 @celery.task(name="tasks.ingest.trigger_extraction_task", queue="ingest", bind=True)
-def trigger_extraction_task(self, conversation_id: int, contact_id: int = 0) -> None:
+def trigger_extraction_task(self, conversation_id: str, contact_id: str = "") -> None:
     """Drain the conversation buffer and dispatch an extraction task.
 
     Called either by the idle timer (after CONVERSATION_IDLE_TIMEOUT seconds of
@@ -100,13 +100,13 @@ def trigger_extraction_task(self, conversation_id: int, contact_id: int = 0) -> 
 
     if not messages:
         logger.info(
-            "trigger_extraction_task: buffer already empty for conversation %d — skipping",
+            "trigger_extraction_task: buffer already empty for conversation %s — skipping",
             conversation_id,
         )
         return
 
     logger.info(
-        "trigger_extraction_task: dispatching extraction for conversation %d (%d messages)",
+        "trigger_extraction_task: dispatching extraction for conversation %s (%d messages)",
         conversation_id,
         len(messages),
     )

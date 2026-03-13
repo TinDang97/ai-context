@@ -92,9 +92,9 @@ async def receive_chatwoot_webhook(
         is_incoming = message_type == "incoming" or message_type == 0
         if is_incoming:
             conversation = payload.get("conversation", {})
-            conversation_id = conversation.get("id", 0)
+            conversation_id = str(conversation.get("id", ""))
             sender = conversation.get("meta", {}).get("sender", {})
-            contact_id = sender.get("id", 0)
+            contact_id = str(sender.get("id", ""))
             email = sender.get("email", "")
             name = sender.get("name", "")
             inbox = payload.get("inbox", {})
@@ -152,8 +152,8 @@ async def receive_chatwoot_webhook(
     elif event_type == "conversation_status_changed":
         status = payload.get("status", "")
         if status == "resolved":
-            conversation_id = payload.get("conversation", {}).get("id") or payload.get("id", 0)
-            contact_id = payload.get("meta", {}).get("sender", {}).get("id", 0)
+            conversation_id = str(payload.get("conversation", {}).get("id") or payload.get("id", ""))
+            contact_id = str(payload.get("meta", {}).get("sender", {}).get("id", ""))
             trigger_extraction_task.delay(conversation_id, contact_id)
             # Publish close event to assist pub/sub so SSE connections terminate cleanly
             close_event = json.dumps({"type": "close", "reason": "conversation_resolved"})

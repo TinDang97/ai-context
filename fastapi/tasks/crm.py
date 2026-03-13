@@ -38,7 +38,7 @@ _CRM_DEDUP_TTL = 86400  # 24 hours in seconds
     max_retries=3,
     acks_late=True,
 )
-def enrich_crm_contact(self, conversation_id: int, contact_id: int, channel: str) -> None:
+def enrich_crm_contact(self, conversation_id: str, contact_id: str, channel: str) -> None:
     """Celery entry point: enrich a Twenty CRM contact after conversation extraction.
 
     Reads the CustomerProfile from DB for the given contact_id, finds the
@@ -62,7 +62,7 @@ def enrich_crm_contact(self, conversation_id: int, contact_id: int, channel: str
     asyncio.run(_run_crm_enrich(self, conversation_id, contact_id, channel))
 
 
-async def _run_crm_enrich(task, conversation_id: int, contact_id: int, channel: str) -> None:
+async def _run_crm_enrich(task, conversation_id: str, contact_id: str, channel: str) -> None:
     """Async inner function: load profile, find person, patch CRM record."""
     # Guard clause: skip if no API key configured
     api_key = os.environ.get("TWENTY_API_KEY", "")
@@ -80,7 +80,7 @@ async def _run_crm_enrich(task, conversation_id: int, contact_id: int, channel: 
         already_done = await redis_client.get(dedup_key)
         if already_done:
             logger.info(
-                "enrich_crm_contact: conversation %d already enriched — skipping",
+                "enrich_crm_contact: conversation %s already enriched — skipping",
                 conversation_id,
             )
             return
@@ -96,7 +96,7 @@ async def _run_crm_enrich(task, conversation_id: int, contact_id: int, channel: 
 
         if profile is None:
             logger.warning(
-                "enrich_crm_contact: no profile found for contact %d — skipping",
+                "enrich_crm_contact: no profile found for contact %s — skipping",
                 contact_id,
             )
             return
@@ -120,7 +120,7 @@ async def _run_crm_enrich(task, conversation_id: int, contact_id: int, channel: 
             )
         except httpx.HTTPStatusError as exc:
             logger.warning(
-                "enrich_crm_contact: HTTP error patching person for conversation %d "
+                "enrich_crm_contact: HTTP error patching person for conversation %s "
                 "(attempt %d/%d): %s",
                 conversation_id,
                 task.request.retries + 1,
@@ -132,7 +132,7 @@ async def _run_crm_enrich(task, conversation_id: int, contact_id: int, channel: 
                 raise task.retry(exc=exc, countdown=countdown)
             # Max retries exhausted — log and return cleanly (CRM writes must not block)
             logger.error(
-                "enrich_crm_contact: max retries exceeded for conversation %d — giving up",
+                "enrich_crm_contact: max retries exceeded for conversation %s — giving up",
                 conversation_id,
             )
             return
@@ -141,7 +141,7 @@ async def _run_crm_enrich(task, conversation_id: int, contact_id: int, channel: 
         await redis_client.set(dedup_key, "1", ex=_CRM_DEDUP_TTL)
 
         logger.info(
-            "enrich_crm_contact: successfully enriched Twenty person %s for conversation %d",
+            "enrich_crm_contact: successfully enriched Twenty person %s for conversation %s",
             person_id,
             conversation_id,
         )

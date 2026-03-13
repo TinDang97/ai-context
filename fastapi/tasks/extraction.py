@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 )
 def extract_conversation(
     self,
-    conversation_id: int,
+    conversation_id: str,
     messages: list[dict],
     contact_meta: dict | None,
 ) -> None:
@@ -50,7 +50,7 @@ def extract_conversation(
 
 async def _run_extraction(
     task,
-    conversation_id: int,
+    conversation_id: str,
     messages: list[dict],
     contact_meta: dict,
 ) -> None:
@@ -64,14 +64,14 @@ async def _run_extraction(
         msg.get("content", "") for msg in messages if msg.get("content")
     )
 
-    contact_id: int = int(contact_meta.get("contact_id", 0))
+    contact_id: str = str(contact_meta.get("contact_id", ""))
     channel: str = contact_meta.get("channel", "unknown")
 
     try:
         extraction = await run_extraction_flow(conversation_text)
     except Exception as exc:
         logger.warning(
-            "extract_conversation: extraction failed for conversation %d (attempt %d/%d): %s",
+            "extract_conversation: extraction failed for conversation %s (attempt %d/%d): %s",
             conversation_id,
             task.request.retries + 1,
             task.max_retries + 1,
@@ -85,7 +85,7 @@ async def _run_extraction(
 
         # Max retries exceeded — store in dead-letter table and complete
         logger.error(
-            "extract_conversation: max retries exceeded for conversation %d — storing failure",
+            "extract_conversation: max retries exceeded for conversation %s — storing failure",
             conversation_id,
         )
         async with async_session() as session:
@@ -113,7 +113,7 @@ async def _run_extraction(
         await session.commit()
 
     logger.info(
-        "extract_conversation: successfully processed conversation %d for contact %d",
+        "extract_conversation: successfully processed conversation %s for contact %s",
         conversation_id,
         contact_id,
     )
@@ -142,7 +142,7 @@ async def _run_extraction(
 )
 def extract_voice_conversation(
     self,
-    conversation_id: int,
+    conversation_id: str,
     audio_url: str,
     contact_meta: dict | None,
 ) -> None:
@@ -170,7 +170,7 @@ def extract_voice_conversation(
 
 async def _run_voice_extraction(
     task,
-    conversation_id: int,
+    conversation_id: str,
     audio_url: str,
     contact_meta: dict,
 ) -> None:
@@ -180,7 +180,7 @@ async def _run_voice_extraction(
     from services.profile_upsert import store_failed_extraction, upsert_customer_profile
     from services.voice_adapter import TranscriptionError, transcribe_audio
 
-    contact_id: int = int(contact_meta.get("contact_id", 0))
+    contact_id: str = str(contact_meta.get("contact_id", ""))
     channel: str = contact_meta.get("channel", "voice")
 
     # Step 1: Download audio bytes from Chatwoot attachment URL
@@ -192,7 +192,7 @@ async def _run_voice_extraction(
             filename = audio_url.split("/")[-1].split("?")[0] or "recording.mp3"
     except Exception as exc:
         logger.error(
-            "extract_voice_conversation: audio download failed for conversation %d: %s",
+            "extract_voice_conversation: audio download failed for conversation %s: %s",
             conversation_id,
             exc,
         )
@@ -213,7 +213,7 @@ async def _run_voice_extraction(
         transcript = await transcribe_audio(audio_bytes, filename=filename)
     except TranscriptionError as exc:
         logger.error(
-            "extract_voice_conversation: transcription failed for conversation %d: %s",
+            "extract_voice_conversation: transcription failed for conversation %s: %s",
             conversation_id,
             exc,
         )
@@ -234,7 +234,7 @@ async def _run_voice_extraction(
         extraction = await run_extraction_flow(transcript)
     except Exception as exc:
         logger.warning(
-            "extract_voice_conversation: extraction failed for conversation %d (attempt %d/%d): %s",
+            "extract_voice_conversation: extraction failed for conversation %s (attempt %d/%d): %s",
             conversation_id,
             task.request.retries + 1,
             task.max_retries + 1,
@@ -246,7 +246,7 @@ async def _run_voice_extraction(
             raise task.retry(exc=exc, countdown=countdown)
 
         logger.error(
-            "extract_voice_conversation: max retries exceeded for conversation %d — storing failure",
+            "extract_voice_conversation: max retries exceeded for conversation %s — storing failure",
             conversation_id,
         )
         async with async_session() as session:
@@ -274,7 +274,7 @@ async def _run_voice_extraction(
         await session.commit()
 
     logger.info(
-        "extract_voice_conversation: successfully processed conversation %d for contact %d",
+        "extract_voice_conversation: successfully processed conversation %s for contact %s",
         conversation_id,
         contact_id,
     )

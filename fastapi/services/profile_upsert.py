@@ -18,8 +18,8 @@ from services.gemini_extractor import ExtractionResult
 async def upsert_customer_profile(
     session: AsyncSession,
     extraction: ExtractionResult,
-    contact_id: int,
-    conversation_id: int,
+    contact_id: str,
+    conversation_id: str,
     channel: str,
     contact_meta: dict,
 ) -> None:
@@ -101,8 +101,8 @@ async def upsert_customer_profile(
 
 async def store_failed_extraction(
     session: AsyncSession,
-    conversation_id: int,
-    contact_id: int,
+    conversation_id: str,
+    contact_id: str,
     raw_text: str,
     error_message: str,
     channel: str,

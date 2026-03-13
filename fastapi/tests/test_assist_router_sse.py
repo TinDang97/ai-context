@@ -109,7 +109,7 @@ async def test_webhook_dispatches_assist(webhook_secret):
                         )
 
     assert response.status_code == 200
-    mock_assist.delay.assert_called_once_with(10, 20)
+    mock_assist.delay.assert_called_once_with("10", "20")
 
 
 # ---------------------------------------------------------------------------
