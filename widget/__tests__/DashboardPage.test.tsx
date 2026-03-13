@@ -10,9 +10,21 @@ vi.mock("@/hooks/useConversationList", () => ({
   useConversationList: vi.fn(),
 }));
 
+vi.mock("@/hooks/useAnalytics", () => ({
+  useAnalytics: vi.fn(),
+}));
+
 import { useAssistStream } from "@/hooks/useAssistStream";
 import { useConversationList } from "@/hooks/useConversationList";
+import { useAnalytics } from "@/hooks/useAnalytics";
+import type { AnalyticsData } from "@/lib/types";
 import type { AssistState, ConversationSummaryItem } from "@/lib/types";
+
+const mockAnalyticsData: AnalyticsData = {
+  range: "7d",
+  volume: [{ date: "2024-03-01", chat: 10, email: 5, voice: 3, other: 1 }],
+  sentiment: [{ date: "2024-03-01", positive: 8, neutral: 6, negative: 3, frustrated: 1 }],
+};
 
 const mockConversations: ConversationSummaryItem[] = [
   {
@@ -37,6 +49,11 @@ beforeEach(() => {
   vi.mocked(useAssistStream).mockReturnValue(idleState);
   vi.mocked(useConversationList).mockReturnValue({
     conversations: mockConversations,
+    loading: false,
+    error: null,
+  });
+  vi.mocked(useAnalytics).mockReturnValue({
+    data: mockAnalyticsData,
     loading: false,
     error: null,
   });
@@ -77,9 +94,10 @@ describe("DashboardPage", () => {
     expect(useAssistStream).toHaveBeenCalled();
   });
 
-  it("switching to manager view shows manager placeholder text", async () => {
+  it("switching to manager view shows ManagerAnalytics charts (not placeholder text)", async () => {
     await renderDashboard();
     fireEvent.click(screen.getByText("Manager"));
-    expect(screen.getByText(/Manager analytics/i)).toBeInTheDocument();
+    expect(screen.getByText("Conversation Volume by Channel")).toBeInTheDocument();
+    expect(screen.getByText("Sentiment Trend")).toBeInTheDocument();
   });
 });

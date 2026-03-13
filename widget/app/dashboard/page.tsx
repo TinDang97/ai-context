@@ -5,6 +5,7 @@ import { useAssistStream } from "@/hooks/useAssistStream";
 import { NavBar } from "@/components/NavBar";
 import { ConversationList } from "@/components/ConversationList";
 import { AssistPanel } from "@/components/AssistPanel";
+import { ManagerAnalytics } from "@/components/ManagerAnalytics";
 import type { ViewMode } from "@/lib/types";
 
 export default function DashboardPage() {
@@ -22,11 +23,7 @@ export default function DashboardPage() {
           {view === "agent" ? (
             <AssistPanel state={assistState} />
           ) : (
-            <div className="flex items-center justify-center h-full">
-              <p className="text-sm text-muted-foreground">
-                Manager analytics — Phase 12
-              </p>
-            </div>
+            <ManagerAnalytics />
           )}
         </main>
       </div>
