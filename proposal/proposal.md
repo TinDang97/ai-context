@@ -91,7 +91,17 @@ AI Context closes this gap: one panel in Chatwoot, instant intelligence, zero co
 
 ## Total Cost of Ownership
 
-[Content placeholder — filled in Plan 02]
+All costs are monthly estimates for a 10-agent team at ~1,000 conversations/month.
+
+| Category | Monthly Cost | Notes |
+|----------|-------------|-------|
+| Infrastructure | ~$10–15 | Hetzner CX32 VPS + storage |
+| AI API (Gemini) | ~$2–8 | Extraction, ~1K conv/mo |
+| AI API (Anthropic) | ~$15–45 | Assist, ~1K conv/mo |
+| Licensing | $0 | All open-source |
+| **Total** | **~$27–68** | **Scales with volume** |
+
+Infrastructure cost is fixed. AI API cost scales linearly with conversation volume.
 
 ---
 
@@ -99,23 +109,51 @@ AI Context closes this gap: one panel in Chatwoot, instant intelligence, zero co
 
 ## Monthly Cost Model
 
-[Content placeholder — filled in Plan 02]
+**Assumptions:** 1,000 conversations/month · 5K tokens/conv (extraction) · 10K tokens/conv (assist)
+
+| API | Model | Pricing | Estimated/mo |
+|-----|-------|---------|-------------|
+| Gemini (extraction) | Gemini 2.5 Flash | $0.30 input / $1.00 output per MTok | ~$2–8 |
+| Anthropic (assist) | Claude Sonnet | $3.00 input / $15.00 output per MTok | ~$15–45 |
+| **Total AI API** | | | **~$17–53** |
+
+**Scaling behavior:** costs scale linearly — 2× conversations ≈ 2× AI API cost; infrastructure stays flat. At 5,000 conv/mo, AI API reaches ~$85–265/mo; infra stays at ~$10–15.
 
 ---
 
 <!-- _class: default -->
 
-## SaaS Comparison
+## SaaS Comparison (10-Agent Team)
 
-[Content placeholder — filled in Plan 02]
+| Solution | Monthly Cost | AI Included | Data Sovereignty |
+|----------|-------------|-------------|-----------------|
+| **AI Context** | **~$27–68** | Pay-per-use | Full (self-hosted) |
+| Intercom Fin AI | $290–990 | Bundled | No |
+| Zendesk AI | $500–1,150 | Bundled | No |
+| Freshdesk Freddy AI | $290–790 | Bundled | No |
+
+*SaaS pricing based on per-seat rates at 10 agents (March 2026 list prices, approximate).*
+
+AI Context delivers the same capabilities at 4–17× lower monthly cost while keeping data on your infrastructure.
 
 ---
 
 <!-- _class: default -->
 
-## Licensing
+## Open-Source Licensing
 
-[Content placeholder — filled in Plan 02]
+Every component in the v1 stack is open-source with $0 licensing cost.
+
+| Component | License | Cost | Notes |
+|-----------|---------|------|-------|
+| Chatwoot | MIT | $0 | Self-hosted community edition |
+| Langflow | MIT | $0 | Flow orchestration |
+| Twenty CRM | AGPL-3.0 | $0 | Self-hosted CRM |
+| FastAPI | MIT | $0 | Python API layer |
+| PostgreSQL | PostgreSQL License | $0 | Primary database |
+| Redis | BSD | $0 | Message broker + cache |
+
+**No vendor lock-in.** Source is auditable. Community-maintained. No per-seat, per-flow, or per-API-call licensing fees from any component vendor.
 
 ---
 
@@ -123,7 +161,19 @@ AI Context closes this gap: one panel in Chatwoot, instant intelligence, zero co
 
 ## ROI Summary
 
-[Content placeholder — filled in Plan 02]
+**Monthly cost: ~$27–68 (AI Context) vs. $290–1,150 (SaaS, 10 agents)**
+
+| Metric | AI Context | SaaS Alternative |
+|--------|-----------|-----------------|
+| Monthly cost | ~$27–68 | $290–1,150 |
+| Annual cost | ~$324–816 | $3,480–13,800 |
+| **Annual savings** | **~$2,664–13,000+** | — |
+
+**Additional value beyond cost:**
+- Unlimited agents — no per-seat billing as team grows
+- Full data sovereignty — customer data stays on-premises
+- Customizable AI pipeline — tune prompts, swap models, add flows
+- One-time build cost: **8.5–14 weeks** for one engineer (vs. perpetual SaaS fees)
 
 ---
 
