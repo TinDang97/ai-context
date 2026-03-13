@@ -21,8 +21,8 @@ class CustomerProfile(Base):
     __tablename__ = "customer_profiles"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    chatwoot_contact_id: Mapped[int] = mapped_column(
-        Integer,
+    chatwoot_contact_id: Mapped[str] = mapped_column(
+        String(255),
         unique=True,
         nullable=False,
         index=True,
@@ -58,10 +58,10 @@ class FailedExtraction(Base):
     __tablename__ = "failed_extractions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    conversation_id: Mapped[int] = mapped_column(
-        Integer, nullable=False, index=True
+    conversation_id: Mapped[str] = mapped_column(
+        String(255), nullable=False, index=True
     )
-    contact_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    contact_id: Mapped[str] = mapped_column(String(255), nullable=False)
     raw_text: Mapped[str] = mapped_column(Text, nullable=False)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     channel: Mapped[str | None] = mapped_column(String(50), nullable=True)
