@@ -26,11 +26,19 @@ export function AssistPanel({ state }: AssistPanelProps) {
     );
   }
 
-  if (status === "connecting" && !contextCard) {
+  if ((status === "connecting" || status === "degraded" || status === "stale") && !contextCard && !assistData) {
     return (
       <div className="flex flex-col gap-4 p-4">
         <DegradedBanner status={status} />
-        <SkeletonPanel />
+        {status === "connecting" ? (
+          <SkeletonPanel />
+        ) : (
+          <div className="flex items-center justify-center h-40">
+            <p className="text-sm text-muted-foreground">
+              No assist data available for this conversation
+            </p>
+          </div>
+        )}
       </div>
     );
   }

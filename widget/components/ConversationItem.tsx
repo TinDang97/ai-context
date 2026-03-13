@@ -56,9 +56,11 @@ export function ConversationItem({ item, selected, onClick }: ConversationItemPr
         <SentimentDot label={item.sentiment_label} />
       </div>
       <p className="text-xs text-muted-foreground truncate pl-6">{item.last_message_preview}</p>
-      <p className="text-xs text-muted-foreground pl-6">
-        {new Date(item.last_activity).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-      </p>
+      {item.last_activity && (
+        <p className="text-xs text-muted-foreground pl-6">
+          {new Date(item.last_activity).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+        </p>
+      )}
     </button>
   );
 }

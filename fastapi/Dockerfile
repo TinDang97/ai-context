@@ -26,6 +26,7 @@ COPY main.py .
 COPY celery_app.py .
 COPY db/ ./db/
 COPY routers/ ./routers/
+COPY schemas/ ./schemas/
 COPY services/ ./services/
 COPY tasks/ ./tasks/
 COPY static/ ./static/

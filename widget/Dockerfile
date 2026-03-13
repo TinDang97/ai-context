@@ -26,5 +26,5 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 USER nextjs
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=5s --retries=5 --start-period=30s \
-  CMD wget -qO- http://127.0.0.1:3000/widget || exit 1
+  CMD wget -qO- http://127.0.0.1:3000/ || exit 1
 CMD ["node", "server.js"]
