@@ -5,7 +5,7 @@ milestone_name: MVP
 status: completed
 stopped_at: "v1.0 milestone archived"
 last_updated: "2026-03-13T12:15:00.000Z"
-last_activity: "2026-03-13 — v1.0 milestone completed and archived"
+last_activity: "2026-03-13 - Completed quick task 1: create mock dashboard in chat widget"
 progress:
   total_phases: 8
   completed_phases: 8
@@ -36,3 +36,9 @@ Progress: [██████████] 100%
 Last session: 2026-03-13
 Stopped at: v1.0 milestone archived
 Resume file: None
+
+### Quick Tasks Completed
+
+| # | Description | Date | Commit | Directory |
+|---|-------------|------|--------|-----------|
+| 1 | create mock dashboard in chat widget that show customer information, emotion journey, suggest action in direction of chat instead tab | 2026-03-13 | 07af4c2 | [1-create-mock-dashboard-in-chat-widget-tha](./quick/1-create-mock-dashboard-in-chat-widget-tha/) |
