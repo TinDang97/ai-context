@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 05-crm-enrichment-02-PLAN.md
-last_updated: "2026-03-13T02:04:52.025Z"
+stopped_at: Completed 06-project-proposal-01-PLAN.md
+last_updated: "2026-03-13T02:30:33.896Z"
 last_activity: 2026-03-12 — Phase 2 Plan 02 complete (webhook receiver + conversation buffer)
 progress:
   total_phases: 6
   completed_phases: 5
-  total_plans: 14
-  completed_plans: 14
+  total_plans: 18
+  completed_plans: 15
   percent: 75
 ---
 
@@ -67,6 +67,7 @@ Progress: [████████░░] 75%
 | Phase 03-agent-assist-pipeline P03 | 20 | 2 tasks | 6 files |
 | Phase 05-crm-enrichment P01 | 3 | 2 tasks | 7 files |
 | Phase 05-crm-enrichment P02 | 5 | 2 tasks | 3 files |
+| Phase 06-project-proposal P01 | 3 | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -121,6 +122,7 @@ Recent decisions affecting current work:
 - [Phase 05-crm-enrichment]: fastapi-crm-worker uses -c 2 concurrency (vs -c 4 for others) — CRM writes not latency-sensitive
 - [Phase 05-crm-enrichment]: Patch tasks.extraction.celery (not celery_app.celery) for test isolation — celery is module-level import in consuming module
 - [Phase 05-crm-enrichment]: try/except wraps celery.send_task in extraction — CRM dispatch is fire-and-forget, profile already committed before attempt
+- [Phase 06-project-proposal]: marp-cli v4.2.3 installed globally via pnpm; Mermaid curly-brace node labels cause parse errors — use alphanumeric labels only
 
 ### Roadmap Evolution
 
@@ -138,6 +140,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-13T02:00:04.000Z
-Stopped at: Completed 05-crm-enrichment-02-PLAN.md
+Last session: 2026-03-13T02:30:33.894Z
+Stopped at: Completed 06-project-proposal-01-PLAN.md
 Resume file: None
