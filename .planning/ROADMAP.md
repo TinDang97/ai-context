@@ -29,7 +29,7 @@ Full details: `milestones/v1.0-ROADMAP.md`
 
 - [x] **Phase 9: Rename** — Atomically rename backend to aictx and widget to dashboard across all config files (completed 2026-03-13)
 - [x] **Phase 10: Generic Webhook + Langflow Integration** — Platform-agnostic webhook ingestion schema, Chatwoot adapter, and atomic Langflow trigger+callback (completed 2026-03-13)
-- [ ] **Phase 11: Agent Workspace Dashboard** — Standalone Next.js dashboard with conversation list, assist panel, role navigation, and graceful degradation
+- [x] **Phase 11: Agent Workspace Dashboard** — Standalone Next.js dashboard with conversation list, assist panel, role navigation, and graceful degradation (completed 2026-03-13)
 - [ ] **Phase 12: Manager Analytics** — Volume and sentiment trend views backed by aggregated SQL queries on existing customer profiles
 
 ## Phase Details
@@ -74,7 +74,7 @@ Plans:
   2. Selecting a conversation loads the assist panel and streams context card, sentiment, suggested responses, and next-best-actions via SSE
   3. An agent can switch between agent and manager views using navigation controls
   4. When the SSE connection drops, a stale banner appears without crashing the page — the app degrades gracefully and shows the last known state
-**Plans:** 2/3 plans executed
+**Plans:** 3/3 plans complete
 
 Plans:
 - [ ] 11-01-PLAN.md — Foundation: types, useAssistStream refactor, basePath removal, nginx /dashboard route (DASH-02, DASH-05)
@@ -105,5 +105,5 @@ Plans:
 | 8. Verification & Metadata | v1.0 | 1/1 | Complete | 2026-03-13 |
 | 9. Rename | v1.1 | 1/1 | Complete | 2026-03-13 |
 | 10. Generic Webhook + Langflow Integration | 3/3 | Complete    | 2026-03-13 | - |
-| 11. Agent Workspace Dashboard | 2/3 | In Progress|  | - |
+| 11. Agent Workspace Dashboard | 3/3 | Complete   | 2026-03-13 | - |
 | 12. Manager Analytics | v1.1 | 0/? | Not started | - |

@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.1
 milestone_name: Platform-Agnostic Dashboard
-status: completed
-stopped_at: Completed 11-02-PLAN.md
-last_updated: "2026-03-13T14:54:09.971Z"
-last_activity: "2026-03-13 — Phase 10 Plan 03 complete: Langflow webhook trigger + callback round-trip"
+status: executing
+stopped_at: Completed 11-03-PLAN.md (Tasks 1-2); Task 3 checkpoint awaiting human verify
+last_updated: "2026-03-13T15:00:08.998Z"
+last_activity: "2026-03-13 — Phase 11 Plan 01 complete: useAssistStream controlled prop + string IDs + nginx /dashboard route"
 progress:
   total_phases: 4
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 7
-  completed_plans: 6
-  percent: 25
+  completed_plans: 7
+  percent: 31
 ---
 
 # Project State
@@ -50,6 +50,7 @@ Progress: [███░░░░░░░] 31%
 | Phase 10 P02 | 22 | 2 tasks | 7 files |
 | Phase 10 P03 | ~25min | 2 tasks | 8 files |
 | Phase 11-agent-workspace-dashboard P01 | 4min | 2 tasks | 6 files |
+| Phase 11-agent-workspace-dashboard P03 | 4 | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -76,6 +77,8 @@ Recent decisions affecting current work:
 - [Phase 11-01]: nginx /widget/ with rewrite strips prefix; bare /widget redirects 302 to /widget/; /dashboard proxies directly to dashboard_app
 - [Phase 11-agent-workspace-dashboard]: Used get_redis() generator Depends() pattern (not asynccontextmanager) — enables dependency_overrides in tests without patching
 - [Phase 11-agent-workspace-dashboard]: ISO 8601 string sort for last_activity — lexicographic order equals chronological order, no datetime parsing needed
+- [Phase 11-agent-workspace-dashboard]: useConversationList keeps last known conversations on fetch error to avoid empty state flash on transient network hiccups
+- [Phase 11-agent-workspace-dashboard]: Dashboard page: NavBar header + w-80 sidebar + flex-1 main two-pane layout pattern
 
 ### Pending Todos
 
@@ -90,6 +93,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-13T14:52:27Z
-Stopped at: Completed 11-01-PLAN.md
+Last session: 2026-03-13T15:00:08.997Z
+Stopped at: Completed 11-03-PLAN.md (Tasks 1-2); Task 3 checkpoint awaiting human verify
 Resume file: None
