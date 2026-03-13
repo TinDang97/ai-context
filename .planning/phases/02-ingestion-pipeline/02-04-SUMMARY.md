@@ -41,6 +41,8 @@ key-decisions:
   - "_find_audio_attachment() helper detects Chatwoot audio attachments by file_type field — handles both 'audio' string shorthand and audio/* MIME types"
   - "Voice messages bypass conversation buffer — audio recordings are single-shot artifacts, not incrementally buffered; they go directly to extract_voice_conversation task"
 
+requirements-completed: [INGEST-04]
+
 # Metrics
 duration: 3min
 completed: 2026-03-12
