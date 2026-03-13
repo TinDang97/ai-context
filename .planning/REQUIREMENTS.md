@@ -23,7 +23,7 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Agent Assist
 
-- [ ] **ASSIST-01**: Agent sees a customer context card when opening a conversation — includes name, channel history, inferred tier, and summary of past issues
+- [x] **ASSIST-01**: Agent sees a customer context card when opening a conversation — includes name, channel history, inferred tier, and summary of past issues
 - [x] **ASSIST-02**: Live sentiment indicator updates after each customer message — frustration/satisfaction level visible to agent throughout the conversation
 - [x] **ASSIST-03**: Claude generates 2-3 suggested responses based on the current conversation context, updated per agent turn
 - [x] **ASSIST-04**: Claude surfaces next-best-action prompts (e.g. "Offer refund", "Escalate to L2", "Send KB article") appropriate to the conversation state
@@ -87,7 +87,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | INGEST-03 | Phase 2 | Complete |
 | INGEST-04 | Phase 8 | Pending |
 | INGEST-05 | Phase 2 | Complete |
-| ASSIST-01 | Phase 7 | Pending |
+| ASSIST-01 | Phase 7 | Complete |
 | ASSIST-02 | Phase 3 | Complete |
 | ASSIST-03 | Phase 3 | Complete |
 | ASSIST-04 | Phase 3 | Complete |

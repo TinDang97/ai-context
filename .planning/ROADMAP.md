@@ -18,7 +18,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [ ] **Phase 4: Agent Widget** - Embedded Chatwoot sidebar panel renders all assist outputs progressively with graceful degradation
 - [x] **Phase 5: CRM Enrichment** - Extracted customer profiles written back to Twenty CRM as a non-blocking background flow (completed 2026-03-13)
 - [x] **Phase 6: Project Proposal** - Marp document + slide deck with executive summary, feature overview, architecture, roadmap, and cost estimates (completed 2026-03-13)
-- [ ] **Phase 7: Integration Bug Fixes** - Fix Nginx webhook routing and assist.py contact_id mismatch that break the E2E pipeline
+- [x] **Phase 7: Integration Bug Fixes** - Fix Nginx webhook routing and assist.py contact_id mismatch that break the E2E pipeline (completed 2026-03-13)
 - [ ] **Phase 8: Verification & Metadata Reconciliation** - Independent verification of WIDGET-01/02/03 and metadata cleanup across phases
 
 ## Phase Details
@@ -141,5 +141,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8
 | 4. Agent Widget | 2/2 | Complete   | 2026-03-12 |
 | 5. CRM Enrichment | 2/2 | Complete   | 2026-03-13 |
 | 6. Project Proposal | 4/4 | Complete   | 2026-03-13 |
-| 7. Integration Bug Fixes | 0/1 | Not started | - |
+| 7. Integration Bug Fixes | 1/1 | Complete   | 2026-03-13 |
 | 8. Verification & Metadata | 0/1 | Not started | - |

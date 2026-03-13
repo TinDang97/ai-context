@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 06-04-PLAN.md — Phase 6 fully complete, human approval received
-last_updated: "2026-03-13T02:47:56.838Z"
+stopped_at: Completed 07-01-PLAN.md — Phase 7 Plan 1 complete, nginx webhook route and assist.py contact_id fix
+last_updated: "2026-03-13T04:26:50.367Z"
 last_activity: 2026-03-12 — Phase 2 Plan 02 complete (webhook receiver + conversation buffer)
 progress:
-  total_phases: 6
+  total_phases: 7
   completed_phases: 6
-  total_plans: 18
-  completed_plans: 18
+  total_plans: 15
+  completed_plans: 15
   percent: 75
 ---
 
@@ -72,6 +72,7 @@ Progress: [████████░░] 75%
 | Phase 06-project-proposal P03 | 2 | 2 tasks | 4 files |
 | Phase 06-project-proposal P04 | 3 | 1 tasks | 2 files |
 | Phase 06-project-proposal P04 | 6 | 2 tasks | 2 files |
+| Phase 07-integration-bug-fixes P01 | 8 | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -127,18 +128,9 @@ Recent decisions affecting current work:
 - [Phase 05-crm-enrichment]: Patch tasks.extraction.celery (not celery_app.celery) for test isolation — celery is module-level import in consuming module
 - [Phase 05-crm-enrichment]: try/except wraps celery.send_task in extraction — CRM dispatch is fire-and-forget, profile already committed before attempt
 - [Phase 06-project-proposal]: marp-cli v4.2.3 installed globally via pnpm; Mermaid curly-brace node labels cause parse errors — use alphanumeric labels only
-- [Phase 06-project-proposal]: Slide 5 Business Value includes mini comparison table as visual anchor for C-level audience
-- [Phase 06-project-proposal]: ROI Summary uses annual cost rows to make savings magnitude clear: $2,664-13,000+/year
-- [Phase 06-project-proposal]: SaaS Comparison footnote clarifies March 2026 list prices are ballpark approximations
-- [Phase 06-project-proposal]: Architecture slide annotation focuses on deployment simplicity: single Docker Compose, Nginx as sole gateway, Langflow internal-only
-- [Phase 06-project-proposal]: All SVG embeds use Markdown image syntax confirmed — no HTML img tags in proposal.md (PDF reliability)
-- [Phase 06-project-proposal]: Dual-export from single proposal.md source (PDF + HTML) keeps content in sync without manual duplication
-- [Phase 06-project-proposal]: --allow-local-files flag required for marp PDF export to resolve local SVG embeds
-- [Phase 06-project-proposal]: Dual-export from single proposal.md source (PDF + HTML) keeps content in sync without manual duplication
-
-### Roadmap Evolution
-
-- Phase 6 added: Project Proposal — Marp document + slide deck with executive summary, feature overview, architecture overview, implementation roadmap, and ballpark cost estimates (dev, infra, AI API, licensing) for customer, technical, and business audiences
+- [Phase 07-integration-bug-fixes]: Redis HGET conv:meta:{conversation_id} contact_id field resolves correct customer before DB query — eliminates always-Unknown context card
+- [Phase 07-integration-bug-fixes]: Nginx /api/v1/webhooks/ uses plain proxy_pass only — no WebSocket headers; server-level proxy_set_header directives inherited
+- [Phase 07-integration-bug-fixes]: test_nginx_webhook_location: config-parse test reads nginx.conf as text and asserts routing directives — no running stack required
 
 ### Pending Todos
 
@@ -152,6 +144,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-13T02:47:56.834Z
-Stopped at: Completed 06-04-PLAN.md — Phase 6 fully complete, human approval received
+Last session: 2026-03-13T04:26:50.365Z
+Stopped at: Completed 07-01-PLAN.md — Phase 7 Plan 1 complete, nginx webhook route and assist.py contact_id fix
 Resume file: None
