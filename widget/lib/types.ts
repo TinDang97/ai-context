@@ -62,3 +62,25 @@ export interface ConversationSummaryItem {
 }
 
 export type ViewMode = "agent" | "manager";
+
+export interface VolumePoint {
+  date: string;
+  chat: number;
+  email: number;
+  voice: number;
+  other: number;
+}
+
+export interface SentimentPoint {
+  date: string;
+  positive: number;
+  neutral: number;
+  negative: number;
+  frustrated: number;
+}
+
+export interface AnalyticsData {
+  range: "7d" | "30d";
+  volume: VolumePoint[];
+  sentiment: SentimentPoint[];
+}

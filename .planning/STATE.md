@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.1
 milestone_name: Platform-Agnostic Dashboard
 status: executing
-stopped_at: Completed 11-03-PLAN.md (Tasks 1-2); Task 3 checkpoint awaiting human verify
-last_updated: "2026-03-13T16:08:26.819Z"
+stopped_at: Completed 12-01-PLAN.md
+last_updated: "2026-03-13T16:28:19.858Z"
 last_activity: "2026-03-13 — Phase 11 Plan 01 complete: useAssistStream controlled prop + string IDs + nginx /dashboard route"
 progress:
   total_phases: 4
   completed_phases: 3
-  total_plans: 7
-  completed_plans: 7
+  total_plans: 9
+  completed_plans: 8
   percent: 31
 ---
 
@@ -51,6 +51,7 @@ Progress: [███░░░░░░░] 31%
 | Phase 10 P03 | ~25min | 2 tasks | 8 files |
 | Phase 11-agent-workspace-dashboard P01 | 4min | 2 tasks | 6 files |
 | Phase 11-agent-workspace-dashboard P03 | 4 | 2 tasks | 8 files |
+| Phase 12-manager-analytics P01 | 3 | 2 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -79,6 +80,8 @@ Recent decisions affecting current work:
 - [Phase 11-agent-workspace-dashboard]: ISO 8601 string sort for last_activity — lexicographic order equals chronological order, no datetime parsing needed
 - [Phase 11-agent-workspace-dashboard]: useConversationList keeps last known conversations on fetch error to avoid empty state flash on transient network hiccups
 - [Phase 11-agent-workspace-dashboard]: Dashboard page: NavBar header + w-80 sidebar + flex-1 main two-pane layout pattern
+- [Phase 12-manager-analytics]: Mock async_session (not SQLite fallback) in analytics tests to avoid dead production code
+- [Phase 12-manager-analytics]: Single GET /api/v1/analytics endpoint returns both volume and sentiment in one payload
 
 ### Pending Todos
 
@@ -93,6 +96,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-13T15:00:08.997Z
-Stopped at: Completed 11-03-PLAN.md (Tasks 1-2); Task 3 checkpoint awaiting human verify
+Last session: 2026-03-13T16:28:19.856Z
+Stopped at: Completed 12-01-PLAN.md
 Resume file: None
