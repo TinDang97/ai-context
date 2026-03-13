@@ -3,13 +3,14 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 
-from routers import assist, langflow_callback, webhooks
+from routers import assist, conversations, langflow_callback, webhooks
 
 app = FastAPI()
 
 app.include_router(webhooks.router)
 app.include_router(assist.router)
 app.include_router(langflow_callback.router)
+app.include_router(conversations.router)
 
 STATIC_DIR = Path(__file__).parent / "static"
 

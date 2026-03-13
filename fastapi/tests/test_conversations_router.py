@@ -1,5 +1,4 @@
 """Tests for conversations router: GET /api/v1/conversations endpoint."""
-import asyncio
 import json
 
 import fakeredis.aioredis
@@ -14,8 +13,8 @@ from main import app
 # ---------------------------------------------------------------------------
 
 
-def _seed_redis_sync(fake_redis, conversations: list[dict]) -> None:
-    """Pre-populate Redis with conversation data (sync helper).
+async def _seed_redis(fake_redis, conversations: list[dict]) -> None:
+    """Pre-populate Redis with conversation data (async helper).
 
     Each conversation dict may have:
         - id: str — conversation_id
@@ -24,44 +23,28 @@ def _seed_redis_sync(fake_redis, conversations: list[dict]) -> None:
         - messages: list[dict] — buffer messages with content, timestamp
         - sentiment: str | None — sentiment label for assist:card
     """
-    async def _do():
-        for conv in conversations:
-            conv_id = conv["id"]
-            meta_key = f"conv:meta:{conv_id}"
-            buffer_key = f"conv:buffer:{conv_id}"
-            card_key = f"assist:card:{conv_id}"
+    for conv in conversations:
+        conv_id = conv["id"]
+        meta_key = f"conv:meta:{conv_id}"
+        buffer_key = f"conv:buffer:{conv_id}"
+        card_key = f"assist:card:{conv_id}"
 
-            # Store meta hash
-            await fake_redis.hset(meta_key, mapping={
-                "contact_id": conv.get("contact_id", "contact-1"),
-                "channel": conv.get("channel", "Channel::Email"),
-                "name": conv.get("name", "Unknown"),
-                "email": conv.get("email", ""),
-            })
+        # Store meta hash
+        await fake_redis.hset(meta_key, mapping={
+            "contact_id": conv.get("contact_id", "contact-1"),
+            "channel": conv.get("channel", "Channel::Email"),
+            "name": conv.get("name", "Unknown"),
+            "email": conv.get("email", ""),
+        })
 
-            # Store buffer messages
-            for msg in conv.get("messages", []):
-                await fake_redis.rpush(buffer_key, json.dumps(msg))
+        # Store buffer messages
+        for msg in conv.get("messages", []):
+            await fake_redis.rpush(buffer_key, json.dumps(msg))
 
-            # Store assist:card if sentiment provided
-            if conv.get("sentiment"):
-                card = {"sentiment": {"label": conv["sentiment"]}}
-                await fake_redis.set(card_key, json.dumps(card))
-
-    asyncio.run(_do())
-
-
-def _setup_client(fake_redis):
-    """Override Redis dependency and return httpx AsyncClient context manager."""
-    from routers import conversations
-    app.dependency_overrides[conversations.get_redis] = lambda: fake_redis
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
-
-
-def _teardown(fake_redis):
-    """Close fake_redis and clear dependency overrides."""
-    app.dependency_overrides.clear()
-    asyncio.run(fake_redis.aclose())
+        # Store assist:card if sentiment provided
+        if conv.get("sentiment"):
+            card = {"sentiment": {"label": conv["sentiment"]}}
+            await fake_redis.set(card_key, json.dumps(card))
 
 
 # ---------------------------------------------------------------------------
@@ -73,9 +56,14 @@ def _teardown(fake_redis):
 async def test_empty_redis_returns_200_with_empty_list():
     """GET /api/v1/conversations with no conv:meta keys returns 200 with empty list."""
     fake_redis = fakeredis.aioredis.FakeRedis()
-    async with _setup_client(fake_redis) as ac:
-        response = await ac.get("/api/v1/conversations")
-    _teardown(fake_redis)
+    try:
+        from routers import conversations
+        app.dependency_overrides[conversations.get_redis] = lambda: fake_redis
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/api/v1/conversations")
+    finally:
+        app.dependency_overrides.clear()
+        await fake_redis.aclose()
 
     assert response.status_code == 200
     assert response.json() == []
@@ -90,7 +78,7 @@ async def test_empty_redis_returns_200_with_empty_list():
 async def test_two_conversations_returns_list_with_correct_fields():
     """Two conv:meta keys with buffer data returns 200 with 2 items with correct fields."""
     fake_redis = fakeredis.aioredis.FakeRedis()
-    _seed_redis_sync(fake_redis, [
+    await _seed_redis(fake_redis, [
         {
             "id": "conv-100",
             "name": "Alice Smith",
@@ -111,9 +99,14 @@ async def test_two_conversations_returns_list_with_correct_fields():
         },
     ])
 
-    async with _setup_client(fake_redis) as ac:
-        response = await ac.get("/api/v1/conversations")
-    _teardown(fake_redis)
+    try:
+        from routers import conversations
+        app.dependency_overrides[conversations.get_redis] = lambda: fake_redis
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/api/v1/conversations")
+    finally:
+        app.dependency_overrides.clear()
+        await fake_redis.aclose()
 
     assert response.status_code == 200
     data = response.json()
@@ -151,7 +144,7 @@ async def test_two_conversations_returns_list_with_correct_fields():
 async def test_meta_without_buffer_returns_empty_preview():
     """conv:meta key without buffer data returns item with empty last_message_preview."""
     fake_redis = fakeredis.aioredis.FakeRedis()
-    _seed_redis_sync(fake_redis, [
+    await _seed_redis(fake_redis, [
         {
             "id": "conv-300",
             "name": "Carol White",
@@ -160,9 +153,14 @@ async def test_meta_without_buffer_returns_empty_preview():
         },
     ])
 
-    async with _setup_client(fake_redis) as ac:
-        response = await ac.get("/api/v1/conversations")
-    _teardown(fake_redis)
+    try:
+        from routers import conversations
+        app.dependency_overrides[conversations.get_redis] = lambda: fake_redis
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/api/v1/conversations")
+    finally:
+        app.dependency_overrides.clear()
+        await fake_redis.aclose()
 
     assert response.status_code == 200
     data = response.json()
@@ -180,7 +178,7 @@ async def test_meta_without_buffer_returns_empty_preview():
 async def test_sentiment_label_from_assist_card():
     """Response items include sentiment_label from assist:card when cached."""
     fake_redis = fakeredis.aioredis.FakeRedis()
-    _seed_redis_sync(fake_redis, [
+    await _seed_redis(fake_redis, [
         {
             "id": "conv-400",
             "name": "Dave Brown",
@@ -192,9 +190,14 @@ async def test_sentiment_label_from_assist_card():
         },
     ])
 
-    async with _setup_client(fake_redis) as ac:
-        response = await ac.get("/api/v1/conversations")
-    _teardown(fake_redis)
+    try:
+        from routers import conversations
+        app.dependency_overrides[conversations.get_redis] = lambda: fake_redis
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/api/v1/conversations")
+    finally:
+        app.dependency_overrides.clear()
+        await fake_redis.aclose()
 
     assert response.status_code == 200
     data = response.json()
@@ -206,7 +209,7 @@ async def test_sentiment_label_from_assist_card():
 async def test_sentiment_label_null_when_no_assist_card():
     """sentiment_label is null when no assist:card is cached."""
     fake_redis = fakeredis.aioredis.FakeRedis()
-    _seed_redis_sync(fake_redis, [
+    await _seed_redis(fake_redis, [
         {
             "id": "conv-500",
             "name": "Eve Davis",
@@ -218,9 +221,14 @@ async def test_sentiment_label_null_when_no_assist_card():
         },
     ])
 
-    async with _setup_client(fake_redis) as ac:
-        response = await ac.get("/api/v1/conversations")
-    _teardown(fake_redis)
+    try:
+        from routers import conversations
+        app.dependency_overrides[conversations.get_redis] = lambda: fake_redis
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/api/v1/conversations")
+    finally:
+        app.dependency_overrides.clear()
+        await fake_redis.aclose()
 
     assert response.status_code == 200
     data = response.json()
@@ -237,7 +245,7 @@ async def test_sentiment_label_null_when_no_assist_card():
 async def test_results_sorted_by_last_activity_descending():
     """Results are sorted by last_activity descending (most recent first)."""
     fake_redis = fakeredis.aioredis.FakeRedis()
-    _seed_redis_sync(fake_redis, [
+    await _seed_redis(fake_redis, [
         {
             "id": "conv-older",
             "name": "Older Conv",
@@ -264,9 +272,14 @@ async def test_results_sorted_by_last_activity_descending():
         },
     ])
 
-    async with _setup_client(fake_redis) as ac:
-        response = await ac.get("/api/v1/conversations")
-    _teardown(fake_redis)
+    try:
+        from routers import conversations
+        app.dependency_overrides[conversations.get_redis] = lambda: fake_redis
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/api/v1/conversations")
+    finally:
+        app.dependency_overrides.clear()
+        await fake_redis.aclose()
 
     assert response.status_code == 200
     data = response.json()
@@ -288,7 +301,7 @@ async def test_long_message_preview_truncated_to_100_chars():
     """last_message_preview is truncated to 100 characters."""
     long_content = "A" * 200  # 200 chars — should be truncated to 100
     fake_redis = fakeredis.aioredis.FakeRedis()
-    _seed_redis_sync(fake_redis, [
+    await _seed_redis(fake_redis, [
         {
             "id": "conv-trunc",
             "name": "Truncation Test",
@@ -299,9 +312,14 @@ async def test_long_message_preview_truncated_to_100_chars():
         },
     ])
 
-    async with _setup_client(fake_redis) as ac:
-        response = await ac.get("/api/v1/conversations")
-    _teardown(fake_redis)
+    try:
+        from routers import conversations
+        app.dependency_overrides[conversations.get_redis] = lambda: fake_redis
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/api/v1/conversations")
+    finally:
+        app.dependency_overrides.clear()
+        await fake_redis.aclose()
 
     assert response.status_code == 200
     data = response.json()
