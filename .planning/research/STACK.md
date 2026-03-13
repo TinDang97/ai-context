@@ -1,264 +1,373 @@
 # Technology Stack
 
-**Project:** AI Customer Intelligence Platform (ai-context)
-**Researched:** 2026-03-08
-**Research Mode:** Ecosystem
+**Project:** AI Context — v1.1 Platform-Agnostic Dashboard (Milestone Additions)
+**Researched:** 2026-03-13
+**Confidence:** HIGH (core patterns) / MEDIUM (Langflow v2 workflow API, beta)
+
+> This file covers only what is NEW for v1.1. The existing validated stack
+> (FastAPI, Celery, PostgreSQL, Redis, Next.js 15, shadcn/ui, Tailwind, Gemini,
+> Claude, Docker Compose, Nginx, Langflow 1.8.0, Langfuse, Twenty CRM) is
+> unchanged — do not re-introduce or alter those decisions.
 
 ---
 
-## Recommended Stack
+## Feature Area 1: Langflow Webhook Trigger Integration
 
-### Orchestration
+### The Problem
 
-| Technology | Version | Purpose | Why |
-|------------|---------|---------|-----|
-| Langflow | 1.8.0 | Visual flow builder as production orchestration backbone | Open-source (MIT/Apache), native webhook trigger endpoint (`POST /v1/webhook/{flow_id}`), built-in SSE streaming output, Anthropic + Gemini components bundled, Docker-native deployment with PostgreSQL backend, session-aware API calls |
+v1.0 calls Langflow synchronously via `POST /api/v1/run/{flow_id}` and blocks
+waiting for the response. v1.1 decouples this: aictx fires a webhook at Langflow
+and Langflow POSTs results back to aictx when done.
 
-**Confidence: HIGH** — Official docs at docs.langflow.org verified. v1.8.0 released 2026-03-05 on GitHub.
+### Integration Pattern: Two-Step Webhook Pair
 
-Langflow exposes flows as REST endpoints. The integration pattern for this project is:
-1. Chatwoot fires a webhook on `message_created`
-2. Our middleware service calls `POST /v1/webhook/{flow_id}` on Langflow
-3. Langflow executes the pipeline (Gemini extraction → Claude reasoning) and returns a streamed or JSON response
-4. Middleware pushes the result to the agent UI via SSE
+**Step 1 — aictx triggers Langflow (push)**
 
-**Do NOT use Langchain directly.** Langflow is built on Langchain and exposes it via a controlled API surface. Bypassing Langflow for raw Langchain increases coupling and eliminates the visual debugging/editing capability that justifies Langflow's presence.
+Langflow exposes `POST /api/v1/webhook/{flow_id}` as an inbound webhook
+endpoint. The flow must contain a **Webhook component** as its entry node; this
+is what makes the `/webhook/` path available. Calling `/api/v1/run/{flow_id}`
+on a webhook-triggered flow does NOT work — the path changes.
 
----
+Trigger call (from aictx Celery worker):
 
-### Omnichannel Platform
-
-| Technology | Version | Purpose | Why |
-|------------|---------|---------|-----|
-| Chatwoot | Latest stable (self-hosted) | Omnichannel conversation hub — chat, email, voice inbox | Open-source (MIT), native webhook system for `message_created`, `conversation_created`, `conversation_status_changed` events, Agent Bot API for programmatic response injection, custom attributes API for writing context back to conversations |
-
-**Confidence: HIGH** — Official developer docs at developers.chatwoot.com verified webhook event schema and Agent Bot protocol.
-
-Key Chatwoot integration surfaces:
-- **Inbound:** `POST` webhook to our service on every conversation event
-- **Outbound:** Agent Bot API + Conversation Custom Attributes API to write AI-generated context back to the agent view
-- **Agent UI:** Custom sidebar panel injected via Chatwoot's iframe/extension mechanism (Contact sidebar configurable iframe — GitHub issue #1587 confirmed this capability exists but requires upstream feature work; fallback is a companion browser extension or Chatwoot's co-pilot slot)
-
-**Chatwoot version pinning:** Use Docker image tag from the official Chatwoot Docker Hub, pinned to a specific minor version (e.g., `chatwoot/chatwoot:v3.x.x`). Do not use `latest` in production.
-
----
-
-### AI: Context Gathering
-
-| Technology | Version/Model ID | Purpose | Why |
-|------------|-----------------|---------|-----|
-| Google Gemini API | `gemini-2.5-flash` (stable, released 2025-05-20) | Multimodal ingestion — audio transcription, text extraction, structured context extraction | 1M token context window, native audio input (WAV, MP3, AIFF, AAC, OGG, FLAC), best price-performance ratio for high-volume ingestion tasks, $0.30/MTok text input, $1.00/MTok audio input |
-
-**Confidence: HIGH** — Model ID `gemini-2.5-flash` confirmed stable on ai.google.dev/gemini-api/docs/models. Audio pricing confirmed on pricing page.
-
-Use `gemini-2.5-flash` for:
-- Transcribing voice conversation audio (Chatwoot voice inbox attachments)
-- Extracting structured customer context from conversation text
-- Building/updating customer profile snapshots
-
-**Do NOT use `gemini-2.5-pro`** for batch transcription — it costs approximately 5x more per token with marginal improvement for extraction tasks. Pro is appropriate only for complex reasoning, which is handled by Claude.
-
-**Do NOT use `gemini-2.5-flash-live`** (Live API) unless adding real-time voice streaming. The Live API requires persistent WebSocket connections and is designed for sub-second voice agents, not batch transcription of stored audio.
-
----
-
-### AI: Agent-Facing Reasoning
-
-| Technology | Version/Model ID | Purpose | Why |
-|------------|-----------------|---------|-----|
-| Anthropic Claude API | `claude-sonnet-4-6` (primary) / `claude-haiku-4-5-20251001` (low-latency path) | Agent-facing reasoning — context card generation, suggested responses, action prompts, live sentiment scoring | Sonnet 4.6: best speed/intelligence balance ($3/$15 per MTok), 200K context, fast comparative latency. Haiku 4.5: fastest option ($1/$5 per MTok) for sentiment-only requests requiring sub-500ms response |
-
-**Confidence: HIGH** — Model IDs and pricing verified directly from platform.claude.com/docs/en/about-claude/models/overview on 2026-03-08.
-
-Model routing strategy:
-- **Sonnet 4.6** (`claude-sonnet-4-6`): Full context card + suggested responses + action prompts (triggered on conversation events)
-- **Haiku 4.5** (`claude-haiku-4-5-20251001`): Real-time sentiment scoring only (triggered on every incoming message for live sentiment bar)
-
-**Do NOT use Opus 4.6** for production agent assist flows — $5/$25 per MTok pricing makes it 5x more expensive than Sonnet with no measurable gain for structured output tasks like suggestion generation. Reserve Opus for offline evaluation/testing only.
-
-**Note:** Claude Haiku 3 (`claude-3-haiku-20240307`) is deprecated and retires 2026-04-19. Do not use it.
-
----
-
-### Open-Source CRM
-
-| Technology | Version | Purpose | Why |
-|------------|---------|---------|-----|
-| Twenty CRM | v1.8.2 (latest on Docker Hub, 2026-03-08) | Customer profile enrichment and persistence | GraphQL + REST API, webhooks for real-time event push, Docker Compose native deployment, React + Node.js + PostgreSQL stack (matches project stack), AGPL-3.0 license, MCP server available for AI integration |
-
-**Confidence: MEDIUM** — API capabilities confirmed via docs.twenty.com. Version number confirmed via Docker Hub image tag `twentycrm/twenty:v1.8.2`. License and webhook capability confirmed by multiple sources.
-
-#### CRM Decision: Why Twenty CRM over alternatives
-
-| Criterion | Twenty CRM | SuiteCRM | ERPNext |
-|-----------|-----------|---------|---------|
-| API Type | GraphQL + REST | REST only | REST only |
-| Webhook support | Yes (real-time push) | Limited | Limited |
-| Codebase quality | Modern (TypeScript/Node.js) | Legacy PHP (SugarCRM fork) | Python/JS, complex |
-| Docker Compose | Yes, 1-click | Yes, complex | Yes, complex |
-| AI integration | MCP server available | Manual only | Manual only |
-| Self-hosted ease | High | Medium | Low (ERP complexity) |
-| License | AGPL-3.0 | AGPL-3.0 | GPL-3.0 |
-| CRM focus | Pure CRM | CRM + Sales ops | Full ERP (overkill) |
-| Batch API | 60 records/request | No | Yes |
-
-**Verdict: Use Twenty CRM.** SuiteCRM's legacy codebase is a maintenance liability. ERPNext is an ERP system — its full scope (HR, accounting, inventory) adds unnecessary operational overhead for a project that only needs a customer profile store with a good API. Twenty CRM is purpose-built as a modern CRM alternative, treats developers as first-class citizens, and already has an MCP server that could integrate with Langflow's MCP support.
-
-**AGPL-3.0 implication:** Since this is a self-hosted, internal platform (not SaaS), AGPL does not require source disclosure of our integration code. Acceptable for this project.
-
----
-
-### Backend Middleware Service
-
-| Technology | Version | Purpose | Why |
-|------------|---------|---------|-----|
-| FastAPI | 0.115.x (latest stable) | Primary API service — webhook receiver, Langflow orchestrator, SSE streaming endpoint for agent UI | Async-native, built-in SSE support (`StreamingResponse`), minimal overhead, 50K req/s on 4-core, OpenAPI autodoc, Python type hints align with LLM SDK typing |
-| Python | 3.12.x | Runtime | Langflow, Anthropic SDK, Google GenAI SDK all have first-class Python support |
-| Celery | 5.4.x | Async task queue for background processing (transcription, profile update, CRM sync) | Prevents blocking the webhook receiver; decouples ingestion latency from Chatwoot webhook timeout window |
-| Redis | 7.4.x | Celery broker + SSE pub/sub channel + response cache | Single shared store for task queuing, real-time channel bus for pushing AI results to open agent SSE connections, caching Gemini extraction results |
-
-**Confidence: HIGH (FastAPI, Celery, Redis)** — Standard production pattern confirmed by multiple 2025-2026 sources. FastAPI + Celery + Redis is the established Python async task stack.
-
----
-
-### Real-Time Streaming Layer
-
-**Transport: Server-Sent Events (SSE) over HTTP**
-
-**Confidence: MEDIUM** — SSE pattern confirmed as the dominant approach for unidirectional AI streaming in 2025-2026 (Anthropic, OpenAI, Langflow all use SSE). REST+SSE hybrid confirmed as best practice.
-
-Architecture:
-```
-Agent browser (Chatwoot panel)
-    └── GET /stream/{conversation_id}   ← long-lived SSE connection per conversation
-            ↓
-        FastAPI SSE endpoint
-            ↓
-        Redis pub/sub channel (keyed by conversation_id)
-            ↑
-        Celery worker (publishes Claude output chunks as they stream)
+```python
+# Existing httpx dependency — no new library required
+await httpx.AsyncClient().post(
+    f"{LANGFLOW_URL}/api/v1/webhook/{flow_id}",
+    json={"conversation_id": "...", "text": "..."},
+    headers={"x-api-key": LANGFLOW_API_KEY},
+)
+# Returns: {"message": "Task started in the background", "status": "in progress"}
+# No job_id, no result — Langflow executes asynchronously.
 ```
 
-Why SSE over WebSocket:
-- AI output is unidirectional — agent reads results, never sends back via this channel
-- SSE is HTTP/1.1 compatible, no protocol upgrade needed, works through standard proxies/Nginx
-- Langflow's own streaming also uses SSE (consistent mental model)
-- WebSocket complexity (heartbeat, reconnection protocol, load balancing stickiness) is unnecessary overhead for this use case
+**Confidence: HIGH** — Verified at docs.langflow.org/webhook. Langflow 1.8.0
+adds `LANGFLOW_WEBHOOK_AUTH_ENABLE` env var for key-based webhook auth; already
+aligned with `x-api-key` pattern in use.
 
-Why Redis pub/sub for the bridge:
-- Decouples Celery workers (which run the AI calls) from the FastAPI SSE endpoint (which holds open HTTP connections)
-- Multiple workers can process different conversations; SSE endpoint subscribes to the right channel
-- Redis channels are transient — no persistence overhead
+**Step 2 — Langflow calls back to aictx (result delivery)**
 
-**Reconnection:** Clients MUST implement `EventSource` with automatic reconnect (browser EventSource API handles this natively). Each SSE message includes a `conversation_id` field for client-side routing.
+Langflow has no native "result callback" mechanism. The webhook response is
+always `{"message": "Task started in the background", "status": "in progress"}`.
+**Langflow does not return a job_id from the webhook path.** Polling is not
+possible from this endpoint.
+
+The solution: place a **Langflow API Request component** at the END of the
+flow. This component makes an outbound HTTP POST to aictx's result callback
+endpoint, carrying the flow's computed output.
+
+```
+[Webhook Component]
+     ↓
+[Parser Component]
+     ↓
+[Gemini / Claude components]
+     ↓
+[API Request Component]  →  POST http://aictx:8000/api/v1/langflow/result
+```
+
+The API Request component is a built-in Langflow component (confirmed at
+docs.langflow.org/api-request). It supports custom URL, method, headers, and
+body dictionary. No custom component required.
+
+**New aictx endpoint required:** `POST /api/v1/langflow/result`
+This endpoint receives the structured result payload from Langflow, validates an
+HMAC or shared secret header, and dispatches downstream (Redis pub/sub for SSE).
+
+**Confidence: HIGH** — API Request component confirmed in Langflow docs with
+full POST + custom headers + body support. Pattern is the only viable approach
+given Langflow webhook's async-only design.
+
+### What NOT to Use
+
+| Avoid | Why |
+|-------|-----|
+| Langflow v2 workflow API (`/api/v2/workflows`) | Beta as of Langflow 1.8, background job polling exists but requires Langflow to expose job_id and a poll loop on aictx side — adds complexity with no benefit vs. API Request component callback |
+| Synchronous `/api/v1/run/{flow_id}` | Blocks Celery worker for the full LLM call duration (3–15s), prevents queue throughput scaling, incompatible with v1.1 push-based architecture |
+| Langflow native streaming (SSE from Langflow) | Requires keeping a long-lived connection open to Langflow from aictx, re-introduces blocking; existing Redis pub/sub → SSE layer already solves real-time delivery |
+
+### No New Python Libraries Required
+
+All Langflow integration uses the existing `httpx` dependency (already in
+pyproject.toml at `>=0.28.0`). The new result callback router is a standard
+FastAPI router. No additions to pyproject.toml for this feature area.
 
 ---
 
-### Data Persistence
+## Feature Area 2: Generic Webhook Schema
 
-| Technology | Version | Purpose | Why |
-|------------|---------|---------|-----|
-| PostgreSQL | 16.x | Primary relational store — customer context profiles, conversation metadata, processed results | Standard for all components (Langflow uses it, Twenty CRM uses it), mature, ACID, JSON support for flexible profile schema |
-| pgvector | 0.8.x | Vector extension on PostgreSQL — embedding storage for customer profiles | Enables semantic similarity search for profile matching, avoids a separate vector DB (Qdrant/Weaviate), 9x faster than 0.7.x, self-hosted, HIPAA-compatible |
-| Redis | 7.4.x | Task queue + cache + pub/sub (see above) | One Redis instance serves three roles, reducing operational complexity |
+### The Problem
 
-**Confidence: HIGH** — pgvector 0.8.x confirmed on multiple 2025-2026 sources with performance benchmarks. PostgreSQL 16 is current stable.
+v1.0 hardcodes Chatwoot's payload structure throughout the webhook router and
+task dispatchers. v1.1 decouples ingestion from the source platform by defining
+a canonical internal event schema.
 
-**Do NOT add a dedicated vector database (Qdrant, Weaviate, Pinecone).** pgvector 0.8 handles datasets under 100M vectors with competitive performance and eliminates an additional service to operate and secure.
+### Design Pattern: Adapter + Canonical Schema
 
----
+The canonical schema is a **Pydantic v2 model** — no new library, Pydantic is
+already in the stack at `>=2.9.0`.
 
-### Infrastructure / Deployment
+```python
+class WebhookEvent(BaseModel):
+    """Platform-agnostic webhook event. All platform adapters normalize to this."""
+    event_id: str          # Globally unique — used for deduplication
+    platform: str          # "chatwoot" | "zendesk" | "intercom" | "generic"
+    event_type: str        # "message_created" | "conversation_resolved" | "voice_message"
+    conversation_id: str
+    contact_id: str
+    contact_email: str | None
+    contact_name: str | None
+    channel: str           # "chat" | "email" | "voice"
+    content: str | None    # Text content if text message
+    audio_url: str | None  # Audio URL if voice message
+    timestamp: datetime
+    raw: dict              # Original payload preserved for adapter debugging
+```
 
-| Technology | Version | Purpose | Why |
-|------------|---------|---------|-----|
-| Docker Compose | v2.x | Local dev and initial production deployment | All components (Langflow, Chatwoot, Twenty CRM, PostgreSQL, Redis, FastAPI service) have official Docker images; Docker Compose is the lowest-friction path to a reproducible self-hosted environment |
-| Nginx | 1.27.x (Alpine) | Reverse proxy + TLS termination | Route traffic to Chatwoot, Langflow, FastAPI service; handle SSL; SSE long-polling requires `proxy_buffering off` and `proxy_read_timeout` tuning |
-| Kubernetes | (Phase 2) | Production scaling if needed | Not required for MVP; Docker Compose sufficient for single-node or small-cluster deployments |
+### HMAC Verification Pattern
 
-**Confidence: HIGH** — Docker Compose deployment is the canonical self-hosted path for all named components.
+Each platform uses a different signature header name and algorithm. The generic
+endpoint accepts a **platform hint** (query param or path segment) to select the
+right verifier:
 
-**Nginx SSE configuration (critical):**
-```nginx
-location /stream/ {
-    proxy_pass http://api_service;
-    proxy_buffering off;
-    proxy_cache off;
-    proxy_read_timeout 300s;
-    proxy_set_header X-Accel-Buffering no;
-    add_header Content-Type text/event-stream;
+```
+POST /api/v1/webhooks/ingest?platform=chatwoot
+POST /api/v1/webhooks/ingest?platform=generic
+```
+
+The existing `hmac_verifier.py` is Chatwoot-specific (reads
+`X-Chatwoot-Signature`). v1.1 needs a verifier registry:
+
+```python
+VERIFIERS: dict[str, Callable] = {
+    "chatwoot": verify_chatwoot_signature,   # existing
+    "generic":  verify_generic_hmac,         # new — reads X-Webhook-Signature
 }
 ```
-Without `proxy_buffering off`, Nginx buffers SSE chunks and breaks real-time delivery.
+
+The generic verifier uses `hmac.compare_digest` with HMAC-SHA256 — same
+standard Python `hmac` library, no new dependency.
+
+**Confidence: HIGH** — Python stdlib `hmac` module. Pattern is OWASP standard
+for webhook signature verification. Multiple authoritative sources confirm
+(Svix guide, Stripe docs, GitHub webhook docs all use this pattern).
+
+### What NOT to Add
+
+| Avoid | Why |
+|-------|-----|
+| svix Python SDK | Svix is a managed webhook service — adds external SaaS dependency, violates self-hosted constraint |
+| jsonschema validation library | Pydantic v2 already provides schema validation with better ergonomics and type inference |
+| Platform-specific adapter libraries (e.g. chatwoot-python) | Unofficial, unmaintained; direct payload normalization in ~30 lines is more reliable |
+
+### No New Python Libraries Required
+
+Pydantic v2 (already present), stdlib `hmac`+`hashlib`, existing `redis.asyncio`
+for deduplication. The new router module is a refactor of existing
+`routers/webhooks.py` into a generic pattern — no pyproject.toml changes.
 
 ---
 
-### Observability
+## Feature Area 3: Standalone Next.js Dashboard
 
-| Technology | Version | Purpose | Why |
-|------------|---------|---------|-----|
-| Langfuse | Latest stable (self-hosted) | LLM observability — trace Langflow executions, token costs, latency per step | Open-source, Docker Compose deployable, supports Anthropic + Gemini tracing via OpenTelemetry, identifies which pipeline steps are slow or expensive |
+### Architecture Decision
 
-**Confidence: MEDIUM** — Langfuse self-hosted confirmed at langfuse.com/self-hosting. Note: there is a known issue where Anthropic traces in Langflow can show null data in Langfuse (GitHub discussion #3910). Mitigation: use Langfuse's direct Anthropic SDK instrumentation in middleware service as a fallback.
+Replace the Chatwoot-embedded iframe widget with a standalone Next.js 15 App
+Router application. The existing `widget/` directory becomes `dashboard/` — same
+framework, different scope.
+
+The dashboard serves two views from one Next.js app using **route groups**:
+- `(agent)/workspace` — real-time assist panel (mirrors current widget behavior)
+- `(manager)/analytics` — aggregated metrics, sentiment trends, volume charts
+
+Route groups `(agent)` and `(manager)` share no layout, keeping bundle sizes
+separate and navigation logic isolated.
+
+### New Frontend Libraries
+
+#### 1. shadcn/ui Chart Components (via Recharts)
+
+**What:** shadcn/ui ships 53 chart components (bar, line, area, pie, radar)
+styled with CSS variables that auto-adapt to light/dark mode. These are
+copy-paste components — no separate npm package. They use Recharts as the
+underlying renderer.
+
+**Why:** The dashboard already uses shadcn/ui (`shadcn@^4.0.5` in package.json).
+Adding chart components is zero-friction — run `npx shadcn@latest add chart`
+and the component lands in `components/ui/chart.tsx`. No additional bundle
+weight beyond what Recharts adds.
+
+**Recharts version note:** shadcn/ui currently uses Recharts v2. An upgrade to
+Recharts v3 is in progress (GitHub issue #7669) but not yet released. Use
+whatever Recharts version shadcn installs — do not pin Recharts separately.
+
+**Confidence: HIGH** — Verified at ui.shadcn.com/charts. shadcn chart
+components are the canonical choice when already using shadcn/ui.
+
+**Install:**
+```bash
+# From the dashboard directory (formerly widget/)
+pnpm dlx shadcn@latest add chart
+# Installs: recharts (as dependency), chart.tsx component
+```
+
+#### 2. date-fns (^4.x)
+
+**What:** Date formatting and manipulation for analytics time ranges (last 7
+days, last 30 days, etc.).
+
+**Why:** Analytics views need human-readable date labels on chart axes and
+range selectors. `date-fns` is the standard lightweight alternative to `moment`
+(deprecated) and Luxon. It is tree-shakeable, TypeScript-native, and has no
+external dependencies.
+
+**Version:** date-fns v4.x (released 2024, stable in 2026). v4 drops CommonJS
+— Next.js 15 handles ESM-only packages natively.
+
+**Confidence: MEDIUM** — npm registry confirms v4.1.0 as latest stable.
+Standard choice confirmed in multiple Next.js 15 project templates.
+
+**Install:**
+```bash
+pnpm add date-fns
+```
+
+#### 3. SWR (^2.x) — for Manager Analytics Data Fetching
+
+**What:** React data fetching with stale-while-revalidate strategy. Polls
+analytics endpoints on a configurable interval.
+
+**Why:** Manager analytics (sentiment trends, volume charts, resolution times)
+are aggregated metrics that tolerate 30–60s staleness. SWR provides automatic
+revalidation on focus, interval polling, and error retry — all configurable.
+It is 6KB gzipped, works with Next.js App Router server/client boundary, and
+avoids the overhead of React Query (TanStack Query) when complex cache
+invalidation is not needed.
+
+The existing agent workspace uses `useAssistStream` (EventSource/SSE) for
+real-time data — that pattern is preserved for the agent view. SWR is added
+only for the manager analytics view where polling is appropriate.
+
+**Confidence: MEDIUM** — SWR v2.3.x confirmed on npm as of March 2026.
+Standard data fetching choice for Next.js projects not using TanStack Router.
+
+**Install:**
+```bash
+pnpm add swr
+```
+
+### What NOT to Add to the Dashboard
+
+| Avoid | Why |
+|-------|-----|
+| TanStack Query (React Query) | Over-engineered for this use case; SWR + native fetch sufficient. Add TanStack Query only if cache invalidation across views becomes complex. |
+| Tremor | Would conflict with existing shadcn/ui components; Tremor's chart components are wrappers around the same Recharts — redundant |
+| D3.js directly | Custom D3 requires significant boilerplate; shadcn/ui chart components cover all needed chart types (bar, line, area, pie) |
+| Redux / Zustand | State is local to each view (SSE stream state for agent, SWR cache for manager); global state manager adds complexity with no benefit |
+| NextAuth.js / Auth.js | Auth is deferred to v1.2 (see Project.md known tech debt item). The dashboard is network-isolated (Docker internal network + Nginx), making auth lower urgency. When added: use NextAuth.js v5 (Auth.js), which is the standard Next.js 15 App Router auth library. |
+| Tailwind CSS v3 | The project already uses Tailwind v4 (`tailwindcss@^4`). Do not downgrade. shadcn/ui v4+ is compatible with Tailwind v4. |
+| Next.js Pages Router | The project uses App Router. Do not mix patterns. |
+
+### Auth Deferral Note
+
+Auth on assist endpoints is listed as known tech debt. For v1.1, the dashboard
+maintains network-level isolation (Docker internal + Nginx proxy). When v1.2
+adds auth, the recommended path is:
+
+- **Backend:** FastAPI `python-jose[cryptography]` for JWT creation/verification
+  (lightweight, no new service needed, plays well with Celery worker contexts)
+- **Frontend:** NextAuth.js v5 (Auth.js) with credentials provider calling
+  aictx's `/auth/token` endpoint
+- **Do NOT use** Keycloak or Authelia for v1.2 unless multi-tenant SSO is
+  required — they introduce significant operational overhead for a single-tenant
+  self-hosted deployment
+
+**Confidence: MEDIUM** — Auth is deferred; recommendation based on Next.js 15
+community consensus for self-hosted deployments (multiple 2025-2026 sources).
 
 ---
 
-## Alternatives Considered
+## Rename: fastapi → aictx
 
-| Category | Recommended | Alternative | Why Not |
-|----------|-------------|-------------|---------|
-| Orchestration | Langflow 1.8.0 | LangGraph, n8n, Temporal | LangGraph is code-only (loses visual editing); n8n is Node.js (mismatches Python AI SDK ecosystem); Temporal adds distributed workflow complexity not needed at MVP scale |
-| Agent reasoning | Claude Sonnet 4.6 | GPT-4o, Gemini 2.5 Pro | Project constraint: Claude is mandated for agent-facing output. Gemini is mandated for extraction only |
-| CRM | Twenty CRM | SuiteCRM, ERPNext, Dolibarr | See CRM comparison table above |
-| Vector DB | pgvector | Qdrant, Weaviate, Chroma | pgvector sufficient under 100M vectors, eliminates a separate service to operate |
-| Message queue | Redis/Celery | RabbitMQ + Celery, Kafka | RabbitMQ adds operational overhead with no benefit at this scale; Kafka is over-engineered for sub-1000 msg/s volume |
-| Streaming | SSE | WebSocket, gRPC streaming | SSE is simpler, HTTP/1.1 compatible, unidirectional (fits the use case), Langflow already uses it |
-| Transcription | Gemini 2.5 Flash | OpenAI Whisper, AWS Transcribe | Gemini is already in the stack for context extraction; consolidating to one API reduces latency (no pipeline hand-off), Whisper requires self-hosted model serving infrastructure |
+The backend directory renames from `fastapi/` to `aictx/`. Changes required:
+
+| Location | Change |
+|----------|--------|
+| `docker-compose.yml` | `build: ./fastapi` → `build: ./aictx`; service names `fastapi`, `fastapi-worker`, `fastapi-assist-worker`, `fastapi-crm-worker` → `aictx`, `aictx-worker`, `aictx-assist-worker`, `aictx-crm-worker` |
+| `fastapi.env` / `fastapi.env.example` | Rename to `aictx.env` / `aictx.env.example` |
+| `nginx/nginx.conf` | Update `proxy_pass` targets to `http://aictx:8000` |
+| `pyproject.toml` | `name = "ai-context-aictx"` |
+| Internal imports | No change — Python imports by package path, not directory name |
+
+No new libraries required for the rename.
 
 ---
 
-## Installation
+## Complete v1.1 Additions Summary
+
+### Python (aictx backend)
+
+| Package | Version | Purpose | Action |
+|---------|---------|---------|--------|
+| `httpx` | `>=0.28.0` | Langflow webhook trigger + result callback | Already present — no change |
+| `pydantic` | `>=2.9.0` | Generic webhook canonical schema models | Already present — no change |
+| `hmac`, `hashlib` | stdlib | Generic HMAC verifier registry | stdlib — no install |
+
+**Net pyproject.toml changes: NONE.**
+
+### TypeScript (dashboard / Next.js)
+
+| Package | Version | Purpose | Action |
+|---------|---------|---------|--------|
+| `recharts` | (installed by shadcn chart) | Chart rendering engine | Installed by `pnpm dlx shadcn@latest add chart` |
+| `date-fns` | `^4.x` | Date formatting for analytics time axes | `pnpm add date-fns` |
+| `swr` | `^2.x` | Analytics data polling in manager view | `pnpm add swr` |
+
+**Net new production dependencies: 3** (recharts indirect, date-fns, swr).
+
+---
+
+## Installation Commands
 
 ```bash
-# Python services (use uv, not pip)
-uv add fastapi uvicorn celery redis anthropic google-genai httpx pydantic-settings
+# Python backend — no new dependencies for v1.1
+# All Langflow integration uses existing httpx
 
-# Development
-uv add --dev pytest pytest-asyncio httpx ruff mypy
-
-# Docker Compose stack bootstrap
-docker compose up -d postgres redis langflow chatwoot twenty
+# Dashboard (run from dashboard/ directory, formerly widget/)
+pnpm dlx shadcn@latest add chart
+pnpm add date-fns swr
 ```
 
-**Key environment variables required:**
-```
-ANTHROPIC_API_KEY=...
-GOOGLE_API_KEY=...
-LANGFLOW_HOST=http://langflow:7860
-CHATWOOT_API_URL=http://chatwoot:3000
-CHATWOOT_API_KEY=...
-TWENTY_API_URL=http://twenty:3000
-TWENTY_API_KEY=...
-REDIS_URL=redis://redis:6379/0
-DATABASE_URL=postgresql://user:pass@postgres:5432/ai_context
-```
+---
+
+## Version Compatibility
+
+| Package | Version | Compatible With | Notes |
+|---------|---------|-----------------|-------|
+| shadcn/ui chart | latest (copy-paste) | Next.js 15, Tailwind v4, React 19 | Copies chart.tsx into project — no version lock |
+| Recharts | ^2.x (shadcn-installed) | React 18/19 | v3 upgrade pending (shadcn#7669); do not pin separately |
+| date-fns | ^4.x | TypeScript 5, Next.js 15 | ESM-only in v4; Next.js 15 handles this natively |
+| SWR | ^2.3.x | Next.js 15 App Router (client components only) | Cannot use in Server Components — place in `"use client"` components |
+| Langflow webhook API | 1.8.0 | `POST /api/v1/webhook/{flow_id}` | Requires Webhook component as flow entry node |
+| Langflow API Request | 1.8.0 | Outbound POST from flow | Built-in component, no version constraint |
 
 ---
 
 ## Sources
 
-- Langflow v1.8.0 release: https://github.com/langflow-ai/langflow/releases
-- Langflow webhook docs: https://docs.langflow.org/webhook
-- Langflow Anthropic component: https://docs.langflow.org/bundles-anthropic
-- Chatwoot webhook events: https://www.chatwoot.com/docs/product/others/webhook-events
-- Chatwoot Agent Bot docs: https://www.chatwoot.com/hc/user-guide/articles/1677497472-how-to-use-agent-bots
-- Claude models overview (verified 2026-03-08): https://platform.claude.com/docs/en/about-claude/models/overview
-- Gemini models (verified 2026-03-08): https://ai.google.dev/gemini-api/docs/models
-- Gemini audio pricing: https://ai.google.dev/gemini-api/docs/pricing
-- Twenty CRM API docs: https://docs.twenty.com/developers/extend/capabilities/apis
-- Twenty CRM webhooks: https://docs.twenty.com/developers/extend/capabilities/webhooks
-- Open-source CRM benchmark 2026: https://marmelab.com/blog/2026/01/09/open-source-crm-benchmark-2026.html
-- pgvector 0.8 guide: https://dbadataverse.com/tech/postgresql/2025/12/pgvector-postgresql-vector-database-guide
-- FastAPI + Celery + Redis production guide 2025: https://medium.com/@dewasheesh.rana/celery-redis-fastapi-the-ultimate-2025-production-guide-broker-vs-backend-explained-5b84ef508fa7
-- SSE vs WebSocket for AI streaming: https://medium.com/@pranavprakash4777/streaming-ai-responses-with-websockets-sse-and-grpc-which-one-wins-a481cab403d3
-- Langfuse self-hosting: https://langfuse.com/self-hosting
+- Langflow webhook docs (verified 2026-03-13): https://docs.langflow.org/webhook
+- Langflow API Request component: https://docs.langflow.org/api-request
+- Langflow flow run endpoints: https://docs.langflow.org/api-flows-run
+- Langflow 1.8 release (V2 workflow API beta, webhook auth): https://www.langflow.org/blog/langflow-1-8
+- shadcn/ui charts (verified 2026-03-13): https://ui.shadcn.com/charts
+- shadcn Recharts v3 migration issue: https://github.com/shadcn-ui/ui/issues/7669
+- date-fns v4 npm: https://www.npmjs.com/package/date-fns
+- SWR v2 docs: https://swr.vercel.app/
+- Next.js 15 SSE with App Router: https://hackernoon.com/streaming-in-nextjs-15-websockets-vs-server-sent-events
+- HMAC webhook signature pattern: https://www.svix.com/guides/receiving/receive-webhooks-with-python-fastapi/
+- NextAuth.js v5 (deferred auth reference): https://authjs.dev/
+
+---
+
+*Stack research for: AI Context v1.1 — Langflow webhook trigger, generic webhook schema, standalone dashboard*
+*Researched: 2026-03-13*

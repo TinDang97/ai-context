@@ -1,263 +1,236 @@
 # Project Research Summary
 
-**Project:** ai-context — AI Customer Intelligence Platform
-**Domain:** Agent Assist / Real-Time AI-Augmented Customer Support
-**Researched:** 2026-03-08
+**Project:** AI Context — v1.1 Platform-Agnostic Dashboard
+**Domain:** AI Customer Intelligence / Agent Assist Platform (self-hosted, single-tenant)
+**Researched:** 2026-03-13
 **Confidence:** HIGH
 
 ## Executive Summary
 
-This is a self-hosted, omnichannel agent-assist platform that augments human support agents in real time — it does not replace them. The production-proven pattern for this domain is: ingest conversation events via webhooks, extract structured customer context with a fast multimodal model (Gemini 2.5 Flash), persist a living customer intelligence profile, and deliver streamed reasoning results to the agent UI (Claude Sonnet 4.6) before the agent has committed to a response. Every major commercial platform (Intercom Copilot, Zendesk Copilot, Kustomer IQ) operates this way. The differentiating factor for this project is privacy-first self-hosting and open-source CRM integration — neither of which proprietary alternatives offer.
+AI Context v1.1 extends a working v1.0 platform across three distinct feature areas: replacing synchronous Langflow calls with an async webhook-trigger + callback pattern, decoupling webhook ingestion from Chatwoot-specific field shapes via a generic envelope schema, and graduating the embedded iframe widget into a standalone Next.js dashboard with both agent workspace and manager analytics views. Architecture research confirms that all three areas have well-understood implementation paths with no new runtime dependencies on the Python side and three lightweight additions on the frontend (recharts via shadcn chart, date-fns v4, swr v2). The v1.0 foundation — FastAPI/Celery/PostgreSQL/Redis/Langflow/Twenty CRM — is unchanged and sound.
 
-The recommended architecture is a five-component event-driven system: Chatwoot as the conversation layer and event source, a FastAPI webhook receiver that decouples ingestion from processing, Langflow as the visual AI orchestration layer running three purpose-built flows (ingest, enrich, assist), a profile store (PostgreSQL + pgvector + Redis), and a Next.js dashboard app embedded in Chatwoot's agent sidebar via its Dashboard Apps iframe mechanism. The critical insight is that the customer profile — not the current conversation — is the intelligence foundation. All assist features are downstream consumers of the profile.
+The single highest-risk element is the Langflow webhook integration. The Langflow `/api/v1/webhook/{flow_id}` endpoint is fire-and-forget: it returns immediately with no task ID, no result, and no built-in callback mechanism. This is a fundamental behavioral characteristic confirmed in official Langflow docs and open GitHub issue #6675. The only viable result-delivery pattern is to embed a `callback_url` in the trigger payload and terminate every Langflow flow with an API Request component that POSTs results back to aictx. Trigger and callback are a single atomic feature and must ship together — implementing trigger without callback produces a system that appears to work (Langflow executes flows) but delivers no results to aictx.
 
-The top risks are operational (Langflow defaults to SQLite in production, causing silent data loss; Langflow has two actively-exploited CVEs if exposed publicly), architectural (Chatwoot fires duplicate webhook events with no idempotency guarantee; the Chatwoot sidebar extension point is undocumented and requires early spiking), and economic (LLM token costs grow proportionally with conversation length if context management is not built in from day one). All three categories of risk are addressable in infrastructure and pipeline design phases — they cannot be retrofitted later without significant rework.
-
----
+The rename (`fastapi/` → `aictx/`) is a deceptively simple housekeeping task that carries real operational risk. The Docker Compose service name is the DNS hostname used by nginx's upstream directive — renaming the directory without updating `nginx.conf` produces silent 502 errors on all proxied routes. The rename must be completed atomically in Phase 0 before any other v1.1 work begins. Beyond the rename, the generic webhook schema introduces a type-level breaking change: existing code uses `conversation_id: int` throughout, while a platform-agnostic schema requires `str`. This alembic migration must be part of Phase 1, not an afterthought.
 
 ## Key Findings
 
 ### Recommended Stack
 
-The stack is anchored by four verified, self-hosted-friendly open-source systems: Chatwoot (omnichannel conversation platform), Langflow 1.8.0 (AI pipeline orchestrator), Twenty CRM v1.8.2 (customer profile persistence and enrichment), and a FastAPI/Celery/Redis middleware service. AI capabilities are split by function: Gemini 2.5 Flash handles all extraction and transcription work (1M token window, native audio input, best price-performance for structured extraction at $0.30/MTok text), while Claude Sonnet 4.6 handles all agent-facing reasoning and suggestion generation (200K context, fast streaming, $3/$15 per MTok). Claude Haiku 4.5 serves the sub-500ms sentiment-only path.
-
-All infrastructure runs on Docker Compose for the initial deployment, with PostgreSQL 16 + pgvector 0.8.x as the primary data store (avoiding a separate vector database). Redis 7.4 serves three roles: Celery broker, SSE pub/sub channel bus, and hot profile cache. Nginx handles TLS termination and requires `proxy_buffering off` for SSE to work correctly — this is a non-obvious production requirement.
+The existing stack handles all v1.1 requirements without new Python dependencies. The Langflow webhook trigger reuses `httpx` (already present at `>=0.28.0`). The generic webhook schema uses Pydantic v2 models (already present at `>=2.9.0`). HMAC verification uses Python stdlib `hmac`/`hashlib`. On the frontend, three production dependencies are added to the dashboard: `recharts` (installed transitively by `pnpm dlx shadcn@latest add chart`), `date-fns ^4.x` for analytics time formatting, and `swr ^2.x` for polling manager analytics endpoints. Auth is explicitly deferred to v1.2; Nginx Basic Auth is the minimum acceptable gate for v1.1 dashboard deployment.
 
 **Core technologies:**
-- **Langflow 1.8.0**: Visual AI pipeline orchestration — REST-triggered flows, SSE streaming output, Anthropic + Gemini components bundled, Docker-native
-- **Chatwoot (self-hosted)**: Omnichannel conversation platform — webhook events, Agent Bot API, Dashboard Apps iframe for panel injection
-- **Gemini 2.5 Flash**: Multimodal extraction — conversation context, entity extraction, audio transcription ($0.30/MTok text, $1.00/MTok audio)
-- **Claude Sonnet 4.6**: Agent-facing reasoning — context card generation, suggested responses, action recommendations
-- **FastAPI 0.115.x + Celery 5.4.x + Redis 7.4.x**: Async middleware — webhook receiver, task queue, SSE hub, profile cache
-- **PostgreSQL 16 + pgvector 0.8.x**: Profile persistence + semantic similarity search — single store for all components
-- **Twenty CRM v1.8.2**: Open-source CRM for customer record enrichment — GraphQL API, webhooks, MCP server available
-- **Langfuse (self-hosted)**: LLM observability — trace token costs and latency per pipeline step
+- `httpx` (existing `>=0.28.0`): Langflow webhook trigger — no new library; fire-and-forget POST to `/api/v1/webhook/{flow_id}`
+- `pydantic v2` (existing `>=2.9.0`): Generic webhook envelope `GenericWebhookEvent` — canonical normalization contract for all downstream tasks
+- `hmac`/`hashlib` (stdlib): Platform-dispatching HMAC verifier registry — one verifier per platform, no external SDK required
+- `recharts` (via shadcn chart, `pnpm dlx shadcn@latest add chart`): Dashboard analytics charts — zero-friction when already using shadcn/ui
+- `date-fns ^4.x`: Analytics date formatting — ESM-only in v4, handled natively by Next.js 15
+- `swr ^2.x`: Manager analytics polling — 6KB, appropriate for 30–60s staleness tolerance; SSE preserved for real-time agent assist
+
+**Critical version notes:**
+- Langflow 1.8.0 adds `LANGFLOW_WEBHOOK_AUTH_ENABLE` env var for `x-api-key` header auth on the webhook path — align with this in trigger calls
+- Recharts v3 upgrade is pending (shadcn#7669, not yet released) — do not pin Recharts separately; use whatever version shadcn installs
+- SWR must be used in `"use client"` components only — cannot be used in Next.js 15 App Router Server Components
 
 ### Expected Features
 
-The feature research is grounded in direct analysis of Intercom Copilot, Zendesk Copilot, Kustomer IQ, Salesforce Einstein, and Google Agent Assist. The dependency chain is clear: webhook ingestion → transcript store → profile building → all higher-order features.
+All P1 features can be shipped in v1.1 using existing infrastructure. No new PostgreSQL tables are required — manager analytics queries run against the existing `customer_profiles` table. The agent workspace assist panel reuses all existing widget components unchanged (`AssistPanel.tsx`, `ContextCard.tsx`, `SuggestedResponses.tsx`, `NextBestActions.tsx`, `ConversationSummary.tsx`, `SentimentBadge.tsx`).
 
-**Must have (table stakes) — Phase 1-2:**
-- Chatwoot webhook ingestion (chat + email) — the event-driven foundation; without this nothing else works
-- Conversation summary on-demand — every major platform offers this; agents on escalation handoffs depend on it
-- Real-time sentiment indicator (per-message, rolling) — expected by agents familiar with any modern platform
-- Customer context card — persistent profile rendered at conversation open; the "magic moment" for agent adoption
-- Agent workspace embedded panel — agents will not context-switch; the assist must live inside Chatwoot
+**Must have (table stakes — P1 for v1.1):**
+- Generic webhook envelope schema (`GenericWebhookEvent` Pydantic model) — normalization contract for all downstream features; must be the first artifact defined in Phase 1
+- Generic webhook endpoint (`POST /api/v1/webhooks/ingest`) — enables platform-agnostic ingestion claim; existing `/chatwoot` endpoint preserved
+- Backend rename to `aictx` (RENAME-01) — housekeeping prerequisite; Phase 0 blocker before all other work
+- Langflow webhook trigger + result callback + correlation ID — atomic feature pair; trigger without callback is useless; ship together
+- Callback security (`LANGFLOW_CALLBACK_SECRET` shared secret) — prevents fabricated result injection into profile pipeline; non-negotiable
+- Agent workspace conversation list pane — required for dashboard navigation; gates the assist panel
+- Agent workspace assist panel (URL-param `conversation_id`, no postMessage bridge) — reuses all existing widget components
+- Manager analytics volume + sentiment view — reads existing `customer_profiles` data; query + UI concern only
+- Role-based navigation (agent/manager toggle) — simple URL routing, no auth required
 
-**Should have (differentiators) — Phase 3:**
-- Suggested reply (Claude-drafted, one-click copy) — requires a trustworthy profile first; not valuable on bad data
-- Action recommendations (next-best-action: escalate, refund, create ticket) — rare in OSS; maps intent to discrete actions
-- CRM auto-enrichment from conversations — writes extracted data to Twenty CRM without manual entry; rare in OSS tooling
-- Privacy-first / data sovereignty architecture — the primary reason regulated industries choose self-hosted; must be enforced architecturally
+**Should have (P2 — add after v1.1 core validated in production):**
+- Graceful degradation indicator / callback timeout tracking — port `DegradedBanner`; detect stale assist when Langflow callback times out
+- Manager sentiment heatmap (hour × channel grid) — after basic analytics view confirms manager adoption
+- Platform source attribution (`platform` + `raw` preserved on envelope) — useful once a second platform is actively integrated
+- Chatwoot widget removal — only after dashboard SSE streaming is verified end-to-end in production
 
-**Defer (post-MVP):**
-- Voice transcription pipeline (Gemini Audio) — high complexity, production accuracy unverified; defer until core profile pipeline is stable
-- Sentiment trend over relationship lifetime — requires profile history maturity; needs data before it provides value
-- Gemini audio-native sentiment — requires voice pipeline as prerequisite
-- Real-time voice streaming (sub-3s latency) — contact-center-grade infrastructure, separate engineering domain
-
-**Anti-features (explicitly do not build):**
-- Autonomous AI agent (self-resolving conversations) — a different product requiring safety guardrails and RLHF
-- Custom reporting/analytics dashboard — multi-quarter project; use Chatwoot's native reporting
-- Multi-tenant SaaS architecture — explicit project constraint; single-tenant only in v1
+**Defer (v2+):**
+- Platform-specific adapters for Zendesk, Freshdesk, Intercom — wait for actual adopter demand before building adapters
+- Dashboard authentication — own milestone; do not conflate with v1.1
+- Langflow flow-per-agent routing — when team/conversation-type routing becomes necessary
 
 ### Architecture Approach
 
-The system is a five-component event-driven pipeline with strict unidirectional data flow. Chatwoot fires HMAC-signed webhook events; a stateless FastAPI receiver verifies the signature, deduplicates by `message_id`, and enqueues to Redis; Langflow workers run three purpose-separated flows (Flow A: Gemini extraction → profile upsert; Flow B: Gemini background enrichment → CRM write; Flow C: Claude assist → SSE stream); a FastAPI SSE hub holds long-lived browser connections and fans out streamed tokens to the agent's embedded panel. Langflow and Chatwoot each use their own PostgreSQL instances; the profile store uses a third, shared instance to avoid coupling with either system's schema migrations.
-
-The three-flow separation is a key architectural decision: different triggers (all events vs. message_created only), different latency budgets (5-10s vs. < 3s), and different models. A monolithic flow would serialize all steps and make the < 3s agent assist latency target impossible.
+The architecture shift from v1.0 to v1.1 is fundamentally a move from synchronous pull to async push-and-callback across the Langflow boundary, combined with an adapter layer insertion between external platforms and internal business logic. The Celery worker call chain transforms from blocking (worker waits for Langflow LLM processing, 3–15s) to fire-and-forget (worker dispatches trigger and returns in ~100ms; callback handler resumes downstream processing when Langflow completes). This eliminates queue backpressure under load. All downstream components — Redis pub/sub, SSE streaming, PostgreSQL upserts, CRM enrichment — are unchanged and receive results through the callback handler instead of directly from the Celery task.
 
 **Major components:**
-1. **Chatwoot** — Conversation layer, event source, agent UI host, Dashboard Apps iframe embedding point
-2. **FastAPI Webhook Receiver** — Stateless ingestion gate: HMAC verification, deduplication, Redis enqueue; returns 200 immediately
-3. **Langflow (3 flows)** — Flow A (Gemini ingest + extraction), Flow B (Gemini enrichment + CRM write), Flow C (Claude streaming assist)
-4. **Profile Store** — PostgreSQL (customer profiles, conversation extractions, assist audit log) + pgvector (embeddings) + Redis (hot cache + SSE bus)
-5. **FastAPI Assist Service** — SSE hub: holds agent browser connections, fans out Claude token stream from Redis pub/sub
-6. **Next.js Dashboard App** — Chatwoot iframe panel: postMessage listener, SSE client, renders context card + suggestions + sentiment
+1. `services/normalizer.py` (NEW) — adapter layer; platform-specific payload → `GenericWebhookEvent`; pure functions, straightforward to unit test; one function per platform
+2. `services/langflow_trigger.py` (NEW) — fire-and-forget POST to `/api/v1/webhook/{flow_id}`; embeds `callback_url` and `conversation_id` in payload; falls back to direct API path when `LANGFLOW_*_FLOW_ID` env vars are unset
+3. `routers/langflow_callback.py` (NEW) — receives Langflow result callbacks on internal Docker network only (not exposed via public Nginx); routes by `flow_type` to upsert (extraction) or Redis publish (assist); validates `LANGFLOW_CALLBACK_SECRET` header
+4. `routers/analytics.py` (NEW) — REST endpoints for manager analytics (`sentiment-trend`, `volume`, `top-issues`); SQL aggregates on existing `customer_profiles` table; no schema changes beyond column type migration
+5. `dashboard/app/agent/page.tsx` (NEW) — agent workspace; conversation list pane + assist panel; `useSearchParams()` for `conversation_id` replaces Chatwoot `window.postMessage` bridge
+6. `dashboard/app/analytics/page.tsx` (NEW) — manager view; SWR-polled charts via shadcn/recharts; default to "last 7 days" date range
+
+**Key patterns to follow:**
+- Async webhook trigger with embedded callback URL — the only viable pattern given Langflow 1.x webhook behavior (no task ID returned, no polling endpoint)
+- Platform normalizer adapter — thin translation layer; webhook router stays platform-unaware; all platform field logic isolated to `normalizer.py`
+- URL-param conversation context — replaces Chatwoot `window.postMessage` bridge; enables deep-linking and bookmark-ability
+- Internal-only callback endpoint — `POST /api/v1/langflow-callback` is NOT added to public Nginx location blocks
 
 ### Critical Pitfalls
 
-Ten pitfalls were identified with prevention and recovery details. The top five that must be addressed before production:
+1. **Langflow webhook returns no result to caller** — `/webhook/{flow_id}` is fire-and-forget with no task ID (GitHub #6675, unresolved); implement `POST /api/v1/langflow-callback` first; every Langflow flow must terminate with an API Request component POSTing to this endpoint; trigger and callback ship atomically or not at all
 
-1. **Langflow defaults to SQLite — silent data loss under load** — Set `LANGFLOW_DATABASE_URL=postgresql://...` before first run; never run production on SQLite. Retrofitting after flows are stored in SQLite requires manual export with risk of data loss. Address in Phase 1.
+2. **Service rename breaks nginx DNS resolution** — Docker DNS resolves by compose service name; renaming `fastapi` service without updating `nginx.conf` upstream `server fastapi:8000` → `server aictx:8000` causes silent 502 on all proxied routes; rename must be atomic across `docker-compose.yml`, `nginx.conf`, `Makefile`, smoke test scripts, and infra test string assertions in a single commit, verified with `curl http://localhost/health` before pushing
 
-2. **Langflow has two actively-exploited CVEs (CVSS 9.4-9.8) if exposed publicly** — Run >= 1.6.0 (enforced auth), place behind Nginx with network segmentation, never expose Langflow API to public internet. Both CVEs had confirmed botnet exploitation in the wild. Address in Phase 1.
+3. **`conversation_id: int` type assumption breaks generic webhook ingestion** — v1.0 uses `int` throughout task signatures, Redis keys, PostgreSQL columns, and Celery interfaces; non-Chatwoot platforms use string/UUID IDs; `GenericWebhookEvent` must define `conversation_id: str`; alembic migration to change PostgreSQL columns to `TEXT` must precede accepting any external non-Chatwoot webhooks
 
-3. **Chatwoot fires duplicate webhook events with no built-in idempotency** — Build Redis-backed idempotency at the webhook receiver using `{conversation_id, message_id, event_type}` tuples with 5-minute TTL. At-least-once delivery is Chatwoot's stated semantic. Confirmed duplicate events in GitHub issues #11901 and #13144. Address in Phase 2.
+4. **Dual pull-and-push paths active simultaneously during migration** — if `LANGFLOW_EXTRACTION_FLOW_ID` is set while old `run_extraction_flow()` call is still active, every conversation triggers two Langflow executions, two profile upserts, and double CRM enrichment costs; migration must be atomic: disable the old path on the same deploy that enables the new callback path
 
-4. **LLM token costs grow proportionally with conversation length** — Implement sliding context window (last 8-12 messages + compressed summary) and use Gemini/Claude prompt caching for stable system prompt and profile prefix. Without this, the 200th invocation costs 20x more than the 10th. Address in Phase 3.
-
-5. **End-to-end assist latency exceeds agent adoption threshold (> 3-5 seconds)** — Use streaming APIs for both Gemini and Claude, parallelize profile lookup and extraction, cache profile in Redis, stream partial results progressively to the widget. Agents who don't get a response in the first 5 seconds stop looking at the panel. Address in Phase 3-4.
-
----
+5. **Callback endpoint and dashboard with no auth** — `internal` Docker network is shared by all services; add `X-Aictx-Internal-Secret` header verification with `secrets.compare_digest` on the callback endpoint from day one; add Nginx Basic Auth to the `/dashboard` location before any browser-accessible deployment (customer PII including sentiment and conversation summaries is exposed without it)
 
 ## Implications for Roadmap
 
-Based on the combined research, the architecture's hard dependency chain directly maps to the phase order. Each phase is a prerequisite for the next — this is not arbitrary sequencing.
+The dependency graph drives a clear four-phase structure. The rename must precede all else (nginx DNS coupling). The generic schema must be defined before the webhook endpoint (schema gates validation). Langflow trigger and callback are atomic (ship together in Phase 1). Dashboard UI can proceed in parallel with Langflow integration after the rename is complete.
 
-### Phase 1: Foundation and Infrastructure
+### Phase 0: Rename and Prerequisites (aictx + dashboard)
 
-**Rationale:** All components require PostgreSQL, Redis, and Docker Compose infrastructure. Langflow must be configured with PostgreSQL from the first run (SQLite is unrecoverable after flows are stored). The Chatwoot Dashboard App integration mechanism is undocumented and must be spiked before UI work begins — if the iframe approach is too constrained, the fallback (browser extension) must be chosen before wiring the widget to any backend. Langflow security configuration (network segmentation, auth enforcement) cannot be retrofitted once the service is deployed.
+**Rationale:** Rename is the highest-risk housekeeping task with an 11+ file surface and a silent nginx 502 failure mode (Docker DNS coupling between compose service names and nginx upstream directives). All subsequent phases reference the new service names. Any mixed-state codebase cascades failures into later phases.
 
-**Delivers:** Running Docker Compose stack (Chatwoot, Langflow, PostgreSQL, Redis, Twenty CRM, Nginx), Langflow configured with PostgreSQL backend, Langflow locked behind internal network with auth enforced, Chatwoot Dashboard App iframe spike validated, PostgreSQL schema initialized (customer_profiles, conversation_extractions, assist_outputs), network topology documented.
+**Delivers:** `fastapi/` → `aictx/`, `widget/` → `dashboard/`, all Docker Compose service names updated (`fastapi*` → `aictx*`), `nginx.conf` upstreams updated, `Makefile` exec commands updated, smoke test scripts updated, infra test assertions updated to match `aictx_app` upstream name. Zero logic changes — pure rename.
 
-**Addresses features:** Omnichannel coverage (infrastructure prerequisite), Agent workspace embedded panel (spike/validate)
+**Addresses:** RENAME-01 from PROJECT.md
 
-**Avoids pitfalls:** Langflow SQLite data loss (Pitfall 1), Langflow RCE CVEs (Pitfall 2), Chatwoot widget integration complexity discovered late (Pitfall 8)
+**Avoids:** Pitfall 3 (stale nginx references producing 502s), Pitfall 8 (basePath conflict widget vs dashboard)
 
-**Research flag:** Standard patterns — Docker Compose, PostgreSQL configuration, Nginx SSE setup are well-documented. No additional research phase needed. Langflow security configuration is documented in official deployment guide.
-
----
-
-### Phase 2: Webhook Ingestion Pipeline
-
-**Rationale:** Nothing else can run until Chatwoot events flow into the profile store. The webhook receiver must include idempotency from the start — adding it after duplicate events are observed in production requires replaying events and reconciling duplicates. The Gemini extraction flow (Flow A) must produce at least one profile record before the Claude assist flow (Flow C) can be triggered.
-
-**Delivers:** FastAPI webhook receiver (HMAC verification, deduplication, Redis enqueue), Langflow Flow A (Gemini 2.5 Flash extraction pipeline → PostgreSQL profile upsert), Redis hot cache invalidation on profile write, integration test proving end-to-end: Chatwoot message → profile written to PostgreSQL.
-
-**Addresses features:** Chatwoot webhook ingestion (chat + email), Customer context profile (data foundation)
-
-**Avoids pitfalls:** Chatwoot duplicate webhook events (Pitfall 3), voice transcription accuracy gap (Pitfall 7 — defer voice, validate chat/email first)
-
-**Research flag:** Standard patterns for webhook receiver + Celery + Redis. Gemini 2.5 Flash structured output mode is well-documented. No research phase needed.
+**Verification gate:** `docker compose up -d && curl http://localhost/health` returns 200; all existing infra tests pass with new assertions.
 
 ---
 
-### Phase 3: Real-Time Agent Assist Pipeline
+### Phase 1: Generic Webhook Schema + Langflow Async Integration
 
-**Rationale:** The Claude assist pipeline (Flow C) is the highest-risk phase. It must meet a < 3s latency target from message receipt to first widget update. This requires: streaming API usage, Redis cache hits for profiles, parallelized pipeline stages, and a defined SSE event taxonomy. Token cost management (sliding context window, prompt caching) must be built here — it cannot be bolted on after GA without rewriting all prompt assembly logic. The Gemini-Claude handoff schema contract must be validated with Pydantic before the Claude prompt is finalized.
+**Rationale:** These two backend features share a common prerequisite: `GenericWebhookEvent` schema. The schema must be the first artifact because it gates both the ingest endpoint's validation and the callback handler's Pydantic model. The type migration (`conversation_id: int` → `str`) must land before any external webhook testing. Langflow trigger + callback are a single atomic deliverable — they must ship in the same phase because a trigger without a callback receiver produces silent data loss.
 
-**Delivers:** Langflow Flow C (Claude Sonnet 4.6, streaming), FastAPI SSE hub (Redis pub/sub fan-out to agent browser connections), sliding context window implementation (last 8-12 messages + compressed summary), Pydantic schema validation at Gemini-Claude boundary, per-conversation token usage instrumented in Langfuse, p95 latency measured and gated at < 3s under 10 concurrent conversations.
+**Delivers:**
+- `GenericWebhookEvent` Pydantic model + alembic migration (`conversation_id`/`contact_id` columns → `TEXT`)
+- `services/normalizer.py` (Chatwoot adapter + generic passthrough)
+- `services/hmac_verifier.py` refactored to platform-dispatching verifier registry (`platform` → verifier function)
+- `POST /api/v1/webhooks/ingest` endpoint (existing `/chatwoot` endpoint preserved for backward compat)
+- `services/langflow_trigger.py` (fire-and-forget; falls back to direct API when `LANGFLOW_*_FLOW_ID` is unset)
+- `routers/langflow_callback.py` with `LANGFLOW_CALLBACK_SECRET` header validation
+- Celery `extraction.py` and `assist.py` tasks updated to fire-and-forget dispatch
+- Redis deduplication key namespaced: `dedup:{platform}:{event_id}`
+- Langflow flows exported to `langflow/flows/` for version pinning
 
-**Addresses features:** Real-time sentiment indicator (per-message, Claude Haiku 4.5 on fast path), Conversation summary on-demand, Customer context card (read surface)
+**Uses:** httpx (existing), pydantic v2 (existing), hmac stdlib, existing Celery/Redis infrastructure
 
-**Avoids pitfalls:** LLM token cost explosion (Pitfall 5), stale context card (Pitfall 4 — trigger on every message_created), end-to-end latency > 3s (Pitfall 10), Gemini-Claude schema inconsistency (Pitfall 9), Langflow single point of failure (Pitfall 6)
+**Avoids:** Pitfall 1 (no-result webhook), Pitfall 2 (Chatwoot assumptions in generic ingest), Pitfall 4 (callback no auth), Pitfall 5 (dual pull+push paths), Pitfall 6 (dedup key collisions), Pitfall 9 (flow ID not versioned), Pitfall 10 (type mismatch)
 
-**Research flag:** Needs research-phase during planning. The latency optimization strategies (parallelism in Langflow, streaming SSE fan-out architecture under concurrent load) are partially documented. The specific Langflow 1.8.0 streaming behavior with multiple concurrent flows needs validation against official docs and load testing.
-
----
-
-### Phase 4: Agent Dashboard Widget
-
-**Rationale:** The widget is the only component agents directly interact with — it is the product from the agent's perspective. It must be built after the SSE pipeline (Phase 3) is validated end-to-end so that the widget is wired to real data from the start. Progressive rendering (show customer name from cache immediately; stream sentiment, then suggestions as each stage completes) is a UX requirement that must be built in, not added later. Building the widget against a mock before the pipeline exists creates integration risk.
-
-**Delivers:** Next.js dashboard app (configured in Chatwoot → Integrations → Dashboard Apps), postMessage event listener (conversation/contact context from Chatwoot parent frame), SSE client (EventSource with auto-reconnect), progressive rendering (context card, sentiment indicator, suggested replies, action prompts), graceful degraded state on pipeline unavailability, one-click copy to Chatwoot reply box.
-
-**Addresses features:** Agent workspace embedded panel, Conversation summary on-demand (rendered), Real-time sentiment indicator (rendered), Customer context card (rendered)
-
-**Avoids pitfalls:** "Generating..." spinner for 3-8s causing adoption failure (UX pitfall), full context card rewrite on every message causing visual disruption (UX pitfall), widget functioning outside Chatwoot but failing inside the iframe (Pitfall 8 remediation)
-
-**Research flag:** Standard patterns — Next.js, EventSource API, postMessage are well-documented. Chatwoot Dashboard Apps postMessage schema is documented. No research phase needed beyond the Phase 1 spike.
+**Research flag:** NONE — patterns fully documented via official Langflow docs and existing codebase. One implementation-time validation needed: inspect the actual Langflow API Request component output envelope before finalizing the callback Pydantic model (see Gaps section).
 
 ---
 
-### Phase 5: Enrichment, CRM Write-Back, and Suggested Actions
+### Phase 2: Standalone Dashboard — Agent Workspace
 
-**Rationale:** CRM enrichment (Langflow Flow B) and suggested reply/action recommendations require the profile to be trustworthy first. Writing bad data to the CRM before the extraction pipeline is validated creates a remediation problem. Suggested replies depend on profile quality for context — they should not ship until a validated profile is available. Action recommendations require an intent classification catalog that cannot be designed without real conversation data from Phases 2-4.
+**Rationale:** Agent workspace depends on Phase 0 (correct nginx/compose service names) and on the existing SSE streaming infrastructure (unchanged from v1.0). It does NOT depend on Phase 1 — the existing `/api/v1/assist/{id}/stream` endpoint works regardless of whether Langflow uses push or pull internally. This phase can begin immediately after Phase 0 completes, in parallel with Phase 1.
 
-**Delivers:** Langflow Flow B (Gemini background enrichment + Twenty CRM write-back via REST/GraphQL), pgvector embedding pipeline (semantic similarity search on customer profiles), suggested reply (Claude-drafted, 2-3 options per message), action recommendations (intent → structured actions from catalog), CRM write idempotency (no duplicate profile corruption on duplicate webhooks), sentiment trend over conversation lifetime.
+**Delivers:**
+- `dashboard/app/agent/page.tsx` — conversation list pane + assist panel
+- `dashboard/hooks/useAssistStream.ts` modified: `useSearchParams()` for `conversation_id`; Chatwoot `window.postMessage` bridge removed
+- Nginx `/dashboard` location block added; `/widget` location preserved until widget removal is separately verified
+- `dashboard/lib/api.ts` typed fetch client for aictx REST endpoints
+- `basePath: "/dashboard"` configured in `next.config.ts` (separate from widget's `/widget` basePath)
+- Nginx Basic Auth gate on `/dashboard` location (minimum PII protection; documented as tech debt for full auth in v1.2)
+- All existing assist components reused unchanged: `AssistPanel.tsx`, `ContextCard.tsx`, `SuggestedResponses.tsx`, `NextBestActions.tsx`, `ConversationSummary.tsx`, `SentimentBadge.tsx`
 
-**Addresses features:** Suggested reply, Action recommendations (next-best-action), CRM auto-enrichment, Persistent customer intelligence profile (full lifecycle)
+**Uses:** Next.js 15 App Router (existing), shadcn/ui (existing), Tailwind v4 (existing), existing SSE endpoint at `/api/v1/assist/{id}/stream`
 
-**Avoids pitfalls:** CRM write-back without access control (security pitfall), duplicate webhook events corrupting CRM records
+**Avoids:** Pitfall 4 (dashboard PII exposure without auth), Pitfall 7 (standalone dashboard no auth), Pitfall 8 (basePath conflict)
 
-**Research flag:** Twenty CRM GraphQL API behavior under bulk writes needs validation. The action recommendations intent catalog design is domain-specific — needs input from actual support workflows before implementation.
+**Research flag:** NONE — well-documented Next.js App Router patterns; existing component library; postMessage removal is a deletion, not an addition.
 
 ---
 
-### Phase 6: Voice Channel
+### Phase 3: Standalone Dashboard — Manager Analytics
 
-**Rationale:** Voice is deferred because: (1) transcription accuracy in production conditions is 3-6x worse than benchmarks and requires real call samples to validate before committing to the architecture; (2) voice is a superset of the text pipeline, not a replacement — all prior phases must be stable before adding this complexity; (3) production WER on real support calls must be measured and gated before the voice pipeline goes live.
+**Rationale:** Manager analytics depends on Phase 2 (dashboard app structure and nginx routing established). It has no backend prerequisite beyond Phase 0 — all data already exists in `customer_profiles`. This phase adds the analytics backend router and the manager frontend view.
 
-**Delivers:** Audio transcription adapter (Gemini Audio API with 5-10s chunk segmentation + VAD preprocessing), voice conversation routing through Flow A post-transcription, WER validation on 20+ real production call samples (gate: < 15% WER before launch), confidence-gated pipeline (flag low-confidence transcripts for human review).
+**Delivers:**
+- `routers/analytics.py`: `GET /api/v1/analytics/sentiment-trend`, `/volume`, `/top-issues`, `/customers` (paginated, `LIMIT 50 OFFSET ?`)
+- `dashboard/app/analytics/page.tsx` — shadcn/recharts charts, SWR polling at 30–60s interval
+- Date range filter defaulting to "last 7 days" with visible UI control
+- Index on `customer_profiles.updated_at` for query performance (no new tables)
+- Role-based navigation toggle (agent view / manager view)
 
-**Addresses features:** Omnichannel coverage (voice), Gemini multimodal ingestion
+**Uses:** shadcn chart + recharts (`pnpm dlx shadcn@latest add chart`), date-fns ^4.x (`pnpm add date-fns`), swr ^2.x (`pnpm add swr`)
 
-**Avoids pitfalls:** Voice transcription accuracy degradation 3-6x from benchmark to production (Pitfall 7)
+**Avoids:** Analytics full-table scan without pagination (always `LIMIT 50 OFFSET ?`); WebSocket complexity (30s polling sufficient for aggregate metrics at this scale)
 
-**Research flag:** Needs research-phase during planning. Gemini Audio API chunking behavior for long calls, VAD preprocessing integration with Langflow, and speaker diarization options require deeper documentation review. The decision between Gemini Audio and faster-whisper should be informed by real call sample testing.
+**Research flag:** NONE — analytics query patterns are SQL aggregates on existing schema; shadcn/recharts chart integration is well-documented.
 
 ---
 
 ### Phase Ordering Rationale
 
-- **Infrastructure before ingestion:** Langflow cannot be retrofitted from SQLite to PostgreSQL without data loss risk. Security must be set before any flow is deployed.
-- **Ingestion before assist:** Flow C requires at least one profile to exist (Flow A must have run at least once per customer). There is no fallback profile.
-- **Assist pipeline before widget:** Building the widget against a real pipeline prevents integration surprises. Mock data masks latency and schema issues.
-- **Core assist before enrichment:** CRM write-back must be validated against real profile data. Writing bad extractions to the CRM creates a data quality debt.
-- **Text before voice:** Voice transcription accuracy in production is an open question. The text pipeline is the prerequisite, and voice simply routes through it post-transcription.
+- **Phase 0 before everything:** Nginx DNS coupling makes rename a blocking prerequisite; any mixed-state produces runtime 502s that are hard to trace
+- **Schema before endpoint (Phase 1):** `GenericWebhookEvent` gates validation in both the ingest endpoint and the callback handler; defining it first prevents schema drift between the two
+- **Type migration before external webhook testing (Phase 1):** `conversation_id: str` alembic migration must land before any non-Chatwoot payloads are accepted; integer coercion silently routes all events to the same Redis buffer key
+- **Trigger and callback atomic (Phase 1):** trigger without callback produces a working-looking but result-less system; shipping them separately creates a window where Langflow runs flows with no output delivery path
+- **Agent workspace before manager analytics (Phase 2 before Phase 3):** dashboard app structure and nginx routing established in Phase 2 are prerequisites for Phase 3 route additions
+- **Widget removal deferred (post-Phase 2):** widget stays alive until dashboard SSE is verified end-to-end in production; removing it prematurely creates a regression window with no fallback
 
 ### Research Flags
 
-**Needs research-phase during planning:**
-- **Phase 3 (Real-Time Assist Pipeline):** Langflow 1.8.0 concurrent flow streaming behavior under load; optimal parallelism patterns within Langflow flows; Redis pub/sub SSE fan-out at 50+ concurrent agent conversations
-- **Phase 6 (Voice Channel):** Gemini Audio API chunking for long calls; VAD preprocessing integration; speaker diarization options; faster-whisper vs. Gemini Audio decision criteria
+Phases with well-documented patterns (skip `/gsd:research-phase`):
+- **Phase 0 (Rename):** Pure filesystem + config change; checklist-driven; all failure modes identified
+- **Phase 2 (Agent Workspace):** Next.js App Router + existing SSE endpoint; no new integration boundaries; component reuse
+- **Phase 3 (Manager Analytics):** SQL aggregates + shadcn/recharts charts; standard patterns throughout
 
-**Standard patterns (skip research-phase):**
-- **Phase 1:** Docker Compose multi-service setup, Nginx SSE configuration, Langflow PostgreSQL configuration — all documented in official deployment guides
-- **Phase 2:** FastAPI webhook receiver, Celery + Redis task queue, Gemini 2.5 Flash structured output — well-established patterns with verified documentation
-- **Phase 4:** Next.js, EventSource API, Chatwoot Dashboard Apps postMessage schema — well-documented; Phase 1 spike covers the unknown
-
----
+Targeted validation needed during Phase 1 implementation (not a full research phase):
+- **Langflow API Request component output envelope:** Inspect the actual POST body that Langflow's built-in API Request component sends when used as a terminal node. The default output wrapping (`outputs[0].outputs[0].results.message.text`) differs from a clean JSON body and must be confirmed against real flows before the callback Pydantic model is finalized. Resolution: export flows from Langflow UI, trigger one manually, capture the actual callback POST body.
 
 ## Confidence Assessment
 
 | Area | Confidence | Notes |
 |------|------------|-------|
-| Stack | HIGH | All core technologies verified against official docs on 2026-03-08. Model IDs and pricing confirmed on provider consoles. pgvector 0.8.x and Langflow 1.8.0 releases verified via GitHub. |
-| Features | HIGH | Primary sources are official Intercom, Zendesk, Google, Salesforce documentation. Feature comparison table grounded in direct product analysis, not vendor marketing. |
-| Architecture | HIGH | All component integration points (Chatwoot webhook schema, Langflow API endpoints, Dashboard Apps postMessage) verified against official documentation. |
-| Pitfalls | MEDIUM-HIGH | Critical pitfalls 1-3 (SQLite, CVEs, duplicate webhooks) verified via official CVE databases, GitHub issues, and Langflow docs. Latency and cost pitfalls are based on community consensus and load testing patterns from multiple corroborating sources. |
+| Stack | HIGH | Python side: zero new dependencies, all existing. Frontend: three standard libraries confirmed on npm. Langflow webhook API verified at docs.langflow.org. |
+| Features | HIGH | Feature set derived from PROJECT.md constraints + direct Langflow official docs. Industry dashboard patterns confirmed across Dialpad, Webex, Aircall, Voiso documentation. |
+| Architecture | HIGH | Langflow webhook behavior confirmed via official docs AND GitHub issue #6675 (unresolved, confirms no task_id, no polling). Build order derived from direct codebase analysis of `fastapi/` source files. |
+| Pitfalls | HIGH | Pitfalls derived from direct codebase read (field names, type assumptions, nginx config, test assertions) + official Langflow docs + Docker Compose DNS behavior documentation. All failure modes are concrete and observable, not hypothetical. |
 
 **Overall confidence:** HIGH
 
 ### Gaps to Address
 
-- **Chatwoot Dashboard Apps iframe sizing behavior:** The postMessage mechanism is documented, but iframe height/resize behavior inside the Chatwoot agent sidebar is not officially documented and may require workarounds. Phase 1 spike must validate this. Fallback: browser extension approach.
+- **Langflow API Request component output envelope format:** The exact JSON shape that Langflow's built-in API Request component sends as the callback POST body is not pinned in research. Official docs confirm POST with custom body support, but the default output wrapping must be validated against actual flows before writing the callback Pydantic model. Resolution: inspect the Langflow flow output in the Langflow UI; capture a real callback POST body; then finalize the model schema.
 
-- **Langflow concurrent flow throughput under load:** Official docs do not provide throughput benchmarks for concurrent Flow C executions. The Phase 3 latency target (< 3s p95) must be validated via load testing, not assumed from documentation.
+- **Alembic migration path for `conversation_id`/`contact_id` type change:** Research confirms the columns must change from `INTEGER` to `TEXT`. PostgreSQL supports `ALTER COLUMN` with implicit `INTEGER` → `TEXT` cast (non-destructive), but the existing migration history must be inspected to confirm no other constraints block this. Resolution: run `\d customer_profiles` against the running database before writing the migration.
 
-- **Twenty CRM GraphQL bulk write behavior:** The CRM's documented batch API (60 records/request) is confirmed, but behavior under concurrent writes from multiple Celery workers needs validation. Address during Phase 5 planning.
-
-- **Gemini Audio API maximum file size and streaming support:** Official docs confirm audio input, but chunking behavior for 30-60 minute calls and whether the API supports true streaming transcription (not batch) needs validation before Phase 6 architecture is finalized.
-
-- **Langfuse-Anthropic trace data gap:** Known issue (GitHub discussion #3910) where Anthropic traces in Langflow show null data in Langfuse. Fallback (direct Anthropic SDK instrumentation in the middleware service) is identified but not yet validated in the stack.
-
----
+- **Nginx Basic Auth volume mount:** Research recommends Nginx Basic Auth for the dashboard as a stop-gap before full v1.2 auth. Whether the Docker Compose nginx service already has an `.htpasswd` volume mount or needs one added is not confirmed. Resolution: inspect `docker-compose.yml` nginx volumes during Phase 2.
 
 ## Sources
 
 ### Primary (HIGH confidence)
-- Langflow v1.8.0 release notes and official docs: https://docs.langflow.org, https://github.com/langflow-ai/langflow/releases
-- Chatwoot webhook events and Dashboard Apps: https://www.chatwoot.com/hc/user-guide/articles/1677693021-how-to-use-webhooks, https://www.chatwoot.com/hc/user-guide/articles/1677691702-how-to-use-dashboard-apps
-- Claude models overview (verified 2026-03-08): https://platform.claude.com/docs/en/about-claude/models/overview
-- Gemini models and pricing (verified 2026-03-08): https://ai.google.dev/gemini-api/docs/models, https://ai.google.dev/gemini-api/docs/pricing
-- Twenty CRM API docs: https://docs.twenty.com/developers/extend/capabilities/apis
-- pgvector GitHub (HNSW indexing, 0.8.x): https://github.com/pgvector/pgvector
-- CVE-2025-3248 (Langflow RCE): https://www.zscaler.com/blogs/security-research/cve-2025-3248-rce-vulnerability-langflow
-- CVE-2025-34291 (Langflow account takeover): https://www.obsidiansecurity.com/blog/cve-2025-34291-critical-account-takeover-and-rce-vulnerability-in-the-langflow-ai-agent-workflow-platform
-- Langflow production best practices: https://docs.langflow.org/deployment-prod-best-practices
-- Intercom AI features (official docs): https://www.intercom.com/help/en/articles/6955446-ai-features-available-in-the-inbox
-- Zendesk Copilot (official docs): https://support.zendesk.com/hc/en-us/articles/5608652527386
-- Gemini Audio API: https://ai.google.dev/gemini-api/docs/audio
+- [Langflow Webhook Docs](https://docs.langflow.org/webhook) — webhook trigger behavior, immediate 202 response, fire-and-forget semantics
+- [Langflow Flow Run Endpoints](https://docs.langflow.org/api-flows-run) — synchronous `/run` vs async `/webhook` endpoint distinction
+- [Langflow API Request Component](https://docs.langflow.org/api-request) — POST capability, custom headers, body configuration for callback use
+- [GitHub Issue #6675: Webhook does not return task_id](https://github.com/langflow-ai/langflow/issues/6675) — confirms no polling alternative exists as of Sep 2025
+- [Langflow 1.8 Release](https://www.langflow.org/blog/langflow-1-8) — `LANGFLOW_WEBHOOK_AUTH_ENABLE` env var; V2 workflow API beta status
+- [shadcn/ui Charts](https://ui.shadcn.com/charts) — chart component availability, `pnpm dlx shadcn@latest add chart` install pattern
+- Existing codebase (direct analysis): `fastapi/routers/webhooks.py`, `fastapi/services/langflow_client.py`, `fastapi/services/hmac_verifier.py`, `fastapi/services/conversation_buffer.py`, `nginx/nginx.conf`, `docker-compose.yml`, `fastapi/tests/test_infrastructure.py`, `widget/hooks/useAssistStream.ts`
 
 ### Secondary (MEDIUM confidence)
-- Open-source CRM benchmark 2026: https://marmelab.com/blog/2026/01/09/open-source-crm-benchmark-2026.html
-- FastAPI + Celery + Redis production guide: https://medium.com/@dewasheesh.rana/celery-redis-fastapi-the-ultimate-2025-production-guide-broker-vs-backend-explained-5b84ef508fa7
-- SSE vs WebSocket for AI streaming: https://medium.com/@pranavprakash4777/streaming-ai-responses-with-websockets-sse-and-grpc-which-one-wins-a481cab403d3
-- Langfuse self-hosting: https://langfuse.com/self-hosting
-- Chatwoot duplicate webhook GitHub issues: #11901, #13144
-- Chatwoot sidebar extension GitHub issue: #1587
-- Kustomer AI features: https://bestaiaicustomercare.com/customer-support/kustomer-overview-features
-- Context window management at scale: https://ilovedevops.substack.com/p/context-window-management-at-scale
-- AI agent latency: https://blog.langchain.com/how-do-i-speed-up-my-agent/
-- Chatwoot dashboard app template (Next.js + postMessage pattern): https://github.com/figurolatam/chatwoot-dashboard-app
+- [date-fns v4 npm](https://www.npmjs.com/package/date-fns) — v4.1.0 as latest stable, ESM-only confirmed
+- [SWR v2 docs](https://swr.vercel.app/) — v2.3.x confirmed; App Router `"use client"` constraint
+- [Webex Contact Center Agent Desktop](https://help.webex.com/en-us/article/itebdl/Get-started-with-Agent-Desktop) — agent workspace layout reference
+- [Dialpad Contact Center Management](https://help.dialpad.com/docs/improved-contact-center-management) — manager analytics KPI reference
+- [HMAC webhook signature pattern — Svix](https://www.svix.com/guides/receiving/receive-webhooks-with-python-fastapi/) — OWASP-aligned verifier pattern
+- [Standard Webhooks Specification](https://github.com/standard-webhooks/standard-webhooks) — generic envelope design reference
+- [shadcn Recharts v3 migration issue #7669](https://github.com/shadcn-ui/ui/issues/7669) — confirms v3 not yet released; do not pin separately
 
-### Tertiary (requires validation during implementation)
-- Langflow 8 alternatives comparison: https://www.zenml.io/blog/langflow-alternatives — used for alternative evaluation rationale
-- Speaker diarization production accuracy: https://roamingpigs.com/field-manual/speaker-diarization-hardest/ — WER/DER ranges need validation against real call samples
-- pgvector 0.8 performance guide: https://dbadataverse.com/tech/postgresql/2025/12/pgvector-postgresql-vector-database-guide — performance claims need benchmark validation at project's data scale
+### Tertiary (informational, lower weight)
+- [Voiso Dashboard KPIs](https://voiso.com/articles/top-8-call-center-dashboards/) — industry survey for manager analytics feature baseline
+- [Aircall Dashboard](https://aircall.io/blog/call-center-dashboard-software/) — contact center analytics KPI reference
 
 ---
-*Research completed: 2026-03-08*
+*Research completed: 2026-03-13*
 *Ready for roadmap: yes*

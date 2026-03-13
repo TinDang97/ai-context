@@ -1,442 +1,600 @@
-# Architecture Patterns
+# Architecture Research
 
-**Domain:** AI Customer Intelligence Platform with Real-Time Agent Assist
-**Project:** ai-context
-**Researched:** 2026-03-08
-**Overall confidence:** HIGH (verified against official Chatwoot docs, Langflow docs, and multiple authoritative sources)
-
----
-
-## Recommended Architecture
-
-The system decomposes into five distinct runtime boundaries that communicate asynchronously. The dominant data flow is unidirectional: Chatwoot fires events → a thin webhook receiver queues them → Langflow orchestrates the AI pipeline → results are stored in a profile store → a dashboard app widget reads the store via SSE and renders for the agent.
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│  CHATWOOT (omnichannel UI + conversation engine)                │
-│  ┌───────────┐     ┌──────────────────┐    ┌────────────────┐  │
-│  │  Agent UI  │◄───│  Dashboard App   │    │  Webhook OUT   │  │
-│  │ (browser) │     │  (iframe panel)  │    │  (HMAC-signed) │  │
-│  └───────────┘     └────────┬─────────┘    └───────┬────────┘  │
-│                             │ postMessage           │ HTTP POST │
-└─────────────────────────────┼─────────────────────-┼───────────┘
-                              │                       │
-                    SSE stream│                       ▼
-                              │          ┌──────────────────────┐
-                              │          │  WEBHOOK RECEIVER    │
-                              │          │  (FastAPI service)   │
-                              │          │  - HMAC verification │
-                              │          │  - 200 OK immediate  │
-                              │          │  - Enqueue to Redis  │
-                              │          └──────────┬───────────┘
-                              │                     │ Redis queue
-                              │                     ▼
-                              │          ┌──────────────────────┐
-                              │          │  LANGFLOW ORCHESTR.  │
-                              │          │  Flow A: Ingest       │
-                              │          │  Flow B: Enrich       │
-                              │          │  Flow C: Agent Assist │
-                              │          └──────────┬───────────┘
-                              │                     │
-                        ┌─────┴──────┐    ┌─────────▼──────────┐
-                        │  ASSIST    │    │  PROFILE STORE      │
-                        │  SERVICE   │◄───│  PostgreSQL+pgvector│
-                        │  (FastAPI) │    │  Redis (hot cache)  │
-                        │  SSE push  │    └────────────────────-┘
-                        └────────────┘
-                                │
-                         ┌──────▼──────┐
-                         │  GEMINI API │  (multimodal extraction)
-                         │  CLAUDE API │  (agent-facing reasoning)
-                         └─────────────┘
-```
+**Domain:** Platform-agnostic webhook ingestion, Langflow webhook trigger integration, standalone Next.js dashboard
+**Researched:** 2026-03-13
+**Confidence:** HIGH (based on existing codebase inspection + Langflow official docs)
 
 ---
 
-## Component Boundaries
+## System Overview
 
-### 1. Chatwoot (Omnichannel Platform)
-**Responsibility:** All customer-facing conversation channels (chat, email, voice), agent UI, conversation state management.
-**What it owns:** Conversations, contacts, inboxes, agents, message history.
-**Communicates outward via:**
-- Webhook HTTP POST for all conversation/message events (HMAC-SHA256 signed)
-- REST API (for the assist service to write private notes or labels back if needed)
-**Communicates inward from:** Dashboard App iframe via postMessage
-
-**Webhook events fired:**
-- `message_created` — primary trigger for the assist pipeline
-- `conversation_created` — triggers profile bootstrap
-- `conversation_status_changed` — triggers close/resolution processing
-- `conversation_updated` — attribute changes
-
-**Webhook payload includes:** Account, Inbox, Contact, Conversation, Message objects.
-
----
-
-### 2. Webhook Receiver (FastAPI Service)
-**Responsibility:** Accept Chatwoot webhooks, verify signatures, immediately acknowledge, enqueue jobs.
-**What it owns:** Nothing persistent; stateless.
-**Why separate from Langflow:** Chatwoot requires a sub-second HTTP 200. Langflow flows take seconds. The receiver decouples ingestion latency from processing latency.
-
-**Pattern:**
-```
-POST /webhook/chatwoot
-  → verify HMAC-SHA256 header (X-Chatwoot-Signature)
-  → push job to Redis queue (conversation_id, event_type, payload)
-  → return 200 {"status": "accepted"}
-```
-
-**Implementation:** FastAPI + Redis (via `redis-py` or `rq`). Alternatively, Langflow's own webhook endpoint (`POST /api/v1/webhook/$FLOW_ID`) can be used directly if sub-second response tolerance exists, but a dedicated receiver is safer for production reliability.
-
----
-
-### 3. Langflow Orchestration (Three Flows)
-**Responsibility:** Coordinate the full AI pipeline using three distinct flows triggered by job type.
-**What it owns:** Flow logic, component wiring, prompt templates.
-**Trigger:** HTTP POST to Langflow `/api/v1/run/$FLOW_ID` (authenticated via `x-api-key`).
-
-**Flow A — Ingest & Extract (Gemini pipeline):**
-```
-Webhook job → Langflow Flow A
-  → Pull full conversation from Chatwoot REST API
-  → If voice: route to transcription (Gemini Audio API)
-  → Extract structured context with Gemini (sentiment, intent, entities, key facts)
-  → Upsert to customer_profiles table in PostgreSQL
-  → Invalidate Redis cache for customer_id
-```
-
-**Flow B — Profile Enrichment (background):**
-```
-Triggered post-ingest or on schedule
-  → Pull all conversation history for contact
-  → Gemini: synthesize long-term profile (preferences, history patterns)
-  → Update customer_profiles.summary_embedding (pgvector)
-  → Write to open-source CRM via REST API
-```
-
-**Flow C — Agent Assist (Claude pipeline, streaming):**
-```
-Triggered by message_created event
-  → Load customer profile from Redis cache (fallback PostgreSQL)
-  → Build context window: profile + recent messages
-  → POST to Langflow /api/v1/run/$FLOW_C_ID?stream=true
-  → Claude: generate context card + suggested responses + sentiment + actions
-  → Stream tokens via SSE to Assist Service
-  → Assist Service pushes to agent dashboard widget
-```
-
-**Langflow API — key endpoint patterns:**
-- `/api/v1/run/$FLOW_ID` — synchronous or streaming (`?stream=true`)
-- `/api/v1/webhook/$FLOW_ID` — fire-and-forget background trigger
-- SSE event types from streaming: `add_message`, `token`, `end`
-
----
-
-### 4. Profile Store (PostgreSQL + pgvector + Redis)
-**Responsibility:** Persistent customer intelligence storage; hot cache for active conversations.
-**What it owns:** Customer profiles, conversation extractions, embeddings.
-
-**PostgreSQL schema (core tables):**
-```sql
--- Long-lived customer intelligence
-customer_profiles (
-  id UUID PRIMARY KEY,
-  chatwoot_contact_id INT UNIQUE NOT NULL,
-  display_name TEXT,
-  email TEXT,
-  phone TEXT,
-  sentiment_trend FLOAT,         -- rolling average
-  intent_history JSONB,          -- extracted intents over time
-  key_facts JSONB,               -- entities, preferences, history
-  summary TEXT,                  -- Gemini-generated narrative
-  summary_embedding VECTOR(1536),-- pgvector for similarity search
-  crm_synced_at TIMESTAMPTZ,
-  updated_at TIMESTAMPTZ
-);
-
--- Per-conversation extraction snapshots
-conversation_extractions (
-  id UUID PRIMARY KEY,
-  chatwoot_conversation_id INT NOT NULL,
-  customer_profile_id UUID REFERENCES customer_profiles(id),
-  extracted_at TIMESTAMPTZ,
-  sentiment FLOAT,
-  intent TEXT,
-  entities JSONB,
-  raw_transcript TEXT,           -- for voice conversations
-  extraction_model TEXT          -- 'gemini-2.0-flash', etc.
-);
-
--- Agent assist outputs (for audit + reuse)
-assist_outputs (
-  id UUID PRIMARY KEY,
-  chatwoot_conversation_id INT NOT NULL,
-  generated_at TIMESTAMPTZ,
-  context_card JSONB,
-  suggested_responses JSONB,
-  action_prompts JSONB,
-  sentiment_score FLOAT,
-  claude_model TEXT
-);
-```
-
-**Redis usage:**
-- Key: `profile:{customer_profile_id}` — serialized profile JSON, TTL 30 min
-- Key: `assist:{conversation_id}` — latest assist output, TTL for session duration
-- Purpose: sub-millisecond reads for the SSE assist stream; avoids PostgreSQL round-trips per token
-
-**pgvector usage:** Cosine similarity search on `summary_embedding` for "find similar past customers" use case. Index: HNSW for approximate nearest neighbor at low latency.
-
----
-
-### 5. Assist Service (FastAPI + SSE)
-**Responsibility:** Receive streaming output from Langflow's Claude flow, maintain SSE connections to active agent dashboard widgets, push real-time assist updates.
-**What it owns:** Active SSE connections map (conversation_id → SSE client).
-**Why separate:** Langflow is a processing engine, not a connection manager. The Assist Service holds long-lived agent connections and fans out streamed tokens.
-
-**SSE is chosen over WebSocket because:**
-- Communication is one-directional: server pushes to agent browser
-- Works natively with browser `EventSource` API — no extra libraries
-- HTTP/2 multiplexing handles multiple simultaneous SSE streams efficiently
-- Simpler infrastructure (no upgrade handshake, works through standard reverse proxies)
-
-**SSE endpoint:**
-```
-GET /assist/stream/{conversation_id}
-  → Agent browser opens EventSource connection
-  → Assist Service holds connection open
-  → When Flow C streams tokens from Langflow, Assist Service pushes:
-      event: token
-      data: {"chunk": "Based on this customer's history..."}
-
-      event: assist_complete
-      data: {"context_card": {...}, "suggestions": [...], "sentiment": 0.3}
-```
-
-**Connection lifecycle:** Agent opens conversation → dashboard app requests SSE stream → connection lives for conversation session → closed on conversation status_changed to resolved.
-
----
-
-### 6. Dashboard App Widget (Chatwoot Embedded Panel)
-**Responsibility:** Render real-time agent assist inside Chatwoot agent UI without requiring agents to leave the platform.
-**What it owns:** UI only; no persistent state.
-**Technology:** Next.js (TypeScript) embedded as Chatwoot Dashboard App (iframe).
-
-**How Chatwoot Dashboard Apps work:**
-1. Configured in Chatwoot: Settings → Integrations → Dashboard Apps
-2. Rendered as an iframe tab in the conversation sidebar
-3. Receives conversation/contact context via `window.postMessage` from Chatwoot parent frame
-4. On-demand refresh: sends `window.parent.postMessage('chatwoot-dashboard-app:fetch-info', '*')` to get updated context
-
-**Widget data flow:**
-```
-Agent opens conversation
-  → Chatwoot loads dashboard app iframe
-  → Chatwoot postMessages conversation + contact payload to iframe
-  → Widget extracts conversation_id and contact_id
-  → Widget opens SSE connection: GET /assist/stream/{conversation_id}
-  → Widget renders streaming assist output in real-time
-  → On new message: Chatwoot postMessages updated context
-  → Widget updates conversation context, SSE stream continues
-```
-
-**Rendering sections:**
-- Context card: who this customer is, their history, sentiment trend
-- Suggested responses: 2-3 Claude-generated replies (one-click copy to Chatwoot reply box)
-- Action prompts: escalate, issue refund, create ticket — contextual
-- Live sentiment indicator: updates per message via SSE
-
----
-
-## Data Flow Direction (Explicit)
+### v1.0 Architecture (Current)
 
 ```
-Chatwoot
-  → [HMAC-signed webhook HTTP POST]
-  → Webhook Receiver (FastAPI)
-  → [Redis job queue]
-  → Langflow Flow A (Gemini extraction)
-  → [PostgreSQL upsert]
-  → Profile Store (PostgreSQL + Redis)
-  → [Langflow reads profile]
-  → Langflow Flow C (Claude reasoning, streaming)
-  → [SSE token stream]
-  → Assist Service (FastAPI SSE hub)
-  → [SSE push to browser]
-  → Dashboard App Widget (iframe in Chatwoot)
-  → [postMessage context from Chatwoot]
-  → Widget knows which conversation is active
+┌──────────────────────────────────────────────────────────────────┐
+│                         proxy network                            │
+│  ┌──────────┐   ┌──────────┐   ┌──────────────┐                 │
+│  │ chatwoot │   │ fastapi  │   │    widget    │  (iframe embed) │
+│  │ :3000    │   │ :8000    │   │    :3000     │                 │
+│  └─────┬────┘   └────┬─────┘   └──────────────┘                 │
+│        │             │                                           │
+│  ┌─────▼─────────────▼─────────────────────────────────────┐    │
+│  │                   nginx :80                              │    │
+│  └──────────────────────────────────────────────────────────┘    │
+└──────────────────────────────────────────────────────────────────┘
+                              │
+┌──────────────────────────────▼───────────────────────────────────┐
+│                        internal network                           │
+│  ┌──────────┐   ┌──────────────────────┐   ┌──────────────────┐  │
+│  │ langflow │   │ fastapi-worker       │   │ fastapi-assist   │  │
+│  │ :7860    │◄──│ (ingest,extraction)  │   │ worker (assist)  │  │
+│  │ (no ext) │   │  httpx POST /run/    │   │  httpx POST /run/│  │
+│  └──────────┘   └──────────────────────┘   └──────────────────┘  │
+│                                                                   │
+│  ┌──────────┐   ┌──────────────────────┐   ┌──────────────────┐  │
+│  │ postgres │   │ redis                │   │ fastapi-crm      │  │
+│  │ :5432    │   │ :6379                │   │ worker (crm)     │  │
+│  └──────────┘   └──────────────────────┘   └──────────────────┘  │
+└──────────────────────────────────────────────────────────────────┘
+
+v1.0 call path (synchronous pull):
+chatwoot → POST /api/v1/webhooks/chatwoot → fastapi
+    → Celery task (ingest queue)
+    → Celery task (extraction queue) → httpx POST /api/v1/run/{flow_id} → langflow [BLOCKS]
+    → Celery task (assist queue) → httpx POST /api/v1/run/{flow_id} → langflow [BLOCKS]
+    → Redis pub/sub → SSE → widget iframe (Chatwoot postMessage context)
 ```
 
-**Write-back path (optional):**
+### v1.1 Target Architecture
+
 ```
-Assist Service
-  → [Chatwoot REST API]
-  → POST /api/v1/accounts/{id}/conversations/{id}/messages (private note)
-  → Appears in Chatwoot conversation timeline as internal note
+┌──────────────────────────────────────────────────────────────────┐
+│                         proxy network                            │
+│  ┌───────────────────────────────────────────────────────────┐   │
+│  │                      nginx :80                            │   │
+│  │  /api/v1/webhooks/* → aictx:8000                         │   │
+│  │  /api/v1/assist/*   → aictx:8000 (SSE)                   │   │
+│  │  /api/v1/analytics/*→ aictx:8000 (NEW)                   │   │
+│  │  /dashboard/*       → dashboard:3000 (NEW standalone)    │   │
+│  │  NOTE: /api/v1/langflow-callback NOT exposed publicly     │   │
+│  └───────────────────────────────────────────────────────────┘   │
+└──────────────────────────────────────────────────────────────────┘
+
+┌──────────────────────────────────────────────────────────────────┐
+│                        internal network                           │
+│                                                                   │
+│  External Platforms        aictx (renamed from fastapi)          │
+│  ┌─────────────┐           ┌─────────────────────────────┐       │
+│  │ chatwoot    │──webhook──► POST /api/v1/webhooks/ingest │       │
+│  │ zendesk     │           │   normalizer: platform →     │       │
+│  │ custom      │           │   GenericWebhookEvent        │       │
+│  └─────────────┘           └─────────────┬───────────────┘       │
+│                                          │ Celery ingest queue   │
+│                              ┌───────────▼───────────────┐       │
+│                              │ Celery extraction/assist  │       │
+│                              │ workers (fire-and-forget) │       │
+│                              └───────────┬───────────────┘       │
+│                                          │                       │
+│                              POST /api/v1/webhook/{flow_id}      │
+│                                          │                       │
+│  langflow :7860 ◄────────────────────────┘                       │
+│  (Webhook input component)                                        │
+│       │                                                           │
+│       │ (API Request component — terminal node of each flow)     │
+│       │ POST http://aictx:8000/api/v1/langflow-callback          │
+│       ▼                                                           │
+│  aictx /api/v1/langflow-callback                                 │
+│       │                                                           │
+│       ├─[flow_type=extraction]──► upsert_customer_profile()      │
+│       │                          postgres customer_profiles      │
+│       │                          crm.enrich_crm_contact.delay()  │
+│       │                                                           │
+│       └─[flow_type=assist]──► redis.publish("assist:{conv_id}")  │
+│                               SSE stream                         │
+│                               dashboard :3000 (standalone NEW)   │
+│                                                                   │
+│  ┌────────────────────┐   ┌──────────────────────────────────┐   │
+│  │  postgres          │   │  redis                           │   │
+│  │  customer_profiles │   │  cache / pub-sub / dedup /       │   │
+│  │  failed_extractions│   │  message buffer / conv timers    │   │
+│  └────────────────────┘   └──────────────────────────────────┘   │
+└──────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## Patterns to Follow
+## Component Responsibilities
 
-### Pattern 1: Webhook Acknowledge-Then-Process
-**What:** Return HTTP 200 immediately to Chatwoot, process asynchronously via queue.
-**When:** Any webhook receiver in production. Chatwoot will retry on timeout.
-**Why:** Chatwoot has a short webhook timeout. LLM calls take 2-15 seconds. Without decoupling, Chatwoot retries cause duplicate processing.
+### New vs Modified Components
+
+| Component | Status | Change |
+|-----------|--------|--------|
+| `fastapi/` directory | **RENAMED** → `aictx/` | RENAME-01 — no logic changes |
+| `docker-compose.yml` service `fastapi*` | **RENAMED** → `aictx*` | Docker service names update |
+| `docker-compose.yml` service `widget` | **RENAMED** → `dashboard` | Reflects standalone scope |
+| `routers/webhooks.py` | **MODIFIED** | Add generic `/api/v1/webhooks/ingest` endpoint; keep `/chatwoot` for backward compat |
+| `services/hmac_verifier.py` | **MODIFIED** | Make platform-dispatching; Chatwoot HMAC becomes one path of a multi-platform verifier |
+| `services/normalizer.py` | **NEW** | Translate platform-specific payloads to `GenericWebhookEvent`; one adapter function per platform |
+| `services/langflow_trigger.py` | **NEW** | Fire-and-forget POST to `/api/v1/webhook/{flow_id}` with embedded `callback_url` |
+| `services/langflow_client.py` | **MODIFIED** | Becomes fallback-only (direct Gemini/Anthropic); primary path moves to `langflow_trigger.py` |
+| `routers/langflow_callback.py` | **NEW** | Receive Langflow result callbacks; route by `flow_type` to upsert or pub/sub |
+| `routers/analytics.py` | **NEW** | REST endpoints for manager analytics queries against existing tables |
+| `tasks/extraction.py` | **MODIFIED** | Replace `run_extraction_flow()` blocking call with `trigger_extraction_webhook()` fire-and-forget |
+| `tasks/assist.py` | **MODIFIED** | Replace `run_assist_flow()` blocking call with `trigger_assist_webhook()` fire-and-forget |
+| `widget/` directory | **RENAMED** → `dashboard/` | Scope expansion from embedded panel to standalone app |
+| `dashboard/hooks/useAssistStream.ts` | **MODIFIED** | Remove Chatwoot `window.postMessage` bridge; replace with URL query param (`?conversation_id=`) |
+| `dashboard/app/agent/page.tsx` | **NEW** | Agent workspace route — context card + real-time SSE assist |
+| `dashboard/app/analytics/page.tsx` | **NEW** | Manager analytics route — trends, sentiment, volumes |
+| `dashboard/lib/api.ts` | **NEW** | Typed fetch wrappers for aictx REST endpoints |
+| `nginx/nginx.conf` | **MODIFIED** | Add `/dashboard` upstream; remove old `/widget` location; do NOT add public route for langflow-callback |
+
+---
+
+## Integration Points
+
+### Integration 1: Generic Webhook Ingestion (WEBHOOK-01)
+
+**What changes:** New endpoint replaces Chatwoot-specific one as primary entry point.
+
+**New endpoint:**
+```
+POST /api/v1/webhooks/ingest
+```
+
+**Platform-agnostic schema (`GenericWebhookEvent`):**
 ```python
-@app.post("/webhook/chatwoot")
-async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
-    verify_hmac(request)                        # raises 401 if invalid
-    payload = await request.json()
-    await redis.rpush("webhook_jobs", json.dumps(payload))
-    return {"status": "accepted"}              # immediate 200
+class GenericWebhookEvent(BaseModel):
+    platform: str          # "chatwoot" | "zendesk" | "custom" | ...
+    event_type: str        # "message_created" | "conversation_resolved" | ...
+    event_id: str          # platform-provided dedup ID (used by existing dedup service)
+    conversation_id: str   # platform conversation reference
+    contact_id: str        # platform contact reference
+    contact_email: str | None
+    contact_name: str | None
+    channel: str           # "chat" | "email" | "voice"
+    content: str | None    # message text
+    attachments: list[dict]
+    raw_payload: dict      # full original payload preserved for forward compat
+    timestamp: datetime
 ```
 
-### Pattern 2: Redis as Context Hot Cache
-**What:** Serialize customer profile to Redis on every Langflow write; Flow C reads Redis first.
-**When:** Any time the assist flow triggers (every new message).
-**Why:** Flow C runs on every incoming message. PostgreSQL reads add 5-20ms per call. Redis reads are sub-millisecond.
-
-### Pattern 3: SSE Event Taxonomy
-**What:** Define a fixed set of SSE event types for the widget to handle.
-**Events:**
-```
-event: thinking       # Langflow flow started, Claude processing
-event: token          # Streaming token chunk
-event: assist_update  # Partial structured output available
-event: assist_complete # Full assist payload ready
-event: error          # Pipeline failure (widget shows graceful fallback)
+**Normalizer pattern** in `services/normalizer.py`:
+```python
+def normalize_chatwoot(payload: dict) -> GenericWebhookEvent: ...
+def normalize_generic(payload: dict) -> GenericWebhookEvent: ...
 ```
 
-### Pattern 4: Langflow Flow Separation by Concern
-**What:** Three separate flows rather than one monolithic flow.
-**Why:** Different triggers, different latency requirements, different models.
-- Flow A (Gemini ingest): triggered by all events, ~5-10s acceptable latency
-- Flow B (Gemini enrich): triggered background/scheduled, minutes acceptable
-- Flow C (Claude assist): triggered by message_created, must complete in <3s for good UX
+**Verification:** `services/hmac_verifier.py` dispatches by `platform` field:
+- `platform=chatwoot` → existing Chatwoot HMAC (timestamp + body, `X-Chatwoot-Signature` header)
+- `platform=custom` → generic HMAC using `WEBHOOK_SECRET` env var
+- Skip-verification mode: env flag `WEBHOOK_VERIFY_ENABLED=false` for trusted internal senders
 
-### Pattern 5: Chatwoot API Write-Back via Private Notes
-**What:** Post Claude's context card as a private (internal) note on the conversation.
-**Why:** Creates a durable audit trail of AI recommendations visible to supervisors. Private notes are invisible to customers.
-**Endpoint:** `POST /api/v1/accounts/{account_id}/conversations/{conversation_id}/messages` with `message_type: "activity"` or `private: true`.
+**What is unchanged downstream:** `services/deduplication.py` (uses `event_id`), all Celery task interfaces, Redis buffering, profile upsert pipeline.
+
+**Existing endpoint:** `POST /api/v1/webhooks/chatwoot` kept untouched. It delegates to the same normalizer after verification. No migration forced at this milestone.
 
 ---
 
-## Anti-Patterns to Avoid
+### Integration 2: Langflow Webhook Trigger (WEBHOOK-02 + WEBHOOK-03)
 
-### Anti-Pattern 1: Synchronous Langflow Call from Webhook Handler
-**What:** Calling Langflow `/run` directly inside the webhook POST handler and waiting for result.
-**Why bad:** Chatwoot webhook timeout (typically 10-15s) will expire before Claude finishes. Chatwoot retries, causing duplicate processing and compounding API costs.
-**Instead:** Queue the job; return 200 immediately; worker calls Langflow async.
+**The core shift:** From synchronous pull to async push + callback.
 
-### Anti-Pattern 2: Polling the Profile Store from Widget
-**What:** Dashboard app polling PostgreSQL (via API) every second for new assist output.
-**Why bad:** N+1 database load, high latency UX, unnecessary round-trips.
-**Instead:** SSE push from Assist Service — one persistent HTTP connection per active conversation.
+**Langflow webhook behavior (confirmed via official docs and GitHub #6675):**
+- `POST /api/v1/webhook/{flow_id}` returns immediately: `{"message": "Task started in the background", "status": "in progress"}`
+- Does NOT return results — no task_id in the response (issue unresolved as of Sep 2025)
+- There is no status polling endpoint for webhook-triggered jobs
+- Results must be delivered via a callback URL embedded in the trigger payload, using the API Request component as the terminal node of each Langflow flow
 
-### Anti-Pattern 3: One God Langflow Flow
-**What:** A single Langflow flow that ingests, extracts, enriches, and produces agent assist.
-**Why bad:** Different steps have incompatible latency budgets. Agent assist must be fast; enrichment can be slow. A monolithic flow serializes all steps.
-**Instead:** Three flows with independent triggers and latency budgets.
+**New service: `services/langflow_trigger.py`**
 
-### Anti-Pattern 4: Storing Conversation Data in Chatwoot Only
-**What:** Treating Chatwoot as the source of truth for customer intelligence.
-**Why bad:** Chatwoot's data model is conversation-centric, not customer-centric. Cross-conversation synthesis requires pulling all conversations per contact, expensive and fragile.
-**Instead:** Customer profiles in PostgreSQL are the intelligence source of truth; Chatwoot is the event source and UI layer only.
+```python
+async def trigger_extraction_webhook(
+    conversation_text: str,
+    conversation_id: int,
+    contact_id: int,
+    contact_meta: dict,
+) -> None:
+    """Fire-and-forget: POST to /api/v1/webhook/{flow_id}. Returns immediately."""
+    flow_id = os.environ.get("LANGFLOW_EXTRACTION_FLOW_ID")
+    if not flow_id:
+        # Fallback: direct Gemini call (synchronous, existing behavior)
+        return await run_extraction_flow(conversation_text)
 
-### Anti-Pattern 5: Using Langflow Webhook Endpoint Directly as the Chatwoot Target
-**What:** Configuring Chatwoot's webhook URL to point directly to `POST /api/v1/webhook/$FLOW_ID`.
-**Why bad:** Langflow's webhook endpoint starts a background task but doesn't guarantee sub-second response under load. No HMAC verification (unless Langflow 1.7 webhook auth is configured). No job deduplication.
-**Instead:** FastAPI receiver validates, deduplicates, queues — then calls Langflow.
+    payload = {
+        "conversation_text": conversation_text,
+        "conversation_id": str(conversation_id),
+        "contact_id": str(contact_id),
+        "contact_meta": contact_meta,
+        "callback_url": os.environ["AICTX_INTERNAL_URL"] + "/api/v1/langflow-callback",
+        "flow_type": "extraction",
+    }
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        await client.post(
+            f"{LANGFLOW_API_URL}/api/v1/webhook/{flow_id}",
+            json=payload,
+            headers={"x-api-key": LANGFLOW_API_KEY},
+        )
+    # Returns immediately — result arrives via callback
+
+async def trigger_assist_webhook(...) -> None: ...
+```
+
+**Langflow flow design requirement:** Every flow must end with an API Request component:
+- Method: POST
+- URL: `{callback_url}` value from the trigger payload
+- Body: `{"flow_type": "{flow_type}", "conversation_id": "{conversation_id}", "result": {output}}`
+
+**New router: `routers/langflow_callback.py`**
+```
+POST /api/v1/langflow-callback
+```
+
+Callback payload:
+```json
+{
+  "flow_type": "extraction",
+  "conversation_id": "12345",
+  "contact_id": "678",
+  "contact_meta": {"channel": "chat", "email": "...", "name": "..."},
+  "result": { ... }
+}
+```
+
+Router logic:
+- `flow_type=extraction` → deserialize result → `upsert_customer_profile()` → `enrich_crm_contact.delay()`
+- `flow_type=assist` → deserialize `AssistResponse` → `redis.publish(f"assist:{conversation_id}", result)`
+- Authentication: internal Docker network only (no public Nginx route); optionally validate `LANGFLOW_CALLBACK_SECRET` HMAC header for defense-in-depth
+
+**Celery task changes:**
+- `tasks/extraction.py`: `_run_extraction()` calls `trigger_extraction_webhook()` (fire-and-forget); the task returns after dispatch — profile upsert moves to the callback handler
+- `tasks/assist.py`: same — calls `trigger_assist_webhook()` and returns; SSE publish moves to callback handler
+
+**Timing implication:** Celery worker threads are freed immediately after webhook dispatch. Profile upsert and SSE publish latency is unchanged — it happens when Langflow calls back. End-to-end latency for the agent (time-to-SSE event) may increase slightly depending on Langflow async scheduling overhead, but Celery queue backlog pressure is eliminated.
+
+**Fallback preservation:** When `LANGFLOW_EXTRACTION_FLOW_ID` or `LANGFLOW_ASSIST_FLOW_ID` is unset, `langflow_trigger.py` delegates to the existing direct API functions in `langflow_client.py`. This means the fallback path (direct Gemini/Anthropic) still works synchronously in both Celery task context and tests. No breaking change for environments without Langflow configured.
+
+**New env vars required:**
+```
+AICTX_INTERNAL_URL=http://aictx:8000    # used to build callback_url in trigger payload
+LANGFLOW_CALLBACK_SECRET=...             # optional HMAC validation on callback endpoint
+```
 
 ---
 
-## Component Build Order
+### Integration 3: Standalone Next.js Dashboard (DASH-01/02/03)
 
-Dependencies drive the order. Each layer depends on the one below it.
+**What changes:** Remove Chatwoot iframe coupling; add agent workspace and analytics routes.
 
-```
-Phase 1 — Foundation
-  ├── PostgreSQL schema + pgvector extension
-  ├── Redis instance
-  └── Chatwoot instance (self-hosted, configure webhooks)
-
-Phase 2 — Ingestion Pipeline
-  ├── FastAPI Webhook Receiver (HMAC verification + Redis enqueue)
-  ├── Langflow Flow A (Gemini extraction → profile upsert)
-  └── Integration test: Chatwoot message → profile written to PostgreSQL
-
-Phase 3 — Agent Assist Pipeline
-  ├── Langflow Flow C (Claude reasoning, streaming)
-  ├── FastAPI Assist Service (SSE hub)
-  └── Integration test: message arrives → SSE event appears
-
-Phase 4 — Dashboard App Widget
-  ├── Next.js dashboard app (Chatwoot iframe, postMessage listener)
-  ├── SSE client in widget
-  ├── Configure in Chatwoot: Settings → Integrations → Dashboard Apps
-  └── Integration test: agent opens conversation → widget renders assist
-
-Phase 5 — Enrichment + CRM
-  ├── Langflow Flow B (Gemini enrichment, background)
-  ├── CRM adapter (write-back to chosen open-source CRM)
-  └── pgvector embedding pipeline for similarity search
-
-Phase 6 — Voice Channel
-  ├── Audio transcription adapter (Gemini Audio API)
-  └── Route voice conversations through Flow A post-transcription
+**The Chatwoot coupling to remove from `hooks/useAssistStream.ts`:**
+```typescript
+// REMOVE — only works inside Chatwoot iframe:
+window.parent.postMessage("chatwoot-dashboard-app:fetch-info", "*");
+window.addEventListener("message", handleMessage);
 ```
 
-**Hard dependencies:**
-- Profile Store must exist before any Langflow flow runs
-- Webhook Receiver must exist before Langflow flows (it's the trigger)
-- Flow A must run at least once per customer before Flow C (profile must exist)
-- Assist Service must exist before Dashboard App can connect SSE
-- Dashboard App is the only component an agent directly interacts with
+**Replace with URL-param conversation ID:**
+```typescript
+// dashboard/hooks/useAssistStream.ts — new pattern
+import { useSearchParams } from "next/navigation";
+
+export function useAssistStream(): AssistState {
+  const searchParams = useSearchParams();
+  const conversationId = searchParams.get("conversation_id");
+  // dispatch SET_CONVERSATION when conversationId changes
+  // ...
+}
+```
+
+**New route structure:**
+```
+dashboard/app/
+├── layout.tsx               # root layout (no iframe constraints, full viewport)
+├── page.tsx                 # redirect → /dashboard/agent or conversation list
+├── agent/
+│   └── page.tsx             # agent workspace: conversation picker + AssistPanel
+└── analytics/
+    └── page.tsx             # manager analytics: sentiment trends, volumes, top issues
+```
+
+**Existing components unchanged:** `AssistPanel.tsx`, `ContextCard.tsx`, `SuggestedResponses.tsx`, `NextBestActions.tsx`, `ConversationSummary.tsx`, `SentimentBadge.tsx` — all reused directly. No component changes needed to support standalone.
+
+**Existing aictx endpoints reused unchanged:**
+- `GET /api/v1/assist/{conversation_id}/context` — context card (Redis cached)
+- `GET /api/v1/assist/{conversation_id}/stream` — SSE assist stream
+
+**New aictx endpoints for analytics (DASH-02) — `routers/analytics.py`:**
+```
+GET /api/v1/analytics/sentiment-trend?days=7    # aggregate over customer_profiles
+GET /api/v1/analytics/volume?days=30            # conversation count by day/channel
+GET /api/v1/analytics/top-issues?limit=10       # most frequent issue categories
+GET /api/v1/customers?page=1&limit=20           # paginated customer list
+```
+All queries run against existing `customer_profiles` table — no schema changes.
+
+**Authentication consideration (tech debt from v1.0):** The standalone dashboard has a public `/dashboard` URL. The existing `assist` and `webhooks` endpoints have no auth. v1.1 should add API key authentication (header `X-API-Key` or Bearer token, validated via middleware) to all `/api/v1/` endpoints before exposing the dashboard publicly.
+
+**SSE in standalone dashboard:** Nginx already has `proxy_buffering off` and the aictx response sets `X-Accel-Buffering: no`. These are sufficient for SSE through Nginx. No Nginx changes needed for the SSE path.
+
+**Nginx addition needed:**
+```nginx
+location /dashboard/ {
+    proxy_pass http://dashboard_app;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+The old `/widget` location block is replaced.
 
 ---
 
-## Scalability Considerations
+## Data Flow Changes
 
-| Concern | At 10 concurrent agents | At 100 concurrent agents | At 1000 concurrent agents |
-|---------|------------------------|--------------------------|---------------------------|
-| SSE connections | Single FastAPI instance sufficient | Multiple FastAPI instances + Redis pub/sub fan-out | Redis pub/sub as SSE message bus; horizontal FastAPI scaling |
-| Langflow throughput | Single Langflow instance, sequential flows | Langflow worker scaling (multiple workers) | Multiple Langflow instances behind load balancer |
-| PostgreSQL writes | Single instance, synchronous upserts | Connection pooling (PgBouncer) | Read replicas for Flow C profile reads; primary for writes |
-| Redis cache hit rate | High (small active customer set) | Moderate (larger concurrent set, shorter TTL) | Redis Cluster for horizontal scaling |
-| Webhook ingestion | Single FastAPI receiver | Multiple receivers, shared Redis queue | Redis Streams instead of simple queue for partitioned consumption |
+### Flow A: Inbound Message (v1.1 — chat/email)
+
+```
+External Platform
+    │
+    ▼ POST /api/v1/webhooks/ingest  (or /chatwoot for backward compat)
+aictx webhook router
+    │ normalize_platform(payload) → GenericWebhookEvent
+    │ is_duplicate(event_id) → drop or continue
+    │
+    ├─[message_created]──► buffer_message_task.delay() [ingest queue]
+    │                       ├─ redis: buffer message in conv:{id}
+    │                       ├─ cancel previous idle timer
+    │                       └─ schedule trigger_extraction_task after idle timeout
+    │
+    └─[message_created]──► generate_assist_task.delay() [assist queue]
+                                │
+                                ▼ trigger_assist_webhook() → POST langflow /webhook/{id}
+                            [returns immediately — 202]
+                                │
+                                ▼ [Langflow executes async, Claude assist flow]
+                            API Request component
+                            POST /api/v1/langflow-callback {flow_type: "assist"}
+                                │
+                                ▼ redis.publish("assist:{conversation_id}", result)
+                            SSE stream → dashboard agent workspace
+
+[on idle timeout or conversation resolved:]
+trigger_extraction_task.delay() [ingest queue]
+    │
+    ▼ trigger_extraction_webhook() → POST langflow /webhook/{id}
+[returns immediately — 202]
+    │
+    ▼ [Langflow executes async, Gemini extraction flow]
+API Request component
+POST /api/v1/langflow-callback {flow_type: "extraction"}
+    │
+    ▼ upsert_customer_profile() → postgres customer_profiles
+    ▼ enrich_crm_contact.delay() [crm queue]
+```
+
+### Flow B: Dashboard Agent Workspace (v1.1)
+
+```
+Agent opens /dashboard/agent?conversation_id=12345
+    │
+    ├─► GET /api/v1/assist/12345/context (REST, cached 60s in Redis)
+    │       → ContextCard renders immediately
+    │
+    └─► EventSource /api/v1/assist/12345/stream (SSE, long-lived)
+            │
+            [real-time assist_update events from Flow A above]
+            │
+            ▼ AssistPanel renders suggested responses, actions, sentiment
+```
+
+### Flow C: Manager Analytics (v1.1 — new)
+
+```
+Manager opens /dashboard/analytics
+    │
+    ├─► GET /api/v1/analytics/sentiment-trend?days=7   (polled every 60s)
+    ├─► GET /api/v1/analytics/volume?days=30           (polled every 5min)
+    └─► GET /api/v1/analytics/top-issues?limit=10      (polled every 5min)
+            │
+            ▼ SQL aggregates on customer_profiles table
+            ▼ charts rendered (no new DB tables required)
+```
 
 ---
 
-## Deployment Topology (Self-Hosted, Docker Compose)
+## Recommended Project Structure Changes
 
-```yaml
-services:
-  chatwoot:          # Chatwoot Rails app + Sidekiq + PostgreSQL (Chatwoot's own)
-  webhook-receiver:  # FastAPI service (our code)
-  assist-service:    # FastAPI SSE service (our code)
-  langflow:          # Langflow server
-  postgres:          # Shared PostgreSQL for profile store
-  redis:             # Shared Redis (job queue + cache)
-  dashboard-app:     # Next.js app served statically or via Node
+```
+aictx/                              # renamed from fastapi/
+├── main.py                         # MODIFIED: add langflow_callback, analytics routers
+├── routers/
+│   ├── webhooks.py                 # MODIFIED: add /ingest endpoint
+│   ├── assist.py                   # UNCHANGED
+│   ├── langflow_callback.py        # NEW: POST /api/v1/langflow-callback
+│   └── analytics.py                # NEW: GET /api/v1/analytics/*
+├── services/
+│   ├── normalizer.py               # NEW: platform → GenericWebhookEvent
+│   ├── langflow_trigger.py         # NEW: fire-and-forget webhook dispatch
+│   ├── langflow_client.py          # MODIFIED: fallback (direct API) path only
+│   ├── hmac_verifier.py            # MODIFIED: platform-dispatching
+│   └── [all others]                # UNCHANGED
+└── tasks/
+    ├── ingest.py                   # MODIFIED: dispatch via trigger, not pull
+    ├── extraction.py               # MODIFIED: fire-and-forget dispatch
+    ├── assist.py                   # MODIFIED: fire-and-forget dispatch
+    └── crm.py                      # UNCHANGED
+
+dashboard/                          # renamed from widget/
+├── app/
+│   ├── layout.tsx                  # MODIFIED: remove iframe constraints
+│   ├── page.tsx                    # MODIFIED: redirect to agent or conversation list
+│   ├── agent/
+│   │   └── page.tsx                # NEW: agent workspace
+│   └── analytics/
+│       └── page.tsx                # NEW: manager analytics
+├── hooks/
+│   └── useAssistStream.ts          # MODIFIED: URL-param conv_id, no postMessage
+├── lib/
+│   ├── types.ts                    # UNCHANGED
+│   ├── api.ts                      # NEW: typed aictx REST client
+│   └── mock-data.ts                # UNCHANGED
+└── components/                     # ALL UNCHANGED — reused directly
+    ├── AssistPanel.tsx
+    ├── ContextCard.tsx
+    └── ...
 ```
 
-Note: Chatwoot has its own PostgreSQL and Redis. The profile store uses a separate PostgreSQL instance to avoid coupling with Chatwoot's schema migrations.
+---
+
+## Architectural Patterns
+
+### Pattern 1: Async Webhook Trigger with Embedded Callback URL
+
+**What:** aictx triggers Langflow via `POST /api/v1/webhook/{flow_id}` with a `callback_url` field in the payload. Each Langflow flow terminates with an API Request component that POSTs results to `callback_url`.
+
+**When to use:** When the analysis engine cannot block the caller (Langflow 1.x webhook endpoint returns immediately with no task_id).
+
+**Trade-offs:**
+- Decouples aictx from Langflow execution time (good — workers freed immediately)
+- Requires each Langflow flow to be designed with an API Request terminal node (architectural constraint on flow design)
+- No task tracking / polling possible — GitHub issue #6675 confirms this is unresolved in Langflow 1.x
+- Callback URL must be reachable by Langflow on the internal Docker network: `http://aictx:8000`
+- If Langflow fails silently after trigger, the callback never arrives — requires timeout/watchdog for production hardening (post-v1.1)
+
+### Pattern 2: Platform Normalizer (Adapter Layer)
+
+**What:** A thin adapter translates platform-specific webhook payloads into `GenericWebhookEvent` before business logic runs.
+
+**When to use:** When adding a new omnichannel platform. Only the normalizer function changes — all downstream tasks and services remain platform-unaware.
+
+**Trade-offs:**
+- Clean separation between platform concerns and business logic (good)
+- `raw_payload` field on `GenericWebhookEvent` preserves full fidelity for forward compatibility
+- Adds one normalization layer per platform to unit-test (straightforward — pure functions with known inputs)
+
+### Pattern 3: URL-Param Conversation Context (replaces postMessage)
+
+**What:** Dashboard receives conversation ID via URL query param (`?conversation_id=123`) instead of Chatwoot iframe `window.postMessage`.
+
+**When to use:** Standalone dashboard mode (not embedded in Chatwoot iframe).
+
+**Trade-offs:**
+- Decouples dashboard from Chatwoot entirely (correct for platform-agnostic goal)
+- Conversation ID is bookmarkable and link-shareable (useful for deep-linking)
+- Agent workspace needs a conversation list/picker UI to drive navigation (new UI component needed)
+
+---
+
+## Anti-Patterns
+
+### Anti-Pattern 1: Blocking Celery Workers on Langflow /run Calls
+
+**What people do:** Call `run_extraction_flow()` synchronously from a Celery task, waiting for Langflow to process the full LLM pipeline before the task returns.
+
+**Why it's wrong:** Ties up a Celery worker thread for the full LLM execution time (3-15s). Under load, all extraction workers block simultaneously, creating queue backlog that delays assist for live conversations. The existing code does this.
+
+**Do this instead:** Trigger via `POST /api/v1/webhook/{flow_id}` (fire-and-forget). Worker returns immediately. Result arrives via callback.
+
+### Anti-Pattern 2: Exposing Langflow Callback Endpoint Publicly
+
+**What people do:** Add `/api/v1/langflow-callback` to the public Nginx location blocks.
+
+**Why it's wrong:** The callback endpoint executes profile upserts and Redis publishes on whatever payload it receives. Without auth, any external caller can inject arbitrary data into the pipeline. This is especially dangerous for the assist path (arbitrary SSE events to agents).
+
+**Do this instead:** Do NOT add a public Nginx location for `/api/v1/langflow-callback`. Langflow reaches it via `http://aictx:8000` on the internal Docker network. If auth is needed, add `LANGFLOW_CALLBACK_SECRET` HMAC validation.
+
+### Anti-Pattern 3: Polling Langflow for Webhook Task Results
+
+**What people do:** After triggering `POST /api/v1/webhook/{flow_id}`, attempt to retrieve the result by polling a task status endpoint using the response.
+
+**Why it's wrong:** The webhook response does not include a `task_id` (GitHub issue #6675, unresolved as of Sep 2025). There is no status polling API for webhook-triggered jobs. Any polling attempt will return nothing actionable.
+
+**Do this instead:** Embed `callback_url` in the trigger payload. Design Langflow flows to POST results to the callback. This is the only reliable result-retrieval pattern for Langflow 1.x webhook triggers.
+
+### Anti-Pattern 4: Retaining Chatwoot postMessage in Standalone Dashboard
+
+**What people do:** Keep `window.parent.postMessage("chatwoot-dashboard-app:fetch-info", "*")` as "backward compat" in the standalone dashboard.
+
+**Why it's wrong:** In standalone mode, `window.parent === window`, so the message fires to itself silently. The `appContext` event listener receives nothing, `conversationId` never sets, and the dashboard renders empty indefinitely.
+
+**Do this instead:** Replace with `useSearchParams()` URL-param routing. Remove all Chatwoot message bridge code from the standalone app entry point.
+
+### Anti-Pattern 5: Putting Generic and Chatwoot Normalizers in the Webhook Router
+
+**What people do:** Add `if payload.get("event") == "message_created":` Chatwoot-specific parsing inline inside the new generic `/ingest` endpoint handler.
+
+**Why it's wrong:** Embeds platform assumptions inside what should be a platform-agnostic router. As platforms are added, the router becomes a platform-specific switch statement.
+
+**Do this instead:** `normalizer.py` dispatches by `platform` field → returns `GenericWebhookEvent`. Router only sees normalized events.
+
+---
+
+## Integration Points Summary
+
+### Internal Component Boundaries
+
+| Boundary | Communication | v1.1 Change |
+|----------|---------------|-------------|
+| External platform → aictx | HTTP POST webhook | NEW: generic `/ingest` endpoint with normalizer layer |
+| aictx → Langflow | HTTP POST | CHANGED: `/api/v1/run/{id}` (sync, blocking) → `/api/v1/webhook/{id}` (async, fire-and-forget) |
+| Langflow → aictx | HTTP POST | NEW: callback endpoint `/api/v1/langflow-callback` on internal network |
+| aictx Celery → Redis pub/sub | Redis PUBLISH | MOVED: from Celery assist task → to callback handler |
+| Redis pub/sub → Dashboard SSE | EventSource | UNCHANGED: same `/api/v1/assist/{id}/stream` endpoint |
+| Dashboard → aictx (context card) | HTTP GET REST | UNCHANGED: same `/api/v1/assist/{id}/context` endpoint |
+| Dashboard → aictx (analytics) | HTTP GET REST | NEW: `/api/v1/analytics/*` endpoints |
+| aictx → Postgres | SQLAlchemy async | UNCHANGED |
+| aictx → Twenty CRM | HTTP POST REST | UNCHANGED |
+
+### External Services
+
+| Service | Integration Pattern | Notes |
+|---------|---------------------|-------|
+| Langflow 1.8 | Trigger: `POST /api/v1/webhook/{flow_id}` + Receive: `POST /api/v1/langflow-callback` | Webhook returns 202 immediately, no task_id. Each flow must end with API Request component calling callback_url. LANGFLOW_WEBHOOK_AUTH_ENABLE=TRUE requires `x-api-key` header on trigger. |
+| Any omnichannel platform | `POST /api/v1/webhooks/ingest` with `platform` field | Platform-specific HMAC per platform; `raw_payload` preserved for forward compat |
+| Chatwoot (backward compat) | `POST /api/v1/webhooks/chatwoot` remains | Delegates to normalizer after existing HMAC verification; no migration forced |
+
+---
+
+## Build Order
+
+Dependencies drive this ordering:
+
+**Step 1 — RENAME-01:** Rename `fastapi/` → `aictx/`, update Docker Compose service names, update Nginx upstream names. Pure rename, no logic changes. Required before Step 2-4 to avoid naming confusion.
+
+**Step 2 — WEBHOOK-01:** Implement `GenericWebhookEvent` schema + `services/normalizer.py` + new `POST /api/v1/webhooks/ingest`. Pure addition — existing `/chatwoot` endpoint stays. Tests: normalizer unit tests + integration test that ingest endpoint routes correctly. Unblocks Steps 3 and 4 independently.
+
+**Step 3 — WEBHOOK-02 + WEBHOOK-03:** Implement `services/langflow_trigger.py` + `routers/langflow_callback.py` + modify Celery tasks. These two are a single atomic change (trigger and callback are two halves of one pattern). Requires Langflow flows to be updated with API Request terminal nodes. Fallback (direct API calls) remains functional throughout development. Depends on Step 1 (correct service URL in `AICTX_INTERNAL_URL`). Does NOT depend on Step 2.
+
+**Step 4 — DASH-01 + DASH-03:** Rename `widget/` → `dashboard/`, remove postMessage coupling, add URL-param routing, add agent workspace route. Reuses all existing components. Depends on Step 1 (Nginx upstream rename). Does NOT depend on Steps 2 or 3.
+
+**Step 5 — DASH-02:** Implement `routers/analytics.py` + analytics queries. Depends on Step 4 (dashboard app structure exists for the route). Can be built in parallel with Step 3.
+
+---
+
+## Scaling Considerations
+
+| Scale | Architecture Adjustment |
+|-------|------------------------|
+| 0-1k conversations/day | Single instance of each service. Async webhook pattern reduces worker blocking significantly vs v1.0. |
+| 1k-10k conversations/day | First bottleneck: Langflow async execution queue. Workers are no longer blocked (good), but Langflow must process callbacks fast enough for SSE latency targets. Scale `LANGFLOW_WORKERS` env var or run Langflow with more workers. |
+| 10k+ conversations/day | `POST /api/v1/langflow-callback` becomes a hot synchronous HTTP path. Consider Redis-based callback queue: Langflow pushes to Redis stream, aictx workers drain it — eliminates HTTP overhead per callback and provides backpressure. |
 
 ---
 
 ## Sources
 
-- [Chatwoot Webhook Documentation](https://www.chatwoot.com/hc/user-guide/articles/1677693021-how-to-use-webhooks) — HMAC-SHA256 signing, event types, payload structure (HIGH confidence)
-- [Chatwoot Dashboard Apps Guide](https://www.chatwoot.com/hc/user-guide/articles/1677691702-how-to-use-dashboard-apps) — postMessage API, iframe embedding, conversation/contact context (HIGH confidence)
-- [Chatwoot Developer Docs](https://developers.chatwoot.com/introduction) — REST API reference (HIGH confidence)
-- [Langflow Webhook Docs](https://docs.langflow.org/webhook) — webhook endpoint format, auth, payload parsing (HIGH confidence)
-- [Langflow Flow Run API](https://docs.langflow.org/api-flows-run) — /run endpoint, streaming `?stream=true`, SSE event types (HIGH confidence)
-- [Langflow 1.7 Release](https://www.langflow.org/blog/langflow-1-7) — MCP Streamable HTTP, webhook auth, new agent components (HIGH confidence)
-- [Langflow Streaming Node.js Guide](https://www.langflow.org/blog/how-to-stream-responses-from-langflow-api-in-node-js) — SSE event format (`token`, `add_message`, `end`) (HIGH confidence)
-- [SSE for AI Streaming — Procedure Tech Blog](https://procedure.tech/blogs/the-streaming-backbone-of-llms-why-server-sent-events-(sse)-still-wins-in-2025) — SSE vs WebSocket rationale for LLM streaming (MEDIUM confidence)
-- [pgvector GitHub](https://github.com/pgvector/pgvector) — HNSW indexing, halfvec, self-hosted vector search (HIGH confidence)
-- [Chatwoot Dashboard App Template](https://github.com/figurolatam/chatwoot-dashboard-app) — Next.js + postMessage `useChatwoot` hook pattern (MEDIUM confidence)
-- [FastAPI + Celery + Redis pattern](https://testdriven.io/blog/fastapi-and-celery/) — Async webhook processing architecture (MEDIUM confidence)
-- [Gemini Audio API](https://ai.google.dev/gemini-api/docs/audio) — Audio transcription, structured output, single-call pipeline (HIGH confidence)
+- [Langflow Webhook Endpoint Documentation](https://docs.langflow.org/webhook) — HIGH confidence (official); confirms async behavior, immediate 202 response, no result in response
+- [Langflow Flow Trigger Endpoints](https://docs.langflow.org/api-flows-run) — HIGH confidence (official); confirms `/run` synchronous vs `/webhook` async
+- [Langflow API Request Component](https://docs.langflow.org/api-request) — HIGH confidence (official); confirms POST capability for callback use
+- [GitHub Issue #6675: Webhook does not return task_id](https://github.com/langflow-ai/langflow/issues/6675) — HIGH confidence; unresolved Sep 2025; confirms no polling alternative
+- Existing codebase — HIGH confidence (source of truth):
+  - `fastapi/services/langflow_client.py` — current synchronous pull pattern
+  - `fastapi/routers/webhooks.py` — current Chatwoot-specific handler
+  - `fastapi/services/sse_hub.py` — existing Redis pub/sub → SSE path
+  - `widget/hooks/useAssistStream.ts` — Chatwoot postMessage coupling
+  - `docker-compose.yml`, `nginx/nginx.conf` — current network topology
+
+---
+*Architecture research for: AI Context v1.1 — Platform-Agnostic Webhook Ingestion, Langflow Webhook Trigger, Standalone Dashboard*
+*Researched: 2026-03-13*

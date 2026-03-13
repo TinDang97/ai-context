@@ -1,255 +1,276 @@
 # Pitfalls Research
 
-**Domain:** AI Customer Intelligence / Agent Assist Platform (Langflow + Chatwoot + Gemini + Claude)
-**Researched:** 2026-03-08
-**Confidence:** MEDIUM-HIGH (stack-specific findings verified against official docs and GitHub issues; some multi-LLM pipeline findings are MEDIUM from WebSearch)
+**Domain:** AI Customer Intelligence Platform — v1.1 Migration (Langflow webhook trigger, generic webhook schema, standalone dashboard, aictx rename)
+**Researched:** 2026-03-13
+**Confidence:** HIGH (codebase read directly; Langflow webhook behavior verified against official docs; rename/migration patterns from official Docker Compose docs and community post-mortems)
 
 ---
 
 ## Critical Pitfalls
 
-### Pitfall 1: Langflow Defaults to SQLite — Silent Data Loss Under Load
+### Pitfall 1: Langflow Webhook Returns "Task Started" — Never the Flow Result
 
 **What goes wrong:**
-Langflow ships with SQLite as the default database. In multi-instance or horizontally-scaled deployments, concurrent writes cause IO errors. Under Docker Compose restarts without a named volume, flows and global variables are silently destroyed. This has been documented in production incidents (GitHub issue #5340) and caused a near-miss in Langflow 1.7.0 where an upgrade path change made all persisted state unreachable (issue later patched in 1.7.1).
+The Langflow `/api/v1/webhook/{flow_id}` endpoint returns immediately with `{"status": "in progress", "message": "Task started in the background"}`. It does not return flow results to the caller and has no built-in callback URL mechanism. Teams switching from pull-based `/api/v1/run/{flow_id}` assume the webhook endpoint works similarly — they trigger it and wait for a result. The result never comes. The flow runs in the background and its output is inaccessible to aictx unless a second call path is wired up explicitly.
 
 **Why it happens:**
-The default configuration is designed for local development. Teams copy it to production without reading the deployment prerequisites. The failure is non-obvious: Langflow starts fine, but concurrent requests cause race conditions on the file lock.
+The Langflow `/run` endpoint is synchronous: aictx POSTs, waits, receives the full output. Teams model the webhook endpoint the same way. The Langflow docs describe the webhook endpoint as "fire-and-forget" but do not prominently explain how to retrieve results from a webhook-triggered flow. This is the core architectural mismatch when moving from pull to push.
 
 **How to avoid:**
-- Set `LANGFLOW_DATABASE_URL=postgresql://...` before the first run; never run production on SQLite
-- Use a named Docker volume or persistent Kubernetes PVC for file storage (POSIX-compliant)
-- Pin Langflow to a tested version and read the release notes for database migration warnings before every upgrade
-- Use Alembic's dry-run migration check (`LANGFLOW_ALEMBIC_DRY_RUN=true`) before upgrading
+The only way to get flow results from a webhook-triggered Langflow flow is to have Langflow call back to aictx. The flow must end with an HTTP Request component that POSTs its output to an aictx endpoint (e.g., `POST /api/v1/internal/langflow-callback`). aictx must expose this endpoint before Langflow is reconfigured. The full round-trip is: aictx receives external webhook → triggers Langflow webhook → Langflow runs flow → Langflow calls aictx callback with result → aictx processes result.
+
+- Implement `POST /api/v1/internal/langflow-callback` on aictx first
+- Langflow flow must include an HTTP Request component as its terminal node
+- Pass the `conversation_id` and `contact_id` in the webhook trigger payload so Langflow can include them in the callback
+- The callback endpoint must be reachable from Langflow on the `internal` Docker network: `http://aictx:8000/api/v1/internal/langflow-callback`
+- Never call the Langflow `/run` endpoint from inside a Celery task if moving to webhook mode — this creates two active code paths for the same operation
 
 **Warning signs:**
-- IO errors in Langflow logs containing "database is locked"
-- Flows disappearing after container restarts
-- Missing flows after upgrading Langflow version (especially 1.6.x → 1.7.x path)
+- aictx triggers Langflow webhook and flow runs (visible in Langflow UI) but no downstream action occurs
+- Celery tasks complete successfully but `customer_profiles` table never updates
+- Extraction and assist still work only in the `EXTRACTION_MODE=gemini` / `ASSIST_MODE=anthropic` fallback paths
+- Langflow flow logs show successful execution but no corresponding callback log in aictx
 
 **Phase to address:**
-Phase 1 (Infrastructure Setup) — PostgreSQL must be the database from day one. Retrofitting after flows are stored in SQLite requires manual export/import with risk of data loss.
+Phase 1 (Langflow Webhook Integration) — design the callback endpoint before any webhook trigger code is written. The callback contract (schema, auth, idempotency) must be finalized before the Langflow flow is built.
 
 ---
 
-### Pitfall 2: Langflow Exposed to Unauthenticated RCE by Default
+### Pitfall 2: Chatwoot-Specific Assumptions Embedded Deep in the Ingest Pipeline
 
 **What goes wrong:**
-CVE-2025-3248 (CVSS 9.8) allowed unauthenticated remote code execution via `/api/v1/validate/code` on all Langflow versions before 1.3.0. CVE-2025-34291 (CVSS 9.4) enabled account takeover via a CSRF-like vector on unpatched instances. Both were actively exploited in the wild (CISA KEV, Trend Micro confirmed botnet deployment through Langflow instances). For a self-hosted deployment handling customer conversation data, compromise means full data exfiltration.
+The current `webhooks.py` router hardcodes Chatwoot field paths throughout: `payload.get("meta", {}).get("sender", {}).get("id")`, `payload.get("conversation", {}).get("meta")`, `payload.get("inbox", {}).get("channel_type")`. These fields are Chatwoot-specific and do not exist in other platform payloads. The `hmac_verifier.py` dependency hardcodes Chatwoot header names (`X-Chatwoot-Signature`, `X-Chatwoot-Timestamp`) and Chatwoot's specific signing format (`sha256=HMAC-SHA256(secret, "{timestamp}.{body}")`). If a developer adds a generic `/api/v1/webhooks/generic` endpoint without extracting these Chatwoot assumptions into a separate adapter, the "generic" endpoint silently tries to parse generic payloads as Chatwoot payloads and produces wrong `contact_id=0`, `channel="unknown"` values — valid enough to not crash, but wrong enough to corrupt customer profiles.
 
 **Why it happens:**
-Langflow authentication is disabled by default in older versions (before 1.6.0 enforcement). Teams expose the UI on an internal network assuming "it's internal, so it's safe," not realizing the API endpoints are the attack surface.
+The v1.0 implementation was intentionally Chatwoot-specific. Moving to platform-agnostic does not mean deleting that code — it means adding an adapter layer that Chatwoot still uses, while generic payloads use a different path. Teams often try to add a single `generic` endpoint and use `if platform == "chatwoot"` branches inline, which mixes concerns and still couples the extraction logic to platform field shapes.
 
 **How to avoid:**
-- Run Langflow >= 1.6.0 (authentication enforced by default)
-- Never expose Langflow API or UI to the public internet — place behind a reverse proxy (Nginx/Traefik) with network policy
-- Use Kubernetes NetworkPolicy or Docker network segmentation to restrict access to Langflow to only the services that call it
-- Disable the `/api/v1/validate/code` endpoint at the reverse proxy level if not needed
-- Rotate all API keys and secrets after any version upgrade
+Define a `GenericWebhookPayload` Pydantic model first, with fields: `event_id`, `event_type`, `platform`, `conversation_id`, `contact_id`, `contact_email`, `contact_name`, `channel`, `content`, `timestamp`. This is the normalized schema all downstream tasks receive. Create a `chatwoot_adapter.py` that converts the Chatwoot raw payload into `GenericWebhookPayload`. The existing `/api/v1/webhooks/chatwoot` endpoint continues to use the Chatwoot adapter. The new `/api/v1/webhooks/generic` endpoint accepts pre-normalized payloads and validates them directly against `GenericWebhookPayload`. No platform field paths appear in ingest tasks or extraction services.
+
+- Keep `verify_chatwoot_signature` as a Chatwoot-specific dependency — do not rename it to something generic
+- The generic endpoint needs its own signature verification strategy (HMAC with a platform-provided secret, passed as a header)
+- Redis deduplication key must use `event_id` from the generic schema, not Chatwoot's `payload.get("id")` which may be `0` or missing for non-Chatwoot payloads
+- `contact_id=0` from a missing field is a silent failure that corrupts the profile upsert — add a validation gate that rejects payloads with no identifiable contact
 
 **Warning signs:**
-- Langflow UI accessible from outside the internal Docker/K8s network
-- Running Langflow version < 1.6.0
-- Absence of authentication middleware in server logs
+- Customer profiles with `contact_id=0` appearing in the database
+- Extraction tasks processing empty `conversation_id=0` records
+- `channel` field showing `"unknown"` for all generic webhook events
+- Redis deduplication keys colliding across different platforms (two platforms both generate `event_id=123`)
 
 **Phase to address:**
-Phase 1 (Infrastructure Setup) — network segmentation and auth must be designed before any flow is deployed. Security retrofitting on self-hosted platforms is high-risk.
+Phase 1 (Generic Webhook Schema) — define `GenericWebhookPayload` as the first artifact, before touching any router code. All subsequent work validates against this schema.
 
 ---
 
-### Pitfall 3: Chatwoot Webhooks Deliver Duplicate Events — No Built-In Idempotency
+### Pitfall 3: Service Rename Leaves Stale References That Break Silently at Runtime
 
 **What goes wrong:**
-Chatwoot has a confirmed bug (GitHub issue #11901, #13144) where `message_created` events are fired multiple times for the same message, especially when messages are sent in rapid succession or when Macros trigger multiple outgoing messages. Users report receiving the same webhook payload 2-3 times. If the Langflow pipeline processes each event naively, the same message triggers multiple LLM calls, multiplying API costs and producing duplicate context card updates in the agent UI.
+Renaming `fastapi/` directory to `aictx/` and updating `docker-compose.yml` service names creates a rename surface across at least 11 files identified in the codebase:
+- `docker-compose.yml`: 5 service definitions (`fastapi`, `fastapi-worker`, `fastapi-assist-worker`, `fastapi-crm-worker`) plus `nginx` `depends_on`
+- `nginx/nginx.conf`: `upstream fastapi_app { server fastapi:8000; }` — Docker DNS lookup uses the service name; if compose service is `aictx` but nginx still says `fastapi`, nginx fails to resolve the upstream
+- `fastapi/tests/test_infrastructure.py`: asserts `proxy_pass http://fastapi_app` — test passes after rename but tests the wrong string, masking broken nginx config
+- `Makefile`: `docker compose exec fastapi pytest tests/` — fails silently or targets a non-existent service
+- `fastapi/scripts/smoke-test-stack.sh` and `scripts/smoke-test-stack.sh`: hardcoded service names
+- `docs/chatwoot-dashboard-app-setup.md`: `make logs fastapi` reference
+- `.planning/` research and roadmap files: references to "fastapi" service
+
+The critical failure mode is nginx: `server fastapi:8000` in nginx.conf resolves via Docker's internal DNS to the compose service name. After rename, `fastapi` no longer resolves. Nginx starts, health check passes (nginx itself is healthy), but all webhook and assist traffic returns 502. This is hard to debug because nginx logs say `connect() failed (111: Connection refused)` pointing to a DNS resolution failure, not a configuration error.
 
 **Why it happens:**
-Chatwoot's webhook system operates on at-least-once delivery semantics (standard for webhooks). The UI does not expose a deduplication mechanism, leaving consumers to implement idempotency themselves.
+Developers update `docker-compose.yml` and the directory name but treat `nginx.conf` as infrastructure config they don't need to touch. The Docker DNS coupling between compose service names and nginx upstream `server` directives is not obvious.
 
 **How to avoid:**
-- Build an idempotency layer at the webhook receiver: store a set of processed `{conversation_id, message_id, event_type}` tuples in Redis with a TTL of 5 minutes
-- Reject events with timestamps older than 5 minutes (replay protection using `X-Chatwoot-Timestamp`)
-- Verify `X-Chatwoot-Signature` (HMAC-SHA256) on every request — do not process unsigned webhooks
-- Design Langflow flows to be idempotent: processing the same input twice must produce the same output without side effects
+Create a rename checklist before starting and complete it atomically in a single commit:
+1. Rename `fastapi/` directory to `aictx/`
+2. Update all 5 service names in `docker-compose.yml` (`fastapi` → `aictx`, `fastapi-worker` → `aictx-worker`, etc.)
+3. Update `nginx.conf` upstream: `upstream aictx_app { server aictx:8000; }` and all `proxy_pass` references
+4. Update `nginx` `depends_on` in compose to reference `aictx`
+5. Update `Makefile` `test` target: `docker compose exec aictx pytest tests/ -x -q`
+6. Update `pyproject.toml` `name` field: `ai-context-aictx`
+7. Update `test_infrastructure.py` assertions to match new upstream name
+8. Update smoke test scripts
+9. Update docs references
+10. Search for `"fastapi"` string in all non-Python files to catch anything missed
+
+After the rename, `docker compose up -d && curl http://localhost/health` must succeed before committing.
 
 **Warning signs:**
-- LLM API costs higher than expected relative to conversation volume
-- Duplicate context card entries appearing in the agent widget for the same message
-- Redis queue showing the same `message_id` enqueued multiple times
+- nginx 502 on `/api/v1/webhooks/` after rename but nginx container is healthy
+- `docker compose exec fastapi ...` returns "no such service: fastapi"
+- Infrastructure tests still passing despite broken nginx config (because they assert the wrong string)
+- Celery workers failing to connect to broker (if compose network aliases were hardcoded)
 
 **Phase to address:**
-Phase 2 (Webhook Ingestion) — the idempotency layer must be part of the initial webhook receiver design, not bolted on after observing duplicates in production.
+Phase 0 (Rename) — rename must be the first phase, completed and verified before any other v1.1 work begins. Mixed-state codebases (some references updated, some not) cause cascading failures in subsequent phases.
 
 ---
 
-### Pitfall 4: Stale Context Delivered to Agents During Long or Multi-Transfer Conversations
+### Pitfall 4: Langflow Callback Endpoint Has No Auth — Celery Workers Accept Any Caller
 
 **What goes wrong:**
-Context cards generated at conversation start become stale as the conversation progresses. An agent receiving a transferred conversation gets the context state from 20 minutes ago, including sentiment scores and suggested actions that no longer reflect what the customer said in the last 10 turns. Worse: if the context pipeline has latency, the agent sees an "updating..." state or no context card at all for the first 30-60 seconds of a conversation.
+The new `POST /api/v1/internal/langflow-callback` endpoint receives flow results from Langflow and dispatches Celery tasks. If this endpoint has no authentication, any process on the `internal` Docker network can POST arbitrary data to it and trigger profile upserts with fabricated extraction results. The v1.0 tech debt note flags "No auth on assist endpoints" — adding the callback endpoint without auth repeats this mistake at a more dangerous point in the pipeline (profile writes, not just reads).
 
 **Why it happens:**
-Teams build context generation as a one-shot pipeline triggered on conversation open, not as an incremental update loop. Real-time assist requires the pipeline to re-run on every significant message, which requires a different architecture (event-driven updates, not batch).
+The endpoint is on the `internal` network only, so teams reason "network isolation is sufficient." But `internal` network is shared by all Docker services including Langflow, Redis, and any future services added. The Langflow flow itself has no built-in request signing on its HTTP Request output component.
 
 **How to avoid:**
-- Trigger context re-generation on every `message_created` event, not just `conversation_created`
-- Use a diff-based update strategy: only update fields that changed (sentiment, latest intent) rather than rewriting the full context card
-- Cache the last context card per conversation in Redis; serve the cached version immediately while a new pipeline run completes in the background
-- Set a maximum staleness threshold (e.g., 60 seconds) and display a visual indicator in the agent widget if context is older than the threshold
+Add a shared secret header to the Langflow callback. The Langflow HTTP Request component supports custom headers — add `X-Aictx-Internal-Secret: {LANGFLOW_CALLBACK_SECRET}`. The `langflow-callback` endpoint verifies this header with `secrets.compare_digest`. Store the secret in `fastapi.env` (later `aictx.env`) as `LANGFLOW_CALLBACK_SECRET`. This is not cryptographically strong (no HMAC over body) but prevents accidental or naive requests from being processed. Full HMAC verification can be added in a follow-up milestone.
 
 **Warning signs:**
-- Agent widget showing static context while the conversation is actively progressing
-- Context card sentiment score not matching the tone of recent messages
-- Agents reporting that suggestions are about topics already resolved in the conversation
+- Callback endpoint accepts requests with no `Authorization` or custom secret header
+- Any Docker container on the `internal` network can trigger a profile upsert by curling the callback
+- Missing `LANGFLOW_CALLBACK_SECRET` env var with no startup validation
 
 **Phase to address:**
-Phase 3 (Real-Time Assist Pipeline) — the event-driven update architecture must be designed from the start. Retrofitting incremental updates onto a batch pipeline requires a full rewrite of the Langflow flow triggering logic.
+Phase 1 (Langflow Webhook Integration) — implement the callback secret on the same day the callback endpoint is created.
 
 ---
 
-### Pitfall 5: LLM Token Cost Explosion from Context Window Bloat
+### Pitfall 5: Pull-Based Celery Tasks and Push-Based Webhook Tasks Running in Parallel During Transition
 
 **What goes wrong:**
-Multi-turn conversation context is resent to the LLM API on every pipeline invocation. For a 200-turn conversation, the input token count grows proportionally, meaning the 200th invocation costs 20x more than the 10th. In a dual-LLM architecture (Gemini for extraction, Claude for agent assist), both pipelines accumulate context independently, doubling the cost amplification. At 10,000 conversations/day with average conversation length of 30 messages, unoptimized context management can produce API bills of 5-10x what was estimated.
+During the migration from pull (`EXTRACTION_MODE=langflow` via `/api/v1/run/`) to push (Langflow webhook trigger + callback), both code paths may be active simultaneously. The existing `langflow_client.py` is called from extraction tasks with `EXTRACTION_MODE=langflow`. If the environment variable is still set, both the old pull path AND the new webhook path trigger for the same conversation: two Langflow flow executions, two profile upserts, and two CRM enrichment calls per conversation. Because `upsert_customer_profile` uses a PostgreSQL upsert, the second write silently overwrites the first with potentially different data depending on execution order.
 
 **Why it happens:**
-Development testing uses short conversations (5-10 messages). Context management is not a concern at that scale. Production conversations are longer and concurrent, which was not load-tested before launch.
+The migration is incremental: the webhook trigger is added, but `EXTRACTION_MODE` is not immediately cleared from the env file. The old pull path remains in `langflow_client.py` and is still called from the Celery extraction task. No integration test covers the "both paths active" scenario.
 
 **How to avoid:**
-- Implement a sliding context window: pass only the last N messages (recommended: 8-12) plus a compressed summary of earlier turns
-- Use Gemini's context caching API (prefix caching) for static parts of the prompt (system prompt, customer profile template) — cached tokens cost ~10x less
-- Use Claude's prompt caching for the agent assist system prompt and stable customer profile sections
-- Route simple intent classification and entity extraction to Gemini Flash (cheaper) rather than Gemini Pro; reserve Pro/Claude Opus for synthesis and suggestion generation
-- Instrument per-conversation token usage from day one using LangFuse or a custom logging layer
+- The migration must be atomic: either the flow is webhook-triggered (Langflow callback path) OR it is pull-based (langflow_client.py). Never both simultaneously.
+- On the same day the Langflow webhook trigger is deployed, set `LANGFLOW_EXTRACTION_FLOW_ID=` (empty) and `LANGFLOW_ASSIST_FLOW_ID=` (empty) to force direct API fallback until the callback endpoint is verified end-to-end
+- Add a startup assertion to aictx: if both `LANGFLOW_WEBHOOK_TRIGGER_URL` and `LANGFLOW_EXTRACTION_FLOW_ID` are set, log a `CRITICAL` warning and refuse to start (or at minimum log with enough severity to be caught)
+- Remove `run_extraction_flow` from `langflow_client.py` only after the callback path is confirmed working
 
 **Warning signs:**
-- Monthly LLM API cost growing faster than conversation volume
-- Individual LLM calls taking >5 seconds (often caused by large context payloads, not model latency)
-- Langflow flow execution times increasing over the lifetime of a single conversation
+- `extract_conversation` Celery task completing twice for the same `conversation_id` within seconds
+- `failed_extractions` table showing duplicate entries for the same conversation
+- LLM API costs 2x higher than expected per conversation volume
+- CRM enrichment running twice for the same `contact_id`
 
 **Phase to address:**
-Phase 3 (Real-Time Assist Pipeline) — token management strategy must be designed before going to production. Fixing it retroactively requires rewriting prompt assembly logic in all Langflow flows.
+Phase 1 (Langflow Webhook Integration) — gate on env vars explicitly; document the transition state; do not leave both paths active.
 
 ---
 
-### Pitfall 6: Langflow as the Sole Orchestrator — No Fallback, No Circuit Breaker
+### Pitfall 6: Generic Webhook Schema Breaks Redis Deduplication Key Collisions Across Platforms
 
 **What goes wrong:**
-Langflow becomes a single point of failure. When Langflow is unavailable (restart, OOM kill, version upgrade), the entire pipeline stops: no context extraction, no agent assist, no CRM enrichment. Agents are left operating blind. Additionally, Langflow flows have no built-in circuit breaker for downstream API failures — if Gemini or Claude returns a 503, the flow either hangs until timeout or crashes, with no graceful degradation.
+The existing deduplication in `services/deduplication.py` uses `event_id = str(payload.get("id", ""))` — a Chatwoot-specific field. For a generic webhook, different platforms use different ID field names and ID spaces. Platform A's `event_id=1234` and Platform B's `event_id=1234` are different events but produce the same Redis key, causing Platform B's event to be dropped as a duplicate. Alternatively, if a platform sends no event ID, `event_id=""` is used and all events from that platform deduplicate to the same key.
 
 **Why it happens:**
-Langflow's visual flow builder makes it easy to chain components without thinking about failure modes at each step. The default Langflow error handling propagates exceptions to the caller without retry or fallback logic.
+The deduplication key was designed for Chatwoot's monotonically increasing integer IDs. Generic webhooks from arbitrary platforms need namespaced deduplication keys.
 
 **How to avoid:**
-- Run at least 2 Langflow replicas behind a load balancer in production (Kubernetes Deployment with `replicas: 3`)
-- Build retry logic into each Langflow flow: add a retry component with exponential backoff for all LLM API calls
-- Design the agent widget to show a degraded state (last cached context) rather than an error when the pipeline is unavailable
-- Implement a health check endpoint that validates both Langflow availability and LLM API connectivity
-- Separate the ingestion pipeline (webhook receiver → queue) from the processing pipeline (Langflow) so webhook events are never lost even if Langflow is down
+The deduplication key must be `{platform}:{event_id}` where `platform` is a required field in `GenericWebhookPayload`. If `event_id` is not provided by the source platform, aictx must generate one from `sha256(platform + conversation_id + timestamp + content[:64])`. The Redis TTL for generic events should be 10 minutes (vs 5 minutes for Chatwoot) to account for slower retry intervals from external platforms.
+
+- Validate that `event_id` is non-empty in the generic webhook schema — return 422 if missing
+- Never use `event_id=""` as a Redis key; always require a non-empty value
+- Namespace the key: `dedup:{platform}:{event_id}`
 
 **Warning signs:**
-- Single Langflow instance with no replica count set
-- Langflow flows with no error handling on LLM call components
-- Agent widget showing blank state when Langflow restarts
+- Events from a second platform being silently dropped (dedup counter incrementing for new events)
+- All events from a platform that omits `event_id` being deduplicated after the first event
+- Redis key `dedup:` entries with empty `event_id` suffix
 
 **Phase to address:**
-Phase 1 (Infrastructure Setup) and Phase 3 (Pipeline Design) — the queue-based decoupling must be in the infrastructure layer; the circuit breaker pattern must be in each flow.
+Phase 1 (Generic Webhook Schema) — fix deduplication before accepting any external non-Chatwoot webhooks.
 
 ---
 
-### Pitfall 7: Voice Transcription Accuracy Degrades 3-6x From Benchmark to Production
+### Pitfall 7: Standalone Dashboard Has No Auth — Agent Context Cards Are Publicly Accessible
 
 **What goes wrong:**
-Whisper (and Gemini Audio) achieve sub-5% WER on clean benchmark audio. In production support calls — noisy environments, overlapping speech, domain-specific terminology, accented speakers — WER climbs to 20-40%. Speaker diarization error rates reach 15-25% in real-world conditions (academic models benchmark at 5-8% DER). Downstream context extraction built on noisy transcripts produces unreliable customer profiles and incorrect sentiment signals.
+The v1.0 widget was embedded in Chatwoot's agent workspace. Chatwoot's own auth gate meant only authenticated agents could see the widget. The standalone Next.js dashboard has no equivalent gate: anyone who knows the URL can access agent context cards, conversation summaries, and sentiment data for all customers. The v1.0 tech debt item "No auth on assist endpoints" compounds this — the SSE stream at `/api/v1/assist/stream/{conversation_id}` has no authentication, so the standalone dashboard exposes customer PII to unauthenticated access via both the dashboard UI and the underlying API.
 
 **Why it happens:**
-Teams validate voice transcription on their own test recordings (usually clear, one-speaker audio) rather than samples from actual production call environments. The accuracy gap is invisible until real customer calls are processed.
+Teams focus on the UI migration (standalone vs. iframe) and defer auth as "we'll add it later." The Chatwoot iframe provided implicit auth as a side effect of deployment context, which disappears when the dashboard is standalone.
 
 **How to avoid:**
-- Collect 20-30 real support call samples (with customer consent) and measure WER/DER before committing to the transcription stack
-- Use Whisper large-v3 or faster-whisper with VAD (voice activity detection) preprocessing to segment audio and remove silence before transcription — this is required for real-time streaming
-- For real-time use: use faster-whisper (CTranslate2 backend, 4x faster than vanilla Whisper) with chunk sizes of 5-10 seconds, not the default 30-second segments
-- Apply a domain-specific vocabulary boost (custom word lists for product names, technical terms) if the ASR model supports it
-- Build a confidence-gated pipeline: if transcription confidence is below a threshold, do not pass the transcript to Gemini for extraction; instead flag the segment for review
+Before the standalone dashboard ships to any environment where it can be accessed by a browser, implement HTTP Basic Auth at the Nginx layer as a minimum gate. Add the following to nginx.conf for the dashboard location block:
+```
+auth_basic "AI Context";
+auth_basic_user_file /etc/nginx/.htpasswd;
+```
+This is not production-grade auth but prevents accidental exposure. Full session-based auth with user management is a subsequent milestone. The SSE endpoints must also be protected — the simplest approach is to require a token query parameter that Nginx validates or passes to aictx for validation.
 
 **Warning signs:**
-- Gemini extraction producing "unknown" or "N/A" for most fields on voice conversations
-- Customer profile sentiment scores wildly inconsistent between voice and chat conversations about the same topic
-- Langflow flow logs showing high extraction error rates on voice-sourced data
+- Standalone dashboard accessible at `http://localhost/dashboard` without credentials
+- `/api/v1/assist/stream/` accessible from any browser without auth headers
+- No auth middleware in `main.py` for the assist router
 
 **Phase to address:**
-Phase 2 (Ingestion Pipeline) — transcription quality gates must be in place before the voice pipeline goes to production. Accuracy validation is a prerequisite, not a post-launch optimization.
+Phase 2 (Standalone Dashboard) — auth gate must be part of the dashboard definition of done. A dashboard that exposes customer data without auth is not shippable.
 
 ---
 
-### Pitfall 8: Chatwoot Agent Widget Has No Official Extension Point for Embedded AI Panels
+### Pitfall 8: Next.js `basePath` Conflict Between Widget `/widget` and Dashboard `/dashboard`
 
 **What goes wrong:**
-Chatwoot does not have a first-class plugin API for embedding custom AI assist panels in the agent workspace. The commonly-used approach is an iframe injected into the contact sidebar (GitHub issue #1587), which has known limitations: cross-origin communication requires `postMessage` event bus, CSS isolation means the panel cannot match Chatwoot's design system, and the iframe resizing behavior is unreliable (events for open/closed state are not always captured). Teams underestimate the integration complexity and discover it late in development.
+The current Next.js app has `basePath: "/widget"` in `next.config.ts`. If the new standalone dashboard is built in the same Next.js app (or a new app without careful basePath configuration), routes conflict. If the new dashboard uses `basePath: "/"`, it takes over all routes and the existing `/widget` basePath app is unreachable. If the dashboard is a new Docker service without a distinct nginx location block, both the widget and dashboard services attempt to serve requests to overlapping paths.
 
 **Why it happens:**
-Chatwoot's documentation focuses on the end-user chat widget, not on extending the agent UI. Teams assume a supported extension mechanism exists without verifying it in the Chatwoot source code and GitHub issues.
+Next.js `output: "standalone"` apps are self-contained but share the nginx proxy. Without explicit, non-overlapping location blocks in nginx.conf, requests route to whichever service nginx checks first. The widget's `depends_on` in the compose file was already flagged as a missing item in v1.0 tech debt — the dashboard service will have the same issue.
 
 **How to avoid:**
-- Validate the iframe sidebar injection approach early (Phase 1 spike) using Chatwoot's `ui/WIDGET.md` and the #1587 issue thread — do not assume a cleaner API exists
-- Use a `postMessage` event bus for all communication between the agent widget panel and Chatwoot — define the event schema in Phase 1
-- Consider a browser extension approach as a fallback if the iframe approach proves too limiting for the required UX
-- Design the agent assist panel as a standalone web app that works independently of Chatwoot's internals, not deeply coupled to Chatwoot's Vue.js component tree
+The standalone dashboard should be a separate Next.js app with its own Docker service (e.g., `dashboard`) and `basePath: "/dashboard"`. nginx gets a new location block: `location /dashboard { proxy_pass http://dashboard_app; }`. The widget remains unchanged at `location /widget`. The `nginx` service `depends_on` must include both `widget` and `dashboard` with health conditions. Add infrastructure tests asserting both location blocks exist and proxy to different upstreams.
 
 **Warning signs:**
-- Widget panel sizing/scrolling bugs that only appear inside Chatwoot's iframe
-- Events from Chatwoot (conversation changed, agent assigned) not reliably reaching the widget
-- CSP (Content Security Policy) headers blocking postMessage communication
+- Navigating to `/dashboard` returns widget UI
+- nginx 502 on `/dashboard` because the service has no location block
+- Dashboard app serving widget routes or vice versa
+- `depends_on` missing for dashboard service in docker-compose.yml
 
 **Phase to address:**
-Phase 1 (Foundation) — spike the Chatwoot widget integration mechanism as the first technical task. This is a validation gate: if iframe injection is too constrained, the alternative approach must be chosen before building the full UI.
+Phase 2 (Standalone Dashboard) — nginx routing and compose service definition must precede any UI development.
 
 ---
 
-### Pitfall 9: Gemini/Claude Dual-LLM Handoff Produces Inconsistent Output Format
+### Pitfall 9: Langflow Flow ID Hardcoded in aictx Config — No Flow Version Pinning
 
 **What goes wrong:**
-Gemini extracts customer context as structured JSON. Claude receives that JSON as part of its prompt and generates agent-facing summaries. When Gemini's output schema changes (field added, renamed, or null for a new conversation type), Claude receives malformed or unexpected input and either silently produces degraded output or fails the flow entirely. The inconsistency is hard to detect because Claude is good at filling in gaps, so the output looks plausible but is wrong.
+When aictx stores a Langflow flow ID in `LANGFLOW_WEBHOOK_FLOW_ID`, it references the flow by ID. If that flow is edited in the Langflow UI (even a small tweak to a component), the flow ID may change (Langflow generates new IDs on certain save operations in some versions) or the flow behavior changes silently. The webhook trigger continues to work but now sends conversation data to a different version of the flow that may produce different output schema, breaking the callback endpoint's Pydantic model validation.
 
 **Why it happens:**
-No schema contract is enforced between the Gemini extraction step and the Claude consumption step. Langflow components pass raw strings between nodes without type validation.
+Langflow flows are mutable — the visual editor makes it easy to change a flow without versioning. Teams do not treat Langflow flows as versioned artifacts the same way they treat code.
 
 **How to avoid:**
-- Define a Pydantic schema for the customer context object (the handoff payload between Gemini and Claude); validate it at the boundary in the Langflow flow using a custom validation component
-- Use Gemini's structured output mode (response_schema parameter) to enforce JSON output rather than parsing unstructured text
-- Use Claude's `tool_use` or JSON mode to ensure agent card output is structured and parseable by the widget
-- Write an integration test that sends a real conversation through Gemini and asserts the output schema before passing it to Claude
+- Export Langflow flows as JSON and store them in the repository under `langflow/flows/`
+- Pin to a specific flow ID in `aictx.env`; document the export date in the flow JSON filename
+- Test the callback endpoint schema validation against a known-good Langflow output before changing any flow
+- Add an integration test that sends a synthetic payload to the Langflow webhook and asserts the callback schema
 
 **Warning signs:**
-- Claude's context card output containing phrases like "not available" or "unclear" where specific data was expected
-- Langflow flow errors with KeyError or JSONDecodeError on the Claude input component
-- Agent card fields showing empty values for conversations that should have rich context
+- Callback endpoint returning `422 Unprocessable Entity` after a Langflow flow was edited
+- Extraction results missing fields that were previously populated
+- Pydantic `model_validate` errors in aictx callback handler logs
 
 **Phase to address:**
-Phase 3 (Pipeline Design) — the schema contract must be defined and validated before building the Claude prompt. Do not build Claude prompts against an informal Gemini output format.
+Phase 1 (Langflow Webhook Integration) — flow versioning must be established before the webhook trigger is in use.
 
 ---
 
-### Pitfall 10: Real-Time Assist Latency Exceeds Agent UX Threshold
+### Pitfall 10: Conversation Buffer Uses `conversation_id: int` — Generic Schema May Use String IDs
 
 **What goes wrong:**
-The full pipeline (webhook received → queue → Langflow → Gemini extraction → Claude synthesis → widget push) takes 8-15 seconds in naive implementations. Agents form their own response in the first 5 seconds of reading a message. If the AI assist arrives after the agent has already committed to a response direction, it is ignored. The platform becomes expensive infrastructure with no adoption.
+The existing `buffer_message` function, Redis keys (`conv:buffer:{conversation_id}`), and all Celery task signatures use `conversation_id: int`. Chatwoot uses integer conversation IDs. Other platforms (e.g., Intercom, Zendesk, custom CRM) use string UUIDs or alphanumeric IDs like `"conv_abc123"`. When a non-Chatwoot platform sends a webhook and the generic handler parses `conversation_id` as `int`, it either raises a `ValueError` (crashing the webhook handler) or coerces to `0` (routing all conversations to the same buffer key).
 
 **Why it happens:**
-Each pipeline stage adds latency sequentially: webhook routing (100-500ms), queue dequeue (50-200ms), Langflow orchestration overhead (200-500ms), Gemini API call (500-2000ms), Claude API call (500-3000ms, or 1-5s for streaming first token). Teams optimize each stage in isolation and miss that the sum exceeds the adoption threshold.
+The integer type assumption is pervasive in the v1.0 codebase — it appears in task signatures, Redis key construction, PostgreSQL schema (`INTEGER` type for conversation_id in the profiles table), and the Celery task argument types. Changing it is a broader schema migration, not just a handler change.
 
 **How to avoid:**
-- Set a hard latency target of <3 seconds from message received to first widget update (use progressive rendering: show partial results as each stage completes)
-- Use streaming APIs for both Gemini and Claude — start rendering the context card as tokens arrive, not after the full response is complete
-- Parallelize independent pipeline stages: run Gemini extraction and customer profile lookup concurrently, not sequentially
-- Cache stable customer profile data (does not change per-message) in Redis; only re-fetch on cache miss or explicit profile update event
-- Pre-warm the Langflow flow execution context — cold start after idle can add 2-5 seconds for the first invocation
+The `GenericWebhookPayload` should define `conversation_id: str` and `contact_id: str`. The Chatwoot adapter converts integers to strings (`str(chatwoot_id)`). All Redis keys use string IDs. The PostgreSQL `conversation_id` and `contact_id` columns must migrate to `TEXT` or `VARCHAR`. Celery task signatures change from `conversation_id: int` to `conversation_id: str`. This is a significant migration — plan it as part of Phase 1 (Generic Webhook Schema), not an afterthought in Phase 2.
+
+- Write a database migration (`alembic revision`) changing `INTEGER` columns to `TEXT` before the generic webhook endpoint goes live
+- The Chatwoot adapter pads integer IDs with a platform prefix: `"chatwoot:{id}"` — or keeps them as plain strings `str(id)` if simplicity is preferred
+- Test with a non-integer `conversation_id` in unit tests before the generic endpoint ships
 
 **Warning signs:**
-- Average pipeline execution time > 5 seconds in Langflow run logs
-- Agent widget updating after the agent has already sent a response
-- Agents reporting they "don't look at the AI panel" — a leading indicator of latency-driven non-adoption
+- `ValueError: invalid literal for int()` in webhook handler logs when non-integer `conversation_id` is received
+- All non-Chatwoot conversations routing to `conv:buffer:0` in Redis
+- PostgreSQL `integer out of range` errors for platforms that use large numeric IDs
 
 **Phase to address:**
-Phase 3 (Real-Time Assist Pipeline) and Phase 4 (Agent Widget) — latency budget must be defined in Phase 3 and measured end-to-end before Phase 4 UI development begins.
+Phase 1 (Generic Webhook Schema) — type changes must precede any external webhook testing.
 
 ---
 
@@ -257,13 +278,13 @@ Phase 3 (Real-Time Assist Pipeline) and Phase 4 (Agent Widget) — latency budge
 
 | Shortcut | Immediate Benefit | Long-term Cost | When Acceptable |
 |----------|-------------------|----------------|-----------------|
-| SQLite as Langflow database | Zero config, fast start | Data loss under concurrency, impossible to scale horizontally | Never in production |
-| Polling for conversation updates instead of webhooks | Simpler to implement | High API rate limit consumption, latency scales with poll interval | Never — use webhooks |
-| Passing full conversation history to LLM on every call | Accurate context, no summarization logic | Exponential token cost growth, latency degradation on long conversations | MVP only (< 20 messages average), must fix before GA |
-| Single Langflow instance without replica | Simpler deployment | Single point of failure for all agent assist | Development only |
-| No idempotency on webhook receiver | Faster initial build | Duplicate LLM calls, inflated costs, duplicate widget updates | Never in production |
-| Hardcoded Gemini/Claude model versions in flows | Simplicity | Breaking changes on provider model updates | Acceptable if versions are pinned and monitored |
-| No schema validation between Gemini and Claude | Faster prototyping | Silent degradation when Gemini output format changes | Prototype only, never past Phase 3 |
+| Skip the Langflow callback auth (just use IP isolation) | Faster to implement | Any service on `internal` network can inject fabricated extraction results | Never — add shared secret header from day one |
+| Keep `conversation_id: int` for now, handle non-integer IDs "later" | No schema migration needed | Platform B with string IDs breaks silently; conversation buffer corrupts | Never past Phase 1 |
+| Add `if platform == "chatwoot"` branches inline in the generic handler | Avoid creating an adapter module | Inextricable coupling; every new platform adds another branch; testing is impossible | Never — always use adapter pattern |
+| Deploy standalone dashboard without auth | Ship faster | Customer PII publicly accessible; violates self-hosted privacy promise | Never |
+| Rename directory but leave docker-compose.yml service names unchanged | Less to update | nginx DNS lookup fails; all traffic 502s | Never |
+| Keep both pull-based Langflow client AND webhook trigger active simultaneously | Gradual migration | Double LLM API calls; duplicate profile upserts; double CRM enrichment; double costs | Development only, never in staging or production |
+| Hardcode `http://aictx:8000` callback URL in Langflow flow | Quick to test | URL is not configurable; breaks in non-Docker environments; no env var override | Prototype only |
 
 ---
 
@@ -271,13 +292,14 @@ Phase 3 (Real-Time Assist Pipeline) and Phase 4 (Agent Widget) — latency budge
 
 | Integration | Common Mistake | Correct Approach |
 |-------------|----------------|------------------|
-| Chatwoot Webhooks | Trusting at-most-once delivery; not validating HMAC signature | Validate `X-Chatwoot-Signature` on every request; implement idempotency using `message_id` in Redis |
-| Chatwoot Webhooks | Not filtering by event type; processing `conversation_created` and `message_created` with the same handler | Route events to separate Langflow flows; `conversation_created` triggers profile bootstrap, `message_created` triggers incremental context update |
-| Langflow API | Calling Langflow flow API without authentication in Langflow >= 1.6.0 | All Langflow API calls require a Bearer token; store it as a Kubernetes secret |
-| Gemini API | Using Gemini Pro for all tasks (entity extraction, classification, summarization) | Use Flash for extraction/classification, Pro only for complex multimodal reasoning; route by task complexity |
-| Claude API | Sending the full conversation + full customer profile on every message | Use prompt caching for stable system prompt and customer profile prefix; only append new messages |
-| Gemini Audio | Sending 30-60 minute call recordings as a single audio file | Segment audio into 5-10 second chunks with VAD preprocessing; stream transcription in real-time |
-| Langflow Upgrade | Upgrading Langflow in place without testing flows in the new version | Export all flows to JSON before upgrading; test in a staging environment with the new version before production rollout |
+| Langflow Webhook Trigger | Expecting `POST /webhook/{flow_id}` to return flow results synchronously | `/webhook` returns "task started"; results must come back via a Langflow HTTP Request component calling aictx callback |
+| Langflow Webhook Trigger | Not passing `conversation_id` in the webhook payload to Langflow | Langflow has no way to identify which conversation the result belongs to at callback time; include `conversation_id` and `contact_id` in the webhook trigger body |
+| Langflow HTTP Request Output | Using Langflow's default output format for the callback POST | Langflow HTTP Request component sends raw flow output; aictx callback must parse Langflow's response envelope (`outputs[0].outputs[0].results.message.text`) not a clean JSON body |
+| Generic Webhook Schema | Using platform-native field names in the generic schema | Generic schema must use neutral names (`contact_id`, not `sender_id`; `conversation_id`, not `case_number`); adapters translate |
+| aictx Rename — Nginx | Renaming compose service but not `nginx.conf` upstream server name | Docker DNS resolves by compose service name; `server fastapi:8000` → `server aictx:8000` or 502 on all proxied routes |
+| aictx Rename — Celery | Not updating Celery app name string in `celery_app.py` | Celery app name affects task naming in Redis; stale workers consuming from queues with old task names cause silent task routing failures |
+| Standalone Dashboard | Reusing the widget's Next.js app and changing basePath | `basePath` change invalidates all existing `/widget` asset URLs; build a separate Next.js app for the dashboard |
+| Standalone Dashboard SSE | Dashboard calling SSE without `conversation_id` context | The dashboard must know which conversation to stream — establish how the dashboard receives the active conversation ID (URL param, session storage, or explicit API call) |
 
 ---
 
@@ -285,12 +307,10 @@ Phase 3 (Real-Time Assist Pipeline) and Phase 4 (Agent Widget) — latency budge
 
 | Trap | Symptoms | Prevention | When It Breaks |
 |------|----------|------------|----------------|
-| Sequential Gemini → Claude calls (no parallelism) | Pipeline latency > 8s per message | Parallelize independent stages in Langflow; run profile lookup and Gemini extraction concurrently | At first production conversation — there is no scale threshold |
-| No Redis cache for customer profiles | Every message triggers a CRM lookup + Gemini re-extraction of static profile data | Cache profile in Redis with TTL tied to last update event; invalidate on `contact_updated` webhook | At > 50 concurrent conversations |
-| Langflow with no Prometheus metrics | Blind to latency regressions; no alerting on LLM API errors | Enable `LANGFLOW_PROMETHEUS_ENABLED=True`; connect to Grafana from day one | Invisible until incident |
-| Context card rewrite on every message (full render) | Agent widget flickering; perceived latency from full page refresh | Use diff-based updates; only push changed fields to the widget via WebSocket | At > 5 messages per minute in a conversation |
-| Gemini 1M context window used for short extraction tasks | 10x unnecessary cost (1M context charged even for 5K token tasks) | Scope context window explicitly; do not enable max-context mode for standard extraction | At > 1,000 conversations/day |
-| Whisper 30-second audio segments for real-time transcription | 30-second transcription lag before first text is available | Use faster-whisper with 5-second chunks + VAD; enable streaming mode | From first voice call |
+| Langflow webhook trigger with no timeout on the callback | Callback never received; conversation buffer never cleared; Celery task hangs indefinitely | Set `LANGFLOW_CALLBACK_TIMEOUT_SECONDS=30` in aictx; if callback not received within timeout, fall back to direct Gemini/Anthropic | First conversation where Langflow is slow or the flow errors |
+| Generic webhook accepting and buffering payloads from high-volume platforms without rate limiting | Redis buffer fills faster than Celery workers drain it; idle timer fires before Celery processes earlier messages | Rate limit generic webhook endpoint per `platform` + `contact_id` at the nginx or FastAPI layer | At > 100 concurrent generic webhook-sending contacts |
+| Dashboard loading all conversations for manager analytics without pagination | Manager analytics page hangs; PostgreSQL query scans full `customer_profiles` table | Always paginate: `LIMIT 50 OFFSET ?`; add index on `updated_at`; never `SELECT *` from profiles table | At > 1,000 customer profiles |
+| SSE stream per conversation tab | Each open dashboard tab creates a new Redis pub/sub subscription; too many open tabs exhausts Redis connection pool | Implement client-side SSE multiplexing or enforce a single SSE connection per agent session | At > 20 agents with multiple open tabs |
 
 ---
 
@@ -298,12 +318,11 @@ Phase 3 (Real-Time Assist Pipeline) and Phase 4 (Agent Widget) — latency budge
 
 | Mistake | Risk | Prevention |
 |---------|------|------------|
-| Exposing Langflow API/UI on public network | Full RCE via CVE-2025-3248 / CVE-2025-34291 (CVSS 9.4-9.8, actively exploited) | Place Langflow behind internal network only; use Kubernetes NetworkPolicy to restrict ingress |
-| Storing Gemini/Claude API keys in Langflow environment variables without rotation | Key exfiltration if Langflow is compromised; unbounded API spend | Use Kubernetes Secrets or HashiCorp Vault; rotate keys quarterly; set API spend alerts in Google AI Studio and Anthropic Console |
-| Not validating Chatwoot webhook signature | Replay attacks; injected events triggering LLM calls with adversarial content | Validate `X-Chatwoot-Signature` HMAC-SHA256 on every request; reject events with timestamps older than 5 minutes |
-| Logging full conversation content in Langflow trace logs | Customer PII in log files; compliance violation for self-hosted privacy promise | Redact PII fields before logging; log only conversation ID, turn count, and timing metadata |
-| CRM write-back without access control | Any pipeline run can overwrite any customer record | Use a dedicated CRM service account with write access scoped to the fields managed by the pipeline |
-| Not pinning Langflow to a specific version | Silent upgrade to a version with a breaking change or new CVE | Pin version in Docker Compose / Helm chart; subscribe to Langflow security advisories |
+| Generic webhook endpoint with no signature verification | Any process can POST arbitrary data and trigger LLM calls and profile writes | Require HMAC signature for generic webhooks; platforms must register a shared secret; reject unsigned requests with 401 |
+| Langflow callback endpoint with no auth | Any service on internal network injects fabricated extraction results, corrupting customer profiles | Verify `X-Aictx-Internal-Secret` header on every callback request using `secrets.compare_digest` |
+| Standalone dashboard serving customer context without auth | Customer PII (name, sentiment, conversation summary) accessible without login | Add Nginx Basic Auth as minimum gate before any browser-accessible deployment |
+| `LANGFLOW_CALLBACK_SECRET` committed to `.env` files tracked by git | Secret in version history; all systems using that secret must rotate | Use `.env.example` with placeholder values; add `.env` to `.gitignore`; verify `.gitignore` covers `aictx.env` after rename |
+| Generic webhook schema accepting `platform` as a caller-supplied string without validation | Caller sets `platform="chatwoot"` and bypasses platform-specific validation; deduplication namespace pollution | Validate `platform` against an allowlist in `GenericWebhookPayload`; unknown platforms rejected with 422 |
 
 ---
 
@@ -311,26 +330,26 @@ Phase 3 (Real-Time Assist Pipeline) and Phase 4 (Agent Widget) — latency budge
 
 | Pitfall | User Impact | Better Approach |
 |---------|-------------|-----------------|
-| Showing "generating..." spinner while the full pipeline completes (3-8s) | Agents ignore the widget and form their own answer; adopt rate drops to near zero | Stream partial results progressively: show customer name/tier immediately (from cache), then sentiment, then suggestions as each pipeline stage completes |
-| Replacing the entire context card on every message update | Visual disruption; agents lose their reading position | Use in-place field updates; only animate fields that changed; keep static fields (customer profile) stable |
-| Surfacing AI suggestions as commands ("You should say...") | Agents feel micromanaged; resistance to adoption | Frame suggestions as options ("Suggested response:" with a copy button); agents should feel augmented, not replaced |
-| No visual distinction between high-confidence and low-confidence suggestions | Agents cannot calibrate trust; follow bad suggestions | Show a confidence indicator (HIGH/MEDIUM/LOW) derived from extraction confidence score; visually de-emphasize low-confidence suggestions |
-| Context panel visible even when no conversation is selected | Confusing empty states; agents don't understand what the panel is for | Show an onboarding state ("Select a conversation to see AI context") when no conversation is active |
+| Standalone dashboard with no loading state while SSE connects | Agent sees blank context card for 2-5 seconds; assumes feature is broken | Show a skeleton loader immediately; transition to real data when SSE delivers first event |
+| Manager analytics with no date filter | All-time aggregations are meaningless for weekly reviews; slow queries scanning all data | Default to "last 7 days"; always show date range in the UI; make it the first filter |
+| Dashboard using `/widget` basePath (inherited from old app) | All dashboard routes prefixed with `/widget`; URL is confusing; bookmarks break after rename | New app with `basePath: "/dashboard"`; nginx routes `/dashboard` to the new service |
+| Agent context card on dashboard showing stale data with no indicator | Agent makes decisions on outdated context without knowing it's stale | Keep the v1.0 stale indicator logic; port it to the dashboard; display "last updated X seconds ago" |
+| No back navigation from conversation detail to conversation list | Agents get stuck in a dead-end view; must use browser back | Implement breadcrumb navigation; always show "Back to conversations" link in conversation views |
 
 ---
 
 ## "Looks Done But Isn't" Checklist
 
-- [ ] **Webhook receiver:** Often missing signature validation and idempotency — verify that duplicate `message_id` events are rejected before triggering Langflow
-- [ ] **Langflow database:** Appears to work on SQLite — verify `LANGFLOW_DATABASE_URL` points to PostgreSQL in all deployment configs
-- [ ] **Context pipeline:** Looks real-time but re-runs only on conversation open — verify `message_created` events trigger incremental updates
-- [ ] **Voice transcription:** Works on test audio — verify WER on real production-quality support call samples with background noise
-- [ ] **Agent widget:** Renders correctly in isolation — verify it functions inside Chatwoot's sidebar iframe with cross-origin postMessage communication
-- [ ] **LLM cost instrumentation:** Pipeline runs but costs are invisible — verify per-conversation token usage is logged and alerted
-- [ ] **Gemini-Claude handoff:** Works for happy path — verify Pydantic schema validation catches malformed Gemini output before it reaches Claude
-- [ ] **Langflow authentication:** Flows execute — verify Langflow API auth is enforced and all callers use valid tokens (not bypass mode)
-- [ ] **CRM enrichment:** Writes customer profiles — verify duplicate write protection prevents profile corruption on duplicate webhook events
-- [ ] **Langflow replicas:** Service is running — verify at least 2 replicas are configured with a shared PostgreSQL backend (not shared SQLite)
+- [ ] **Langflow webhook trigger:** Langflow flow runs on trigger — verify results actually arrive at the aictx callback endpoint, not just that the flow executes
+- [ ] **Langflow callback:** Callback endpoint returns 200 — verify it dispatches the correct Celery task with the correct `conversation_id` and produces a profile upsert
+- [ ] **Generic webhook schema:** Endpoint returns 200 for a test payload — verify `contact_id`, `conversation_id`, and `event_id` are correctly extracted and non-zero/non-empty
+- [ ] **Service rename:** `docker compose up -d` succeeds — verify `curl http://localhost/health` and `curl http://localhost/api/v1/webhooks/` return expected responses (not 502)
+- [ ] **Service rename:** Tests pass — verify `test_infrastructure.py` assertions reflect the new upstream name `aictx_app`, not the old `fastapi_app`
+- [ ] **Deduplication after rename:** Redis dedup still works — verify duplicate webhook events are still rejected after the rename (key namespace unchanged)
+- [ ] **Standalone dashboard:** Dashboard loads — verify it is not accessible without credentials (nginx auth gate active)
+- [ ] **Standalone dashboard SSE:** Context cards render — verify `conversation_id` is correctly passed from dashboard URL/state to the SSE endpoint
+- [ ] **Dual-path migration:** Both paths verified off — verify `LANGFLOW_EXTRACTION_FLOW_ID` is unset when the callback path is active (not both simultaneously)
+- [ ] **Type migration:** Generic webhook processes string `conversation_id` — verify Redis keys and PostgreSQL writes handle non-integer IDs correctly
 
 ---
 
@@ -338,13 +357,12 @@ Phase 3 (Real-Time Assist Pipeline) and Phase 4 (Agent Widget) — latency budge
 
 | Pitfall | Recovery Cost | Recovery Steps |
 |---------|---------------|----------------|
-| SQLite data loss after scaling | HIGH | Export remaining flows manually from Langflow UI if instance is still readable; restore from last backup; migrate to PostgreSQL; rebuild any lost flows |
-| Langflow CVE exploitation | HIGH | Rotate all secrets (API keys, DB passwords) immediately; restore from clean backup; audit logs for data exfiltration; patch to current version |
-| Context card staleness discovered in production | MEDIUM | Add `message_created` event trigger to existing Langflow flows; deploy Redis cache for last-known context card; push update without taking pipeline offline |
-| Token cost explosion discovered mid-month | MEDIUM | Set hard API spend caps in Google AI Studio and Anthropic Console; immediately implement sliding context window (last 10 messages only); audit long conversations for cost drivers |
-| Duplicate webhook events causing inflated costs | LOW | Add Redis-backed idempotency check at webhook receiver; deploy without downtime; replay any events that were incorrectly dropped |
-| Voice transcription accuracy below threshold | MEDIUM | Switch from batch Whisper to faster-whisper with VAD preprocessing; add domain vocabulary; A/B test Gemini Audio vs Whisper on production samples before full rollout |
-| Langflow upgrade breaks flows | MEDIUM | Restore from pre-upgrade flow JSON exports; roll back Docker image version; test upgrade in staging before re-attempting on production |
+| Langflow webhook returns no result (callback never called) | MEDIUM | Set `LANGFLOW_EXTRACTION_FLOW_ID=` (empty) to force direct API fallback; debug callback URL in Langflow HTTP Request component; re-enable after fix |
+| nginx 502 after service rename | LOW | Check `nginx.conf` upstream server name vs compose service name; update to match; `docker compose restart nginx` |
+| Both pull and push paths active simultaneously | MEDIUM | Set `LANGFLOW_EXTRACTION_FLOW_ID=` (empty) immediately; audit `failed_extractions` for duplicates; run dedup cleanup on `customer_profiles` |
+| Generic webhook corrupting profiles with wrong `contact_id` | HIGH | Add validation gate (reject `contact_id` empty/zero) and redeploy; audit `customer_profiles` for `contact_id=0` rows; delete or quarantine them; reprocess original events if logged |
+| Standalone dashboard exposes PII without auth | HIGH | Take down dashboard service immediately (`docker compose stop dashboard`); add nginx auth gate; redeploy; audit access logs for unauthorized access |
+| Redis dedup collisions across platforms | LOW | Namespace the dedup key with platform prefix; flush affected Redis keys; replay affected events with corrected dedup logic |
 
 ---
 
@@ -352,40 +370,33 @@ Phase 3 (Real-Time Assist Pipeline) and Phase 4 (Agent Widget) — latency budge
 
 | Pitfall | Prevention Phase | Verification |
 |---------|------------------|--------------|
-| Langflow SQLite default → data loss | Phase 1: Infrastructure | `docker exec langflow-db psql -c '\dt'` confirms PostgreSQL schema, not SQLite |
-| Langflow unauthenticated RCE | Phase 1: Infrastructure | Curl test confirms 401 on unauthenticated Langflow API calls; network scan confirms no public exposure |
-| Chatwoot duplicate webhooks | Phase 2: Ingestion | Load test with rapid message sends; verify Redis dedup counter increments on duplicates |
-| Stale context cards | Phase 3: Real-Time Pipeline | End-to-end test: send 10 messages in a conversation; verify context card updates within 3s of each message |
-| Token cost explosion | Phase 3: Real-Time Pipeline | Load test with 50-turn conversation; verify per-call token count is bounded by sliding window max |
-| Langflow single point of failure | Phase 1: Infrastructure | Kill one Langflow replica; verify pipeline continues processing within 5 seconds |
-| Voice transcription accuracy gap | Phase 2: Ingestion | WER test on 20 real call samples; gate voice pipeline launch on < 15% WER |
-| Chatwoot widget integration limits | Phase 1: Foundation Spike | Prototype iframe + postMessage communication; verify conversation change events reliably reach the panel |
-| Gemini-Claude schema inconsistency | Phase 3: Pipeline Design | Unit test with malformed Gemini output; verify Pydantic validation catches it before Claude invocation |
-| End-to-end latency > 3s | Phase 3 + Phase 4 | Measure p95 latency from `message_created` webhook to widget update under 10 concurrent conversations |
+| Langflow webhook returns no result to caller | Phase 1: Langflow Webhook Integration | Integration test: trigger webhook, assert callback endpoint receives result within 30s |
+| Chatwoot assumptions in generic ingest | Phase 1: Generic Webhook Schema | Unit test: send non-Chatwoot payload to generic endpoint; assert `contact_id` and `conversation_id` correctly extracted |
+| Service rename leaves stale nginx/compose references | Phase 0: Rename | `curl http://localhost/health` returns 200; `docker compose exec aictx echo ok` succeeds; all infra tests pass |
+| Callback endpoint has no auth | Phase 1: Langflow Webhook Integration | Test: POST to callback without secret header; assert 401 returned |
+| Dual pull+push paths active simultaneously | Phase 1: Langflow Webhook Integration | Startup assertion: aictx refuses to start if both `LANGFLOW_WEBHOOK_TRIGGER_URL` and `LANGFLOW_EXTRACTION_FLOW_ID` are set |
+| Dedup key collisions across platforms | Phase 1: Generic Webhook Schema | Unit test: two platforms send `event_id=123`; assert only first is processed, second is correctly deduped per platform |
+| Standalone dashboard no auth | Phase 2: Standalone Dashboard | Health check: dashboard URL without credentials returns 401 (nginx basic auth) |
+| basePath conflict widget vs dashboard | Phase 2: Standalone Dashboard | Infrastructure test: nginx.conf has distinct location blocks for `/widget` and `/dashboard` pointing to different upstreams |
+| Langflow flow ID not versioned | Phase 1: Langflow Webhook Integration | Flow JSON exported to `langflow/flows/`; `LANGFLOW_WEBHOOK_FLOW_ID` documented in `aictx.env.example` |
+| conversation_id type mismatch (int vs str) | Phase 1: Generic Webhook Schema | Unit test: generic webhook with UUID `conversation_id`; assert Redis key and Celery task receive string value |
 
 ---
 
 ## Sources
 
-- [Langflow Production Best Practices — Official Docs](https://docs.langflow.org/deployment-prod-best-practices)
-- [CVE-2025-3248: Langflow RCE — Zscaler ThreatLabz](https://www.zscaler.com/blogs/security-research/cve-2025-3248-rce-vulnerability-langflow)
-- [CVE-2025-3248 Active Exploitation — Recorded Future](https://www.recordedfuture.com/blog/langflow-cve-2025-3248)
-- [CVE-2025-34291: Account Takeover RCE — Obsidian Security](https://www.obsidiansecurity.com/blog/cve-2025-34291-critical-account-takeover-and-rce-vulnerability-in-the-langflow-ai-agent-workflow-platform)
-- [Langflow Persistence Issue GitHub #5340](https://github.com/langflow-ai/langflow/issues/5340)
-- [Chatwoot Duplicate Webhooks GitHub #11901](https://github.com/chatwoot/chatwoot/issues/11901)
-- [Chatwoot Macro Webhook Bug GitHub #13144](https://github.com/chatwoot/chatwoot/issues/13144)
-- [Chatwoot iframe/sidebar extension GitHub #1587](https://github.com/chatwoot/chatwoot/issues/1587)
-- [Context Window Management at Scale — ilovedevops](https://ilovedevops.substack.com/p/context-window-management-at-scale)
-- [Why Real-Time Is the Missing Piece in Today's AI Agents — GetStream](https://getstream.io/blog/realtime-ai-agents-latency/)
-- [The Context Problem: Why 90% of AI Agents Fail — Conduit](https://conduit.ai/blog/the-context-problem-why-90-of-ai-agents-fail-and-how-we-solved-it)
-- [Speaker Diarization: The Hardest Problem — RoamingPigs](https://roamingpigs.com/field-manual/speaker-diarization-hardest/)
-- [Whisper Real-Time Streaming — GitHub ufal/whisper_streaming](https://github.com/ufal/whisper_streaming)
-- [Gemini API Rate Limits — Google AI Developers](https://ai.google.dev/gemini-api/docs/rate-limits)
-- [Langflow 8 Alternatives for Production — ZenML](https://www.zenml.io/blog/langflow-alternatives)
-- [Context Drift in Conversational AI — GetMaxim](https://www.getmaxim.ai/articles/how-context-drift-impacts-conversational-coherence-in-ai-systems/)
-- [AI Agent Latency — LangChain Blog](https://blog.langchain.com/how-do-i-speed-up-my-agent/)
-- [Speech Recognition Accuracy in Production — Deepgram](https://deepgram.com/learn/speech-recognition-accuracy-production-metrics)
+- [Langflow Webhook Trigger — Official Docs](https://docs.langflow.org/webhook)
+- [Langflow Flow Run Endpoints — Official Docs](https://docs.langflow.org/api-flows-run)
+- [Langflow API Reference — Official Docs](https://docs.langflow.org/api-reference-api-examples)
+- [Langflow Webhook GitHub Discussion #3544](https://github.com/langflow-ai/langflow/discussions/3544)
+- [Langflow Webhook Issue #10287](https://github.com/langflow-ai/langflow/issues/10287)
+- [Docker Compose Service Rename Issues — docker/compose #3966](https://github.com/docker/compose/issues/3966)
+- [Misleading error when renaming service — Dokploy #3672](https://github.com/Dokploy/dokploy/issues/3672)
+- [Webhook Best Practices: Production-Ready Guide — InventiveHQ](https://inventivehq.com/blog/webhook-best-practices-guide)
+- [Webhook Payload Best Practices — Hookdeck](https://hookdeck.com/outpost/guides/webhook-payload-best-practices)
+- [Async Task Management Pitfalls in FastAPI — Leapcell](https://leapcell.io/blog/understanding-pitfalls-of-async-task-management-in-fastapi-requests)
+- Direct codebase analysis: `fastapi/routers/webhooks.py`, `fastapi/services/hmac_verifier.py`, `fastapi/services/langflow_client.py`, `fastapi/services/conversation_buffer.py`, `nginx/nginx.conf`, `docker-compose.yml`, `fastapi/tests/test_infrastructure.py`
 
 ---
-*Pitfalls research for: AI Customer Intelligence Platform (Langflow + Chatwoot + Gemini + Claude, self-hosted)*
-*Researched: 2026-03-08*
+*Pitfalls research for: AI Context Platform v1.1 — Langflow webhook trigger, generic webhook schema, standalone dashboard, aictx rename*
+*Researched: 2026-03-13*
