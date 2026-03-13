@@ -58,7 +58,7 @@ Plans:
   3. Langflow fires and the aictx callback endpoint receives the result — a round-trip with a real flow produces a profile upsert or Redis publish
   4. A callback POST missing the `LANGFLOW_CALLBACK_SECRET` Bearer token is rejected with 401
   5. Non-Chatwoot string conversation IDs (e.g., UUIDs) are stored and retrieved correctly from PostgreSQL without type errors
-**Plans:** 1/3 plans executed
+**Plans:** 2/3 plans executed
 
 Plans:
 - [ ] 10-01-PLAN.md — Alembic init + INTEGER-to-TEXT migration for conversation_id/contact_id (RENAME-03)
@@ -99,6 +99,6 @@ Plans:
 | 7. Integration Bug Fixes | v1.0 | 1/1 | Complete | 2026-03-13 |
 | 8. Verification & Metadata | v1.0 | 1/1 | Complete | 2026-03-13 |
 | 9. Rename | v1.1 | 1/1 | Complete | 2026-03-13 |
-| 10. Generic Webhook + Langflow Integration | 1/3 | In Progress|  | - |
+| 10. Generic Webhook + Langflow Integration | 2/3 | In Progress|  | - |
 | 11. Agent Workspace Dashboard | v1.1 | 0/? | Not started | - |
 | 12. Manager Analytics | v1.1 | 0/? | Not started | - |

@@ -15,9 +15,9 @@ Requirements for Platform-Agnostic Dashboard milestone. Each maps to roadmap pha
 
 ### Webhook
 
-- [ ] **HOOK-01**: Generic webhook envelope schema (Pydantic model: event_id, platform, event_type, conversation_id, contact, channel, content, attachments, occurred_at, raw)
-- [ ] **HOOK-02**: Generic webhook endpoint (`POST /api/v1/webhooks/ingest`) accepting normalized envelope and dispatching to existing Celery pipeline
-- [ ] **HOOK-03**: Chatwoot webhook adapter translating existing Chatwoot payloads to generic envelope before dispatching
+- [x] **HOOK-01**: Generic webhook envelope schema (Pydantic model: event_id, platform, event_type, conversation_id, contact, channel, content, attachments, occurred_at, raw)
+- [x] **HOOK-02**: Generic webhook endpoint (`POST /api/v1/webhooks/ingest`) accepting normalized envelope and dispatching to existing Celery pipeline
+- [x] **HOOK-03**: Chatwoot webhook adapter translating existing Chatwoot payloads to generic envelope before dispatching
 - [ ] **HOOK-04**: Langflow webhook trigger (aictx POSTs to Langflow `/api/v1/webhook/{flow_id}` with correlation ID in payload)
 - [ ] **HOOK-05**: Langflow result callback endpoint (`POST /api/v1/langflow/callback`) receiving flow results and matching via correlation ID
 - [ ] **HOOK-06**: Callback security via shared secret (Bearer token) verification on Langflow→aictx callback endpoint
@@ -73,9 +73,9 @@ Which phases cover which requirements. Updated during roadmap creation.
 | RENAME-01 | Phase 9 | Complete |
 | RENAME-02 | Phase 9 | Complete |
 | RENAME-03 | Phase 10 | Complete |
-| HOOK-01 | Phase 10 | Pending |
-| HOOK-02 | Phase 10 | Pending |
-| HOOK-03 | Phase 10 | Pending |
+| HOOK-01 | Phase 10 | Complete |
+| HOOK-02 | Phase 10 | Complete |
+| HOOK-03 | Phase 10 | Complete |
 | HOOK-04 | Phase 10 | Pending |
 | HOOK-05 | Phase 10 | Pending |
 | HOOK-06 | Phase 10 | Pending |

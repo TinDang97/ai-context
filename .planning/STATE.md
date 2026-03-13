@@ -2,15 +2,15 @@
 gsd_state_version: 1.0
 milestone: v1.1
 milestone_name: Platform-Agnostic Dashboard
-status: planning
-stopped_at: Completed 10-01-PLAN.md
-last_updated: "2026-03-13T14:10:15.756Z"
-last_activity: 2026-03-13 — Roadmap v1.1 written; 14/14 requirements mapped across 4 phases
+status: executing
+stopped_at: Completed 10-02-PLAN.md
+last_updated: "2026-03-13T14:16:23.272Z"
+last_activity: "2026-03-13 — Phase 10 Plan 01 complete: Alembic init + INTEGER→TEXT migration + str ID sweep"
 progress:
   total_phases: 4
   completed_phases: 1
   total_plans: 4
-  completed_plans: 2
+  completed_plans: 3
   percent: 0
 ---
 
@@ -47,6 +47,7 @@ Progress: [░░░░░░░░░░] 0%
 
 *Updated after each plan completion*
 | Phase 09-rename P01 | 2 | 2 tasks | 7 files |
+| Phase 10 P02 | 22 | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -63,6 +64,8 @@ Recent decisions affecting current work:
 - [Phase 09-rename]: Service naming convention: aictx prefix for FastAPI services, dashboard for Next.js widget
 - [Phase 10-generic-webhook-langflow-integration]: Alembic env.py uses synchronous engine — strips asyncpg/aiosqlite prefixes for migration connections
 - [Phase 10-generic-webhook-langflow-integration]: str() at webhook boundary (routers/webhooks.py) — single conversion point for Chatwoot int IDs
+- [Phase 10]: GenericWebhookEvent is the canonical event envelope — all adapters produce this model, all dispatch logic consumes it
+- [Phase 10]: No HMAC on /ingest endpoint — platform-agnostic; callers handle their own auth before posting
 
 ### Pending Todos
 
@@ -77,6 +80,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-13T14:10:07.844Z
-Stopped at: Completed 10-01-PLAN.md
+Last session: 2026-03-13T14:16:23.270Z
+Stopped at: Completed 10-02-PLAN.md
 Resume file: None
