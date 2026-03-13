@@ -49,7 +49,7 @@ Progress: [███░░░░░░░] 31%
 | Phase 09-rename P01 | 2 | 2 tasks | 7 files |
 | Phase 10 P02 | 22 | 2 tasks | 7 files |
 | Phase 10 P03 | ~25min | 2 tasks | 8 files |
-| Phase 11-agent-workspace-dashboard P02 | 4 | 1 tasks | 4 files |
+| Phase 11-agent-workspace-dashboard P01 | 4min | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -71,6 +71,9 @@ Recent decisions affecting current work:
 - [Phase 10-03]: tasks.langflow uses existing extraction queue — no new queue created per research recommendation
 - [Phase 10-03]: Correlation ID stored in Redis BEFORE HTTP POST fires — prevents race condition where Langflow responds faster than task can store it
 - [Phase 10-03]: Downstream Langflow result dispatch deferred — langflow:result:{correlation_id} stored raw; dispatch added when response format confirmed in production
+- [Phase 11-01]: useAssistStream controlled/uncontrolled: conversationId === undefined triggers postMessage mode; null or string is controlled mode
+- [Phase 11-01]: String(conversation.id) cast at postMessage boundary — single conversion point for all ID string coercion
+- [Phase 11-01]: nginx /widget/ with rewrite strips prefix; bare /widget redirects 302 to /widget/; /dashboard proxies directly to dashboard_app
 - [Phase 11-agent-workspace-dashboard]: Used get_redis() generator Depends() pattern (not asynccontextmanager) — enables dependency_overrides in tests without patching
 - [Phase 11-agent-workspace-dashboard]: ISO 8601 string sort for last_activity — lexicographic order equals chronological order, no datetime parsing needed
 
@@ -87,6 +90,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-13T14:54:09.969Z
-Stopped at: Completed 11-02-PLAN.md
+Last session: 2026-03-13T14:52:27Z
+Stopped at: Completed 11-01-PLAN.md
 Resume file: None
