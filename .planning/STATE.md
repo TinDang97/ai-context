@@ -5,9 +5,9 @@ milestone_name: Platform-Agnostic Dashboard
 status: planning
 stopped_at: null
 last_updated: "2026-03-13T13:00:00.000Z"
-last_activity: "2026-03-13 - Milestone v1.1 started"
+last_activity: "2026-03-13 - Roadmap created for v1.1 (4 phases, 14 requirements)"
 progress:
-  total_phases: 0
+  total_phases: 4
   completed_phases: 0
   total_plans: 0
   completed_plans: 0
@@ -21,30 +21,56 @@ progress:
 See: .planning/PROJECT.md (updated 2026-03-13)
 
 **Core value:** An agent handling any conversation instantly knows who the customer is, what they feel, and what to do next — regardless of which omnichannel platform they use.
-**Current focus:** v1.1 Platform-Agnostic Dashboard
+**Current focus:** v1.1 Phase 9 — Rename (ready to plan)
 
 ## Current Position
 
-Phase: Not started (defining requirements)
+Phase: 9 of 12 (Rename)
 Plan: —
-Status: Defining requirements
-Last activity: 2026-03-13 — Milestone v1.1 started
+Status: Ready to plan
+Last activity: 2026-03-13 — Roadmap v1.1 written; 14/14 requirements mapped across 4 phases
 
 Progress: [░░░░░░░░░░] 0%
+
+## Performance Metrics
+
+**Velocity:**
+- Total plans completed: 0 (v1.1)
+- Average duration: —
+- Total execution time: —
+
+**By Phase:**
+
+| Phase | Plans | Total | Avg/Plan |
+|-------|-------|-------|----------|
+| - | - | - | - |
+
+*Updated after each plan completion*
+
+## Accumulated Context
+
+### Decisions
+
+Decisions are logged in PROJECT.md Key Decisions table.
+Recent decisions affecting current work:
+
+- v1.1 planning: Langflow webhook trigger + callback are atomic — ship together in Phase 10 or not at all (fire-and-forget, no task ID returned per GitHub #6675)
+- v1.1 planning: RENAME-03 (conversation_id int→str) goes with Phase 10 webhook schema, not Phase 9 rename — it is a type migration prerequisite for generic ingestion, not housekeeping
+- v1.1 planning: Phase 11 (agent workspace) can begin immediately after Phase 9, in parallel with Phase 10 — no dependency on Langflow webhook integration
+- v1.1 planning: Phase 12 (manager analytics) depends on Phase 11 app structure and nginx routing being established
+
+### Pending Todos
+
+None yet.
+
+### Blockers/Concerns
+
+- Phase 10: Langflow API Request component output envelope format is not pinned — inspect real callback POST body before writing the callback Pydantic model (documented gap in research/SUMMARY.md)
+- Phase 10: Alembic migration for conversation_id/contact_id TEXT change — run `\d customer_profiles` against running DB before writing migration to confirm no blocking constraints
+- Phase 11: Nginx Basic Auth volume mount status unknown — inspect docker-compose.yml nginx volumes before implementing Basic Auth gate on /dashboard
 
 ## Session Continuity
 
 Last session: 2026-03-13
-Stopped at: null
+Stopped at: Roadmap created — ready to plan Phase 9
 Resume file: None
-
-## Accumulated Context
-
-### From v1.0 MVP
-
-- Docker Compose stack with 8 services fully operational
-- Celery queue isolation pattern proven (ingest/extraction/assist/crm)
-- Redis multi-purpose usage (cache, pub/sub, broker, dedup, buffering)
-- Langflow direct-API fallback pattern works well
-- SSE streaming p95 < 3s achieved
-- 6 known tech debt items carried forward
