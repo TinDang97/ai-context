@@ -102,6 +102,119 @@ class TestFailedExtractionModel:
         assert "created_at" in columns
 
 
+class TestStringIDModels:
+    """ORM models must accept string IDs (UUIDs) for platform-agnostic ingestion."""
+
+    @pytest.mark.asyncio
+    async def test_failed_extraction_accepts_string_conversation_id(self):
+        """FailedExtraction stores string conversation_id without type error."""
+        from sqlalchemy import text
+        from sqlalchemy.ext.asyncio import create_async_engine
+        from sqlalchemy.orm import sessionmaker
+        from sqlalchemy.ext.asyncio import AsyncSession
+        from db.models import Base, FailedExtraction
+
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+
+        async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+        async with async_session() as session:
+            record = FailedExtraction(
+                conversation_id="uuid-abc-123",
+                contact_id="uuid-xyz-456",
+                raw_text="test conversation text",
+                error_message="test error",
+                channel="chat",
+            )
+            session.add(record)
+            await session.commit()
+            await session.refresh(record)
+            assert record.conversation_id == "uuid-abc-123"
+            assert record.contact_id == "uuid-xyz-456"
+
+        await engine.dispose()
+
+    @pytest.mark.asyncio
+    async def test_customer_profile_accepts_string_chatwoot_contact_id(self):
+        """CustomerProfile stores string chatwoot_contact_id without type error."""
+        from sqlalchemy.ext.asyncio import create_async_engine
+        from sqlalchemy.orm import sessionmaker
+        from sqlalchemy.ext.asyncio import AsyncSession
+        from db.models import Base, CustomerProfile
+
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+
+        async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+        async with async_session() as session:
+            profile = CustomerProfile(
+                chatwoot_contact_id="uuid-abc-123",
+                name="Test User",
+                sentiment="neutral",
+                key_facts=[],
+                channel_history=[],
+                conversation_count=1,
+            )
+            session.add(profile)
+            await session.commit()
+            await session.refresh(profile)
+            assert profile.chatwoot_contact_id == "uuid-abc-123"
+
+        await engine.dispose()
+
+    @pytest.mark.asyncio
+    async def test_integer_ids_work_when_passed_as_strings(self):
+        """Legacy integer IDs (e.g., 789) still work when passed as strings ('789')."""
+        from sqlalchemy.ext.asyncio import create_async_engine
+        from sqlalchemy.orm import sessionmaker
+        from sqlalchemy.ext.asyncio import AsyncSession
+        from db.models import Base, FailedExtraction
+
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+
+        async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+        async with async_session() as session:
+            record = FailedExtraction(
+                conversation_id="789",
+                contact_id="42",
+                raw_text="legacy id test",
+                error_message=None,
+                channel="web",
+            )
+            session.add(record)
+            await session.commit()
+            await session.refresh(record)
+            assert record.conversation_id == "789"
+            assert record.contact_id == "42"
+
+        await engine.dispose()
+
+    def test_failed_extraction_conversation_id_is_string_type(self):
+        """FailedExtraction.conversation_id column uses String type, not Integer."""
+        from sqlalchemy import String
+        from db.models import FailedExtraction
+        col = FailedExtraction.__table__.columns["conversation_id"]
+        assert isinstance(col.type, String)
+
+    def test_failed_extraction_contact_id_is_string_type(self):
+        """FailedExtraction.contact_id column uses String type, not Integer."""
+        from sqlalchemy import String
+        from db.models import FailedExtraction
+        col = FailedExtraction.__table__.columns["contact_id"]
+        assert isinstance(col.type, String)
+
+    def test_customer_profile_chatwoot_contact_id_is_string_type(self):
+        """CustomerProfile.chatwoot_contact_id column uses String type, not Integer."""
+        from sqlalchemy import String
+        from db.models import CustomerProfile
+        col = CustomerProfile.__table__.columns["chatwoot_contact_id"]
+        assert isinstance(col.type, String)
+
+
 class TestAsyncEngine:
     """Async engine and session factory must be importable."""
 
