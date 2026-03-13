@@ -18,6 +18,8 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [ ] **Phase 4: Agent Widget** - Embedded Chatwoot sidebar panel renders all assist outputs progressively with graceful degradation
 - [x] **Phase 5: CRM Enrichment** - Extracted customer profiles written back to Twenty CRM as a non-blocking background flow (completed 2026-03-13)
 - [x] **Phase 6: Project Proposal** - Marp document + slide deck with executive summary, feature overview, architecture, roadmap, and cost estimates (completed 2026-03-13)
+- [ ] **Phase 7: Integration Bug Fixes** - Fix Nginx webhook routing and assist.py contact_id mismatch that break the E2E pipeline
+- [ ] **Phase 8: Verification & Metadata Reconciliation** - Independent verification of WIDGET-01/02/03 and metadata cleanup across phases
 
 ## Phase Details
 
@@ -99,28 +101,45 @@ Plans:
 - [ ] 05-01-PLAN.md — CRM client (Twenty REST API), enrich_crm_contact Celery task with Redis deduplication, unit tests, Celery routing, Docker CRM worker service
 - [ ] 05-02-PLAN.md — Wire CRM dispatch into extraction pipeline, custom field provisioning script for Twenty CRM
 
-### Phase 6: Project Proposal
-**Goal:** A single Marp Markdown file that renders as both a shareable PDF proposal and an interactive HTML slide deck — covering executive summary, feature overview, architecture diagrams, implementation roadmap (Gantt), and ballpark cost estimates — reviewed and approved by human stakeholders before execution begins
-**Requirements**: PROP-01, PROP-02, PROP-03, PROP-04, PROP-05, PROP-06, PROP-07, PROP-08
-**Depends on:** Phase 5
-**Plans:** 4/4 plans complete
+### Phase 7: Integration Bug Fixes
+**Goal**: Fix the two integration defects that break the E2E pipeline — Nginx missing webhook route and assist.py contact_id mismatch
+**Depends on**: Phase 3, Phase 4
+**Requirements**: ASSIST-01
+**Gap Closure:** Closes integration and flow gaps from v1.0 audit
+**Success Criteria** (what must be TRUE):
+  1. Webhook POST to `http://localhost/api/v1/webhooks/chatwoot` via Nginx port 80 reaches FastAPI — not Chatwoot Rails
+  2. Opening a real conversation in the widget shows the correct customer name and data in the context card — not "Unknown"
+**Plans**: 1 plan
 
 Plans:
-- [ ] 06-01-PLAN.md — Marp document scaffold: proposal.md skeleton (24 slides) + three Mermaid .mmd diagram sources + smoke test
-- [ ] 06-02-PLAN.md — Business content: executive summary slides 3-5 + business stakeholder section slides 7-11 with cost comparison
-- [ ] 06-03-PLAN.md — Technical content: render .mmd to SVG via mmdc, embed diagrams, author technical + roadmap slides
-- [ ] 06-04-PLAN.md — Dual export (PDF + HTML) + human visual review checkpoint
+- [ ] 07-01-PLAN.md — Add Nginx webhook location block, fix assist.py conversation_id→contact_id lookup via Redis, tests
+
+### Phase 8: Verification & Metadata Reconciliation
+**Goal**: Independently verify WIDGET-01/02/03 and reconcile metadata inconsistencies across phases
+**Depends on**: Phase 7
+**Requirements**: WIDGET-01, WIDGET-02, WIDGET-03, INGEST-04
+**Gap Closure:** Closes orphaned requirements and metadata gaps from v1.0 audit
+**Success Criteria** (what must be TRUE):
+  1. Phase 4 has a VERIFICATION.md that independently confirms WIDGET-01, WIDGET-02, and WIDGET-03 are satisfied
+  2. INGEST-04 SUMMARY frontmatter includes the requirement in requirements_completed
+  3. ROADMAP.md progress table accurately reflects all phase statuses
+**Plans**: 1 plan
+
+Plans:
+- [ ] 08-01-PLAN.md — Run Phase 4 verification, fix INGEST-04 SUMMARY frontmatter, final ROADMAP reconciliation
 
 ## Progress
 
 **Execution Order:**
-Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
+Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Infrastructure | 3/3 | Complete   | 2026-03-12 |
 | 2. Ingestion Pipeline | 4/4 | Complete   | 2026-03-12 |
 | 3. Agent Assist Pipeline | 3/3 | Complete   | 2026-03-12 |
-| 4. Agent Widget | 0/2 | Not started | - |
+| 4. Agent Widget | 2/2 | Complete   | 2026-03-12 |
 | 5. CRM Enrichment | 2/2 | Complete   | 2026-03-13 |
 | 6. Project Proposal | 4/4 | Complete   | 2026-03-13 |
+| 7. Integration Bug Fixes | 0/1 | Not started | - |
+| 8. Verification & Metadata | 0/1 | Not started | - |

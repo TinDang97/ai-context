@@ -18,12 +18,12 @@ Requirements for initial release. Each maps to roadmap phases.
 - [x] **INGEST-01**: System receives Chatwoot webhook events via FastAPI and validates HMAC signature before processing
 - [x] **INGEST-02**: Duplicate webhook events are deduplicated using Redis idempotency keys — the same event never triggers two profile updates
 - [x] **INGEST-03**: Gemini extracts structured customer context (name, intent, issue category, sentiment, key facts) from chat and email conversation text
-- [x] **INGEST-04**: Voice call audio is transcribed via Gemini Audio and the transcript fed into the same extraction pipeline as text channels
+- [ ] **INGEST-04**: Voice call audio is transcribed via Gemini Audio and the transcript fed into the same extraction pipeline as text channels
 - [x] **INGEST-05**: Customer profile is persisted in PostgreSQL and upserted on every new conversation event — one profile per customer across all channels
 
 ### Agent Assist
 
-- [x] **ASSIST-01**: Agent sees a customer context card when opening a conversation — includes name, channel history, inferred tier, and summary of past issues
+- [ ] **ASSIST-01**: Agent sees a customer context card when opening a conversation — includes name, channel history, inferred tier, and summary of past issues
 - [x] **ASSIST-02**: Live sentiment indicator updates after each customer message — frustration/satisfaction level visible to agent throughout the conversation
 - [x] **ASSIST-03**: Claude generates 2-3 suggested responses based on the current conversation context, updated per agent turn
 - [x] **ASSIST-04**: Claude surfaces next-best-action prompts (e.g. "Offer refund", "Escalate to L2", "Send KB article") appropriate to the conversation state
@@ -85,16 +85,16 @@ Which phases cover which requirements. Updated during roadmap creation.
 | INGEST-01 | Phase 2 | Complete |
 | INGEST-02 | Phase 2 | Complete |
 | INGEST-03 | Phase 2 | Complete |
-| INGEST-04 | Phase 2 | Complete |
+| INGEST-04 | Phase 8 | Pending |
 | INGEST-05 | Phase 2 | Complete |
-| ASSIST-01 | Phase 3 | Complete |
+| ASSIST-01 | Phase 7 | Pending |
 | ASSIST-02 | Phase 3 | Complete |
 | ASSIST-03 | Phase 3 | Complete |
 | ASSIST-04 | Phase 3 | Complete |
 | ASSIST-05 | Phase 3 | Complete |
-| WIDGET-01 | Phase 4 | Pending |
-| WIDGET-02 | Phase 4 | Pending |
-| WIDGET-03 | Phase 4 | Pending |
+| WIDGET-01 | Phase 8 | Pending |
+| WIDGET-02 | Phase 8 | Pending |
+| WIDGET-03 | Phase 8 | Pending |
 | CRM-01 | Phase 5 | Complete |
 | CRM-02 | Phase 5 | Complete |
 | CRM-03 | Phase 5 | Complete |
