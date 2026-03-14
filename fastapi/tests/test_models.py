@@ -1,5 +1,6 @@
 """Tests for ORM models and infrastructure imports (TDD RED phase)."""
 import pytest
+from sqlalchemy import BigInteger, Text
 
 
 class TestCustomerProfileModel:
@@ -256,3 +257,226 @@ class TestCeleryApp:
     def test_celery_acks_late(self):
         from celery_app import celery
         assert celery.conf.task_acks_late is True
+
+
+class TestNewRedisReplacementModels:
+    """All 7 new ORM models for Redis replacement must be importable and have correct schema."""
+
+    def test_conversation_buffer_importable(self):
+        from db.models import ConversationBuffer
+        assert ConversationBuffer is not None
+
+    def test_conversation_meta_importable(self):
+        from db.models import ConversationMeta
+        assert ConversationMeta is not None
+
+    def test_kv_cache_importable(self):
+        from db.models import KvCache
+        assert KvCache is not None
+
+    def test_webhook_dedup_importable(self):
+        from db.models import WebhookDedup
+        assert WebhookDedup is not None
+
+    def test_langflow_correlation_importable(self):
+        from db.models import LangflowCorrelation
+        assert LangflowCorrelation is not None
+
+    def test_langflow_result_importable(self):
+        from db.models import LangflowResult
+        assert LangflowResult is not None
+
+    def test_assist_notification_importable(self):
+        from db.models import AssistNotification
+        assert AssistNotification is not None
+
+    # ConversationBuffer columns
+    def test_conversation_buffer_has_conversation_id_indexed(self):
+        from db.models import ConversationBuffer
+        col = ConversationBuffer.__table__.columns["conversation_id"]
+        assert isinstance(col.type, Text)
+        assert col.index is True
+        assert col.nullable is False
+
+    def test_conversation_buffer_has_message_json(self):
+        from db.models import ConversationBuffer
+        from sqlalchemy import JSON
+        col = ConversationBuffer.__table__.columns["message"]
+        assert isinstance(col.type, JSON)
+
+    def test_conversation_buffer_has_created_at(self):
+        from db.models import ConversationBuffer
+        columns = {c.name for c in ConversationBuffer.__table__.columns}
+        assert "created_at" in columns
+
+    def test_conversation_buffer_has_biginteger_pk(self):
+        from db.models import ConversationBuffer
+        col = ConversationBuffer.__table__.columns["id"]
+        assert isinstance(col.type, BigInteger)
+        assert col.primary_key is True
+
+    # ConversationMeta columns
+    def test_conversation_meta_has_conversation_id_pk(self):
+        from db.models import ConversationMeta
+        col = ConversationMeta.__table__.columns["conversation_id"]
+        assert isinstance(col.type, Text)
+        assert col.primary_key is True
+
+    def test_conversation_meta_has_contact_id_channel(self):
+        from db.models import ConversationMeta
+        columns = {c.name for c in ConversationMeta.__table__.columns}
+        assert "contact_id" in columns
+        assert "channel" in columns
+
+    def test_conversation_meta_has_email_name(self):
+        from db.models import ConversationMeta
+        columns = {c.name for c in ConversationMeta.__table__.columns}
+        assert "email" in columns
+        assert "name" in columns
+
+    # KvCache columns
+    def test_kv_cache_has_key_pk(self):
+        from db.models import KvCache
+        col = KvCache.__table__.columns["key"]
+        assert isinstance(col.type, Text)
+        assert col.primary_key is True
+
+    def test_kv_cache_has_value_text(self):
+        from db.models import KvCache
+        col = KvCache.__table__.columns["value"]
+        assert isinstance(col.type, Text)
+        assert col.nullable is False
+
+    def test_kv_cache_has_expires_at_nullable(self):
+        from db.models import KvCache
+        col = KvCache.__table__.columns["expires_at"]
+        assert col.nullable is True
+
+    # WebhookDedup columns
+    def test_webhook_dedup_has_event_id_pk(self):
+        from db.models import WebhookDedup
+        col = WebhookDedup.__table__.columns["event_id"]
+        assert isinstance(col.type, Text)
+        assert col.primary_key is True
+
+    def test_webhook_dedup_has_expires_at(self):
+        from db.models import WebhookDedup
+        col = WebhookDedup.__table__.columns["expires_at"]
+        assert col.nullable is False
+
+    def test_webhook_dedup_has_created_at(self):
+        from db.models import WebhookDedup
+        columns = {c.name for c in WebhookDedup.__table__.columns}
+        assert "created_at" in columns
+
+    # LangflowCorrelation columns
+    def test_langflow_correlation_has_correlation_id_pk(self):
+        from db.models import LangflowCorrelation
+        col = LangflowCorrelation.__table__.columns["correlation_id"]
+        assert isinstance(col.type, Text)
+        assert col.primary_key is True
+
+    def test_langflow_correlation_has_conversation_id_contact_id(self):
+        from db.models import LangflowCorrelation
+        columns = {c.name for c in LangflowCorrelation.__table__.columns}
+        assert "conversation_id" in columns
+        assert "contact_id" in columns
+
+    def test_langflow_correlation_has_expires_at(self):
+        from db.models import LangflowCorrelation
+        col = LangflowCorrelation.__table__.columns["expires_at"]
+        assert col.nullable is False
+
+    # LangflowResult columns
+    def test_langflow_result_has_correlation_id_pk(self):
+        from db.models import LangflowResult
+        col = LangflowResult.__table__.columns["correlation_id"]
+        assert isinstance(col.type, Text)
+        assert col.primary_key is True
+
+    def test_langflow_result_has_conversation_id_contact_id(self):
+        from db.models import LangflowResult
+        columns = {c.name for c in LangflowResult.__table__.columns}
+        assert "conversation_id" in columns
+        assert "contact_id" in columns
+
+    def test_langflow_result_has_result_json(self):
+        from db.models import LangflowResult
+        from sqlalchemy import JSON
+        col = LangflowResult.__table__.columns["result"]
+        assert isinstance(col.type, JSON)
+
+    def test_langflow_result_has_expires_at(self):
+        from db.models import LangflowResult
+        col = LangflowResult.__table__.columns["expires_at"]
+        assert col.nullable is False
+
+    # AssistNotification columns
+    def test_assist_notification_has_biginteger_pk(self):
+        from db.models import AssistNotification
+        col = AssistNotification.__table__.columns["id"]
+        assert isinstance(col.type, BigInteger)
+        assert col.primary_key is True
+
+    def test_assist_notification_has_conversation_id_indexed(self):
+        from db.models import AssistNotification
+        col = AssistNotification.__table__.columns["conversation_id"]
+        assert isinstance(col.type, Text)
+        assert col.index is True
+        assert col.nullable is False
+
+    def test_assist_notification_has_payload_text(self):
+        from db.models import AssistNotification
+        col = AssistNotification.__table__.columns["payload"]
+        assert isinstance(col.type, Text)
+        assert col.nullable is False
+
+    # UNLOGGED table args
+    def test_conversation_buffer_is_unlogged(self):
+        from db.models import ConversationBuffer
+        prefixes = ConversationBuffer.__table_args__.get("prefixes", [])
+        assert "UNLOGGED" in prefixes
+
+    def test_conversation_meta_is_unlogged(self):
+        from db.models import ConversationMeta
+        prefixes = ConversationMeta.__table_args__.get("prefixes", [])
+        assert "UNLOGGED" in prefixes
+
+    def test_kv_cache_is_unlogged(self):
+        from db.models import KvCache
+        prefixes = KvCache.__table_args__.get("prefixes", [])
+        assert "UNLOGGED" in prefixes
+
+    def test_webhook_dedup_is_unlogged(self):
+        from db.models import WebhookDedup
+        prefixes = WebhookDedup.__table_args__.get("prefixes", [])
+        assert "UNLOGGED" in prefixes
+
+    def test_assist_notification_is_unlogged(self):
+        from db.models import AssistNotification
+        prefixes = AssistNotification.__table_args__.get("prefixes", [])
+        assert "UNLOGGED" in prefixes
+
+    def test_langflow_correlation_is_not_unlogged(self):
+        """LangflowCorrelation is a regular table — correlation data matters."""
+        from db.models import LangflowCorrelation
+        table_args = getattr(LangflowCorrelation, "__table_args__", {})
+        if isinstance(table_args, dict):
+            prefixes = table_args.get("prefixes", [])
+        elif isinstance(table_args, tuple):
+            prefixes = next((a.get("prefixes", []) for a in table_args if isinstance(a, dict)), [])
+        else:
+            prefixes = []
+        assert "UNLOGGED" not in prefixes
+
+    def test_langflow_result_is_not_unlogged(self):
+        """LangflowResult is a regular table — result data matters."""
+        from db.models import LangflowResult
+        table_args = getattr(LangflowResult, "__table_args__", {})
+        if isinstance(table_args, dict):
+            prefixes = table_args.get("prefixes", [])
+        elif isinstance(table_args, tuple):
+            prefixes = next((a.get("prefixes", []) for a in table_args if isinstance(a, dict)), [])
+        else:
+            prefixes = []
+        assert "UNLOGGED" not in prefixes
