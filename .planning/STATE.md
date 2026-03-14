@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.2
 milestone_name: Redis Elimination
-status: planning
-stopped_at: Completed 14-01-PLAN.md
-last_updated: "2026-03-14T06:22:02.031Z"
-last_activity: 2026-03-14 — Roadmap created for v1.2
+status: executing
+stopped_at: Completed 14-02-PLAN.md
+last_updated: "2026-03-14T06:31:00Z"
+last_activity: "2026-03-14 — Completed 14-02 (Conversation buffer + ingest migration: zero Redis imports in buffer + ingest)"
 progress:
   total_phases: 4
   completed_phases: 0
   total_plans: 4
-  completed_plans: 1
-  percent: 0
+  completed_plans: 2
+  percent: 63
 ---
 
 # Project State
@@ -26,12 +26,12 @@ See: .planning/PROJECT.md (updated 2026-03-14)
 ## Current Position
 
 Milestone: v1.2 Redis Elimination
-Phase: 14 (in progress — 1/4 plans complete)
+Phase: 14 (in progress — 2/4 plans complete)
 Status: Executing Phase 14 plans
-Last activity: 2026-03-14 — Completed 14-01 (PostgreSQL foundation: 7 ORM models, Alembic migration, pg_cache service)
+Last activity: 2026-03-14 — Completed 14-02 (Conversation buffer + ingest migration: zero Redis imports)
 
 ```
-Progress: [██████░░░░] 63% (5/8 plans across all phases)
+Progress: [████████░░] 75% (6/8 plans across all phases)
 ```
 
 ## Phase Map
@@ -52,6 +52,7 @@ Progress: [██████░░░░] 63% (5/8 plans across all phases)
 | Plans created | 0 |
 | Plans completed | 0 |
 | Phase 14-postgresql-data-stores P14-01 | 4 | 2 tasks | 6 files |
+| Phase 14-postgresql-data-stores P02 | 7 | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -67,6 +68,9 @@ Progress: [██████░░░░] 63% (5/8 plans across all phases)
 - [14-01] UNLOGGED prefix handled via before/after_create event listeners that strip+restore _prefixes for non-PostgreSQL dialects
 - [14-01] Cross-dialect upsert in cache_set uses DELETE+INSERT for SQLite compat (not INSERT ON CONFLICT)
 - [14-01] Raw op.execute() for UNLOGGED tables in Alembic migration (op.create_table drops UNLOGGED silently)
+- [14-02] Two-step SELECT + DELETE for drain_buffer: SQLite lacks DELETE RETURNING; portable cross-dialect
+- [14-02] BigInteger().with_variant(Integer(), "sqlite") for autoincrement BigInt PKs — SQLite BIGINT doesn't support rowid autoincrement
+- [14-02] _run_buffer/_run_trigger accept optional session for testability; None triggers production async_session factory (Celery task pattern)
 
 ### Migration Step to Phase Mapping
 
@@ -98,9 +102,9 @@ Progress: [██████░░░░] 63% (5/8 plans across all phases)
 
 ## Session Continuity
 
-Last session: 2026-03-14T06:22:02.029Z
-Stopped at: Completed 14-01-PLAN.md
-Resume: Run `/gsd:plan-phase 14` to begin planning Phase 14
+Last session: 2026-03-14T06:31:00Z
+Stopped at: Completed 14-02-PLAN.md
+Resume: Execute 14-03-PLAN.md (webhook dedup migration)
 
 ### Quick Tasks Completed
 
