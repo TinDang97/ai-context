@@ -1,11 +1,35 @@
+import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 
 from routers import analytics, assist, conversations, langflow_callback, webhooks
+from services.pg_notify import PostgresListener
 
-app = FastAPI()
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """FastAPI lifespan: start/stop PostgresListener singleton.
+
+    PostgresListener uses a dedicated asyncpg connection (separate from SQLAlchemy pool)
+    for LISTEN/NOTIFY fan-out to SSE clients. Stored as app.state.pg_listener so routers
+    can access it via request.app.state.pg_listener.
+
+    DSN format: asyncpg requires 'postgresql://' — strip 'postgresql+asyncpg://' if present.
+    """
+    dsn = os.environ.get("DATABASE_URL", "postgresql://localhost/aicontext")
+    if dsn.startswith("postgresql+asyncpg://"):
+        dsn = dsn.replace("postgresql+asyncpg://", "postgresql://", 1)
+    pg_listener = PostgresListener()
+    await pg_listener.start(dsn)
+    app.state.pg_listener = pg_listener
+    yield
+    await pg_listener.stop()
+
+
+app = FastAPI(lifespan=lifespan)
 
 app.include_router(webhooks.router)
 app.include_router(assist.router)

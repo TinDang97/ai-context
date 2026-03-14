@@ -1,17 +1,17 @@
-"""Tests for Celery assist task: generate_assist.
+"""Tests for Celery assist task: generate_assist (Phase 15 — PostgreSQL pub/sub).
 
 Tests verify:
-- Task calls run_assist_pipeline with correct args (no redis_client)
-- Task publishes result to Redis pub/sub channel assist:{id}
-- Task caches last response in kv_cache via pg_cache (not Redis SET)
-- Task publishes error event after max retries exhausted
+- Task inserts AssistNotification row with correct conversation_id and payload
+- Task calls asyncpg conn.execute(pg_notify) with channel assist_{conversation_id} and row ID
+- pg_notify is called AFTER session.commit() (INSERT must be visible before NOTIFY)
+- Task caches last response in kv_cache at assist:last:{conversation_id} with 300s TTL
+- After max retries exhausted, inserts error notification and calls pg_notify
+- String conversation_id works without TypeError
 """
 import asyncio
 import json
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
-import fakeredis
-import fakeredis.aioredis
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
@@ -54,86 +54,151 @@ async def task_db():
 
 
 # ---------------------------------------------------------------------------
-# test_generate_assist_calls_pipeline
+# test_generate_assist_inserts_notification
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_generate_assist_calls_pipeline(task_db):
-    """Task calls run_assist_pipeline with correct conversation_id and contact_id (no redis_client)."""
+async def test_generate_assist_inserts_notification(task_db):
+    """_run_assist creates an AssistNotification row with correct conversation_id and payload."""
+    from db.models import AssistNotification
+    from sqlalchemy import select
+
     session_factory, _ = task_db
-    redis = fakeredis.aioredis.FakeRedis()
     response = _make_assist_response()
+    mock_conn = AsyncMock()
 
-    with patch("tasks.assist.aioredis") as mock_aioredis:
-        mock_aioredis.from_url = MagicMock(return_value=redis)
-
-        with patch("tasks.assist.run_assist_pipeline", new=AsyncMock(return_value=response)) as mock_pipeline:
-            with patch("tasks.assist.async_session", return_value=session_factory()):
-                from tasks.assist import _run_assist
-
-                mock_task = MagicMock()
-                mock_task.request.retries = 0
-                mock_task.max_retries = 1
-
-                await _run_assist(mock_task, conversation_id=5, contact_id=10)
-
-                mock_pipeline.assert_called_once()
-                call_args = mock_pipeline.call_args
-                # New signature: run_assist_pipeline(session, conversation_id, contact_id)
-                # redis_client is NOT in the signature
-                positional = call_args.args
-                kw = call_args.kwargs
-                # session is first arg, conversation_id second, contact_id third
-                conv_id = positional[1] if len(positional) > 1 else kw.get("conversation_id")
-                cont_id = positional[2] if len(positional) > 2 else kw.get("contact_id")
-                assert conv_id == 5
-                assert cont_id == 10
-
-    await redis.aclose()
-
-
-# ---------------------------------------------------------------------------
-# test_generate_assist_publishes_to_redis
-# ---------------------------------------------------------------------------
-
-@pytest.mark.asyncio
-async def test_generate_assist_publishes_to_redis(task_db):
-    """Task publishes result JSON to assist:{conversation_id} pub/sub channel."""
-    session_factory, _ = task_db
-    # Use a shared server so two clients can communicate
-    server = fakeredis.FakeServer()
-    redis_task = fakeredis.aioredis.FakeRedis(server=server)
-    redis_sub = fakeredis.aioredis.FakeRedis(server=server)
-    response = _make_assist_response()
-
-    # Subscribe on a separate client so task's aclose() doesn't break the subscription
-    pubsub = redis_sub.pubsub()
-    await pubsub.subscribe("assist:5")
-    # Consume the subscribe confirmation message before publishing
-    await pubsub.get_message(timeout=0.2)
-
-    with patch("tasks.assist.aioredis") as mock_aioredis:
-        mock_aioredis.from_url = MagicMock(return_value=redis_task)
-
+    with patch("tasks.assist.asyncpg.connect", new=AsyncMock(return_value=mock_conn)):
         with patch("tasks.assist.run_assist_pipeline", new=AsyncMock(return_value=response)):
             with patch("tasks.assist.async_session", return_value=session_factory()):
                 from tasks.assist import _run_assist
+
                 mock_task = MagicMock()
                 mock_task.request.retries = 0
                 mock_task.max_retries = 1
 
-                await _run_assist(mock_task, conversation_id=5, contact_id=10)
+                await _run_assist(mock_task, conversation_id="42", contact_id=10)
 
-    # Read the published message
-    msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
-    assert msg is not None
-    assert msg["channel"] == b"assist:5"
-    data = json.loads(msg["data"])
+    # Verify AssistNotification row was inserted
+    async with session_factory() as verify_session:
+        result = await verify_session.execute(
+            select(AssistNotification).where(AssistNotification.conversation_id == "42")
+        )
+        rows = result.scalars().all()
+
+    assert len(rows) == 1
+    assert rows[0].conversation_id == "42"
+    data = json.loads(rows[0].payload)
     assert data["sentiment"]["label"] == "positive"
 
-    await pubsub.unsubscribe("assist:5")
-    await pubsub.aclose()
-    await redis_sub.aclose()
+
+# ---------------------------------------------------------------------------
+# test_generate_assist_calls_pg_notify
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_generate_assist_calls_pg_notify(task_db):
+    """_run_assist calls conn.execute with pg_notify channel 'assist_{conversation_id}' and row ID."""
+    session_factory, _ = task_db
+    response = _make_assist_response()
+    mock_conn = AsyncMock()
+
+    with patch("tasks.assist.asyncpg.connect", new=AsyncMock(return_value=mock_conn)):
+        with patch("tasks.assist.run_assist_pipeline", new=AsyncMock(return_value=response)):
+            with patch("tasks.assist.async_session", return_value=session_factory()):
+                from tasks.assist import _run_assist
+
+                mock_task = MagicMock()
+                mock_task.request.retries = 0
+                mock_task.max_retries = 1
+
+                await _run_assist(mock_task, conversation_id="5", contact_id=10)
+
+    # conn.execute should have been called with pg_notify
+    assert mock_conn.execute.called
+    pg_notify_calls = [
+        c for c in mock_conn.execute.call_args_list
+        if c.args and "pg_notify" in str(c.args[0])
+    ]
+    assert len(pg_notify_calls) == 1
+    pg_notify_call = pg_notify_calls[0]
+    assert pg_notify_call.args[1] == "assist_5"
+    # row ID is a string representation of an integer
+    assert pg_notify_call.args[2].isdigit()
+
+
+# ---------------------------------------------------------------------------
+# test_generate_assist_notifies_after_commit
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_generate_assist_notifies_after_commit(task_db):
+    """pg_notify is called AFTER session.commit() — INSERT must be visible before NOTIFY."""
+    from db.models import AssistNotification
+    from sqlalchemy import select
+
+    session_factory, _ = task_db
+    response = _make_assist_response()
+    mock_conn = AsyncMock()
+    call_order = []
+
+    # Track the order of commit and pg_notify calls
+    original_session_factory = session_factory
+
+    class TrackingSession:
+        def __init__(self):
+            self._session = original_session_factory()
+            self._committed = False
+
+        async def __aenter__(self):
+            await self._session.__aenter__()
+            return self
+
+        async def __aexit__(self, *args):
+            return await self._session.__aexit__(*args)
+
+        def add(self, obj):
+            return self._session.add(obj)
+
+        async def flush(self):
+            return await self._session.flush()
+
+        async def commit(self):
+            call_order.append("commit")
+            return await self._session.commit()
+
+        async def execute(self, *args, **kwargs):
+            return await self._session.execute(*args, **kwargs)
+
+        async def close(self):
+            return await self._session.close()
+
+    original_execute = mock_conn.execute
+
+    async def tracking_execute(*args, **kwargs):
+        if args and "pg_notify" in str(args[0]):
+            call_order.append("pg_notify")
+        return await original_execute(*args, **kwargs)
+
+    mock_conn.execute = tracking_execute
+
+    tracking_session = TrackingSession()
+
+    with patch("tasks.assist.asyncpg.connect", new=AsyncMock(return_value=mock_conn)):
+        with patch("tasks.assist.run_assist_pipeline", new=AsyncMock(return_value=response)):
+            with patch("tasks.assist.async_session", return_value=tracking_session):
+                from tasks.assist import _run_assist
+
+                mock_task = MagicMock()
+                mock_task.request.retries = 0
+                mock_task.max_retries = 1
+
+                await _run_assist(mock_task, conversation_id="7", contact_id=10)
+
+    assert "commit" in call_order
+    assert "pg_notify" in call_order
+    commit_idx = call_order.index("commit")
+    notify_idx = call_order.index("pg_notify")
+    assert commit_idx < notify_idx, f"commit must happen before pg_notify, got order: {call_order}"
 
 
 # ---------------------------------------------------------------------------
@@ -147,22 +212,21 @@ async def test_generate_assist_caches_last_response(task_db):
     from sqlalchemy import select
 
     session_factory, _ = task_db
-    redis = fakeredis.aioredis.FakeRedis()
     response = _make_assist_response()
+    mock_conn = AsyncMock()
 
-    with patch("tasks.assist.aioredis") as mock_aioredis:
-        mock_aioredis.from_url = MagicMock(return_value=redis)
-
+    with patch("tasks.assist.asyncpg.connect", new=AsyncMock(return_value=mock_conn)):
         with patch("tasks.assist.run_assist_pipeline", new=AsyncMock(return_value=response)):
             with patch("tasks.assist.async_session", return_value=session_factory()):
                 from tasks.assist import _run_assist
+
                 mock_task = MagicMock()
                 mock_task.request.retries = 0
                 mock_task.max_retries = 1
 
-                await _run_assist(mock_task, conversation_id=7, contact_id=20)
+                await _run_assist(mock_task, conversation_id="7", contact_id=20)
 
-    # Verify the result is cached in kv_cache (not Redis SET)
+    # Verify the result is cached in kv_cache
     async with session_factory() as verify_session:
         result = await verify_session.execute(
             select(KvCache).where(KvCache.key == "assist:last:7")
@@ -183,8 +247,6 @@ async def test_generate_assist_caches_last_response(task_db):
     delta = expires_at - now
     assert 290 <= delta.total_seconds() <= 310, f"Expected TTL ~300s, got {delta.total_seconds()}s"
 
-    await redis.aclose()
-
 
 # ---------------------------------------------------------------------------
 # test_generate_assist_publishes_error_on_max_retries
@@ -192,20 +254,14 @@ async def test_generate_assist_caches_last_response(task_db):
 
 @pytest.mark.asyncio
 async def test_generate_assist_publishes_error_on_max_retries(task_db):
-    """After max retries exhausted, task publishes error event to assist:{id} channel."""
+    """After max retries exhausted, task inserts error notification and calls pg_notify."""
+    from db.models import AssistNotification
+    from sqlalchemy import select
+
     session_factory, _ = task_db
-    server = fakeredis.FakeServer()
-    redis_task = fakeredis.aioredis.FakeRedis(server=server)
-    redis_sub = fakeredis.aioredis.FakeRedis(server=server)
+    mock_conn = AsyncMock()
 
-    pubsub = redis_sub.pubsub()
-    await pubsub.subscribe("assist:3")
-    # Consume subscribe confirmation before running task
-    await pubsub.get_message(timeout=0.2)
-
-    with patch("tasks.assist.aioredis") as mock_aioredis:
-        mock_aioredis.from_url = MagicMock(return_value=redis_task)
-
+    with patch("tasks.assist.asyncpg.connect", new=AsyncMock(return_value=mock_conn)):
         with patch(
             "tasks.assist.run_assist_pipeline",
             new=AsyncMock(side_effect=RuntimeError("Claude unavailable")),
@@ -214,21 +270,31 @@ async def test_generate_assist_publishes_error_on_max_retries(task_db):
                 from tasks.assist import _run_assist
 
                 mock_task = MagicMock()
-                mock_task.request.retries = 1  # already at max_retries (0-indexed), so no more retries
+                mock_task.request.retries = 1  # at max_retries — no more retries
                 mock_task.max_retries = 1
 
-                # Should NOT raise — must handle gracefully and publish error
-                await _run_assist(mock_task, conversation_id=3, contact_id=15)
+                # Should NOT raise — must handle gracefully and notify error
+                await _run_assist(mock_task, conversation_id="3", contact_id=15)
 
-    msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
-    assert msg is not None
-    data = json.loads(msg["data"])
+    # pg_notify should have been called with an error channel
+    pg_notify_calls = [
+        c for c in mock_conn.execute.call_args_list
+        if c.args and "pg_notify" in str(c.args[0])
+    ]
+    assert len(pg_notify_calls) == 1
+    assert pg_notify_calls[0].args[1] == "assist_3"
+
+    # AssistNotification should have an error payload
+    async with session_factory() as verify_session:
+        result = await verify_session.execute(
+            select(AssistNotification).where(AssistNotification.conversation_id == "3")
+        )
+        rows = result.scalars().all()
+
+    assert len(rows) == 1
+    data = json.loads(rows[0].payload)
     assert data["type"] == "error"
     assert "unavailable" in data["message"].lower() or "assist" in data["message"].lower()
-
-    await pubsub.unsubscribe("assist:3")
-    await pubsub.aclose()
-    await redis_sub.aclose()
 
 
 # ---------------------------------------------------------------------------
@@ -237,14 +303,12 @@ async def test_generate_assist_publishes_error_on_max_retries(task_db):
 
 @pytest.mark.asyncio
 async def test_generate_assist_accepts_string_id(task_db):
-    """_run_assist callable with conversation_id="twilio-abc123" without TypeError."""
+    """_run_assist callable with conversation_id='twilio-abc123' without TypeError."""
     session_factory, _ = task_db
-    redis = fakeredis.aioredis.FakeRedis()
     response = _make_assist_response()
+    mock_conn = AsyncMock()
 
-    with patch("tasks.assist.aioredis") as mock_aioredis:
-        mock_aioredis.from_url = MagicMock(return_value=redis)
-
+    with patch("tasks.assist.asyncpg.connect", new=AsyncMock(return_value=mock_conn)):
         with patch("tasks.assist.run_assist_pipeline", new=AsyncMock(return_value=response)) as mock_pipeline:
             with patch("tasks.assist.async_session", return_value=session_factory()):
                 from tasks.assist import _run_assist
@@ -262,5 +326,3 @@ async def test_generate_assist_accepts_string_id(task_db):
                 kw = call_args.kwargs
                 conv_id = positional[1] if len(positional) > 1 else kw.get("conversation_id")
                 assert conv_id == "twilio-abc123"
-
-    await redis.aclose()

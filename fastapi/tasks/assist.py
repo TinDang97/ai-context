@@ -1,34 +1,53 @@
-"""Celery assist task: runs the assist pipeline and publishes to Redis pub/sub.
+"""Celery assist task: runs the assist pipeline and publishes to PostgreSQL LISTEN/NOTIFY.
 
 Provides:
 - generate_assist: Celery task on the assist queue.
-  Calls run_assist_pipeline(), publishes result to Redis pub/sub, caches for reconnect
-  via pg_cache (kv_cache table).
+  Calls run_assist_pipeline(), INSERTs AssistNotification row, calls pg_notify,
+  and caches for reconnect via pg_cache (kv_cache table).
 
 Design decisions:
-- asyncio.run() bridges sync Celery → async pipeline (same pattern as extraction.py)
-- aioredis.from_url() per-invocation (no shared connection across workers) — used for pub/sub only
+- asyncio.run() bridges sync Celery -> async pipeline (same pattern as extraction.py)
+- asyncpg.connect() per-invocation for pg_notify (no shared connection across workers)
+  — Celery workers don't share FastAPI's app.state.pg_listener singleton
+  — Phase 16 (Procrastinate) will provide a proper long-lived listener per worker
 - max_retries=1: retry once with 2s countdown on failure
-- After max retries, publishes error event {"type": "error", "message": ...} to the channel
-  so connected SSE clients see a graceful error instead of silence
-- Caches last response at assist:last:{conversation_id} via pg_cache with 300s TTL for SSE reconnect replay
+- After max retries, INSERTs error event AssistNotification + pg_notify so SSE clients
+  see a graceful error instead of silence
+- Caches last response at assist:last:{conversation_id} via pg_cache with 300s TTL
+  for SSE reconnect replay
+- Channel format: assist_{conversation_id} (underscore, not colon — PG identifier constraint)
+- INSERT-before-NOTIFY pattern: full JSON stored in AssistNotification; NOTIFY carries row ID
+  to stay within PostgreSQL's 8KB NOTIFY payload limit
 """
 import asyncio
 import json
 import logging
 import os
 
-import redis.asyncio as aioredis
+import asyncpg
 
 from celery_app import celery
 from db.engine import async_session
+from db.models import AssistNotification
 from services.assist_service import run_assist_pipeline
 from services.pg_cache import cache_set
 
 logger = logging.getLogger(__name__)
 
-_REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379")
+_DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://localhost/aicontext")
 _ASSIST_CACHE_TTL = 300  # seconds — used for SSE reconnect replay
+
+
+def _get_asyncpg_dsn() -> str:
+    """Return asyncpg-compatible DSN from DATABASE_URL environment variable.
+
+    asyncpg does not accept SQLAlchemy-style 'postgresql+asyncpg://' DSNs.
+    Strip the driver suffix if present.
+    """
+    dsn = os.environ.get("DATABASE_URL", "postgresql://localhost/aicontext")
+    if dsn.startswith("postgresql+asyncpg://"):
+        dsn = dsn.replace("postgresql+asyncpg://", "postgresql://", 1)
+    return dsn
 
 
 @celery.task(
@@ -41,12 +60,12 @@ _ASSIST_CACHE_TTL = 300  # seconds — used for SSE reconnect replay
 def generate_assist(self, conversation_id: str, contact_id: int, trace_id: str | None = None) -> None:
     """Celery entry point: dispatched on every incoming customer message.
 
-    Calls run_assist_pipeline() asynchronously, publishes the result JSON
-    to the Redis pub/sub channel assist:{conversation_id}, and caches the
-    result in kv_cache for SSE reconnect replay.
+    Calls run_assist_pipeline() asynchronously, INSERTs AssistNotification row,
+    sends pg_notify with the row ID, and caches the result in kv_cache for
+    SSE reconnect replay.
 
     On failure: retries once with a 2s countdown. After max retries,
-    publishes an error event to the pub/sub channel.
+    inserts an error notification and calls pg_notify so SSE clients don't hang silently.
 
     Args:
         conversation_id: Chatwoot conversation ID.
@@ -57,9 +76,10 @@ def generate_assist(self, conversation_id: str, contact_id: int, trace_id: str |
 
 
 async def _run_assist(task, conversation_id: str, contact_id: int, trace_id: str | None = None) -> None:
-    """Async inner function: run pipeline, publish, cache result via pg_cache."""
-    redis_client = aioredis.from_url(_REDIS_URL)
-    channel = f"assist:{conversation_id}"
+    """Async inner function: run pipeline, INSERT AssistNotification, pg_notify, cache result."""
+    dsn = _get_asyncpg_dsn()
+    conn = await asyncpg.connect(dsn)
+    channel = f"assist_{conversation_id}"
     cache_key = f"assist:last:{conversation_id}"
 
     try:
@@ -70,14 +90,24 @@ async def _run_assist(task, conversation_id: str, contact_id: int, trace_id: str
             result_json = result.model_dump_json()
             await cache_set(session, cache_key, result_json, ttl_seconds=_ASSIST_CACHE_TTL)
 
-        # Publish result to pub/sub channel (Redis — Phase 15 will replace with PostgreSQL NOTIFY)
-        result_json = result.model_dump_json()
-        await redis_client.publish(channel, result_json)
+            # INSERT AssistNotification row — MUST be committed before pg_notify
+            notif = AssistNotification(
+                conversation_id=str(conversation_id),
+                payload=result_json,
+            )
+            session.add(notif)
+            await session.flush()  # gets notif.id without committing
+            row_id = notif.id
+            await session.commit()  # MUST commit BEFORE notify — row must be visible to SSE reader
+
+        # Send pg_notify with the row ID — SSE generator reads the full payload by ID
+        await conn.execute("SELECT pg_notify($1, $2)", channel, str(row_id))
 
         logger.info(
-            "generate_assist: published result for conversation %s contact %d",
+            "generate_assist: notified conversation %s contact %d (row_id=%s)",
             conversation_id,
             contact_id,
+            row_id,
         )
 
     except Exception as exc:
@@ -93,20 +123,29 @@ async def _run_assist(task, conversation_id: str, contact_id: int, trace_id: str
             # Retry with 2s backoff
             raise task.retry(exc=exc, countdown=2)
 
-        # Max retries exhausted — publish error event so SSE clients don't hang silently
+        # Max retries exhausted — insert error notification and pg_notify so SSE clients don't hang
         logger.error(
-            "generate_assist: max retries exceeded for conversation %s — publishing error event",
+            "generate_assist: max retries exceeded for conversation %s — sending error notification",
             conversation_id,
         )
         error_event = json.dumps({"type": "error", "message": "Assist temporarily unavailable"})
         try:
-            await redis_client.publish(channel, error_event)
+            async with async_session() as err_session:
+                err_notif = AssistNotification(
+                    conversation_id=str(conversation_id),
+                    payload=error_event,
+                )
+                err_session.add(err_notif)
+                await err_session.flush()
+                err_row_id = err_notif.id
+                await err_session.commit()
+            await conn.execute("SELECT pg_notify($1, $2)", channel, str(err_row_id))
         except Exception as pub_exc:
             logger.error(
-                "generate_assist: failed to publish error event for conversation %s: %s",
+                "generate_assist: failed to send error notification for conversation %s: %s",
                 conversation_id,
                 pub_exc,
             )
 
     finally:
-        await redis_client.aclose()
+        await conn.close()
