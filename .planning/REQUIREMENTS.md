@@ -36,9 +36,9 @@ Requirements for Redis elimination migration. Each maps to roadmap phases.
 
 ### Validation
 
-- [ ] **VALID-01**: Full test suite passes with zero Redis mocks (all PostgreSQL-backed)
-- [ ] **VALID-02**: End-to-end curl test: webhook ingestion triggers extraction and profile upsert
-- [ ] **VALID-03**: End-to-end curl test: assist SSE stream receives real-time updates via LISTEN/NOTIFY
+- [x] **VALID-01**: Full test suite passes with zero Redis mocks (all PostgreSQL-backed)
+- [x] **VALID-02**: End-to-end curl test: webhook ingestion triggers extraction and profile upsert
+- [x] **VALID-03**: End-to-end curl test: assist SSE stream receives real-time updates via LISTEN/NOTIFY
 
 ## v2 Requirements
 
@@ -85,9 +85,9 @@ Which phases cover which requirements. Updated during roadmap creation.
 | INFRA-02 | Phase 17 | Complete |
 | INFRA-03 | Phase 17 | Complete |
 | INFRA-04 | Phase 17 | Complete |
-| VALID-01 | Phase 17 | Pending |
-| VALID-02 | Phase 17 | Pending |
-| VALID-03 | Phase 17 | Pending |
+| VALID-01 | Phase 17 | Complete |
+| VALID-02 | Phase 17 | Complete |
+| VALID-03 | Phase 17 | Complete |
 
 **Coverage:**
 - v1.2 requirements: 18 total

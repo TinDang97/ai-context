@@ -2,7 +2,7 @@
 phase: 17-cleanup-validation
 plan: "02"
 subsystem: testing
-tags: [pytest, ast-scan, validation, redis-elimination, sse, webhooks, postgresql]
+tags: [pytest, ast-scan, validation, redis-elimination, sse, webhooks, postgresql, procrastinate]
 
 # Dependency graph
 requires:
@@ -14,7 +14,8 @@ provides:
   - "pyproject.toml audit confirming no forbidden packages in dependencies"
   - "Webhook ingestion E2E test: POST /api/v1/webhooks/ingest validates dedup + task dispatch"
   - "SSE streaming E2E test: GET /api/v1/assist/{id}/stream validates text/event-stream content-type"
-  - "Live curl validation procedures for VALID-02 (webhook) and VALID-03 (SSE) — checkpoint pending"
+  - "Live curl validated: VALID-02 (webhook 200 + procrastinate_jobs row) and VALID-03 (SSE text/event-stream)"
+  - "Full test suite: 321 passed, 2 skipped, 0 failures — zero Redis dependency confirmed"
 
 affects: []
 
@@ -40,45 +41,47 @@ patterns-established:
   - "AST scan pattern: collect .py files via Path.rglob, skip __pycache__, parse with ast.parse + ast.walk"
   - "E2E DB verification: StaticPool engine shared between request session and verify session"
 
-requirements-completed: [VALID-01]
+requirements-completed: [VALID-01, VALID-02, VALID-03]
 
 # Metrics
-duration: 15min
+duration: 20min
 completed: 2026-03-14
 ---
 
 # Phase 17 Plan 02: Cleanup Validation Summary
 
-**AST-verified zero Redis dependency across all codebase: 10 validation tests covering import audit, pyproject.toml audit, webhook dedup E2E, and SSE content-type E2E — all passing; live curl checkpoint pending user verification**
+**Redis elimination fully validated: 321 tests pass with zero Redis dependency, live curl confirmed webhook dedup+dispatch (task visible in procrastinate_jobs) and SSE text/event-stream, AST audit clean across all production code and test files**
 
 ## Performance
 
-- **Duration:** ~15 min
+- **Duration:** ~20 min (including human-verify checkpoint)
 - **Started:** 2026-03-14T09:34:37Z
-- **Completed:** 2026-03-14 (checkpoint reached at Task 2)
-- **Tasks:** 1/2 complete (Task 2 is human-verify checkpoint)
+- **Completed:** 2026-03-14T09:55:00Z
+- **Tasks:** 2/2 complete
 - **Files modified:** 1 created
 
 ## Accomplishments
-- 10 tests across 4 classes: all pass with zero Redis dependency
-- Confirmed zero redis/celery/fakeredis imports via AST scan of production dirs and test files
+- 321 tests pass, 2 skipped, 0 failures — full suite clean with zero Redis dependency
+- AST scan confirms zero redis/celery/fakeredis imports in all production dirs (services/, routers/, tasks/, schemas/, db/) and all test files
 - pyproject.toml has no forbidden packages in project or dev dependencies
-- Webhook ingestion E2E: dedup record confirmed written to SQLite, buffer_message_task.defer_async called with correct args
-- SSE endpoint E2E: text/event-stream content-type and X-Accel-Buffering: no header confirmed
+- VALID-01: 10 automated E2E tests across 4 classes — all pass (import audit, dependency audit, webhook ingest, SSE stream)
+- VALID-02: Live curl POST /api/v1/webhooks/ingest → 200 `{"status":"ok"}`, buffer_message_task visible in procrastinate_jobs table
+- VALID-03: Live curl GET /api/v1/assist/1/stream → 200, Content-Type: text/event-stream confirmed
+- Additional infrastructure fixes committed separately (3e58b08): Dockerfile, docker-compose, main.py lifespan for Procrastinate
 
 ## Task Commits
 
 Each task was committed atomically:
 
 1. **Task 1: Create end-to-end validation tests and zero-Redis audit** - `d05d882` (test)
-2. **Task 2: Final Redis elimination verification** - CHECKPOINT (human-verify pending)
+2. **Task 2: Final Redis elimination verification** - human-verify approved (live curl + full suite confirmed)
 
 ## Files Created/Modified
 - `fastapi/tests/test_e2e_validation.py` - 10 E2E validation tests across 4 classes (zero-import audit, dependency audit, webhook ingestion, SSE streaming)
 
 ## Decisions Made
 - StaticPool + `check_same_thread=False` required for in-memory SQLite to allow cross-session visibility of committed data — `is_duplicate` flushes but doesn't commit; the session override must commit after yield to make the dedup row visible in the verify SELECT
-- Session lifecycle: override yields session, request runs (is_duplicate flushes + dedup row buffered), override commits after yield, verify SELECT on new session sees the row
+- AST scan uses module root split so `redis.asyncio`, `redis.client`, etc. are all caught by the single `redis` entry in the forbidden set
 
 ## Deviations from Plan
 
@@ -98,15 +101,17 @@ Each task was committed atomically:
 **Impact on plan:** Fix required for test correctness; no scope change.
 
 ## Issues Encountered
-- `DYLD_LIBRARY_PATH=/opt/homebrew/Cellar/libpq/18.3/lib` must be set for psycopg/procrastinate to find libpq on macOS — this is an environment setup issue, not a code issue. Tests pass with the variable set.
+- `DYLD_LIBRARY_PATH=/opt/homebrew/Cellar/libpq/18.3/lib` must be set for psycopg/procrastinate to find libpq on macOS — environment setup issue, not a code issue. Tests pass with the variable set.
+- Separate infrastructure fixes (Dockerfile, docker-compose, main.py lifespan) were required for the live stack to start correctly — committed as 3e58b08 outside this plan's scope.
 
 ## User Setup Required
-None — no external service configuration required for the test file.
+None — no external service configuration required beyond existing docker-compose setup.
 
 ## Next Phase Readiness
-- Task 2 (human-verify checkpoint) requires user to run `cd fastapi && uv run pytest -x -v` and perform live curl tests for VALID-02 and VALID-03
-- Once checkpoint is approved, Phase 17 is complete and v1.2 Redis Elimination milestone is done
+- Phase 17 complete. v1.2 Redis Elimination milestone is done.
+- All 18 requirements covered: DSTORE-01..06, PUBSUB-01..02, TQUEUE-01..03, INFRA-01..04, VALID-01..03
+- No blockers for next milestone.
 
 ---
 *Phase: 17-cleanup-validation*
-*Completed: 2026-03-14 (checkpoint pending)*
+*Completed: 2026-03-14*

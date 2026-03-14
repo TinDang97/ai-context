@@ -3,7 +3,7 @@ gsd_state_version: 1.0
 milestone: v1.2
 milestone_name: Redis Elimination
 status: executing
-stopped_at: "Checkpoint reached: 17-02 Task 2 (human-verify)"
+stopped_at: "Completed 17-02-PLAN.md — v1.2 Redis Elimination milestone complete"
 last_updated: "2026-03-14T09:40:59.561Z"
 last_activity: 2026-03-14 — Completed 17-01 (Redis/Celery cleanup + TTL cleanup Procrastinate task)
 progress:
@@ -26,12 +26,12 @@ See: .planning/PROJECT.md (updated 2026-03-14)
 ## Current Position
 
 Milestone: v1.2 Redis Elimination
-Phase: 17 (1/2 plans — 17-01 done; 17-02 at checkpoint Task 2)
-Status: Phase 17 in progress; 17-02 task 1 complete (validation tests pass); awaiting human-verify checkpoint
-Last activity: 2026-03-14 — Completed 17-02 Task 1 (10 E2E validation tests: zero Redis audit, dedup E2E, SSE E2E)
+Phase: 17 (2/2 plans complete — milestone DONE)
+Status: COMPLETE — all phases done, v1.2 Redis Elimination milestone delivered
+Last activity: 2026-03-14 — Completed 17-02 (full E2E validation: 321 tests pass, VALID-01/02/03 confirmed live)
 
 ```
-Progress: [█████████░] 93% (9/10 plans complete — Phase 14: 4/4, Phase 15: 2/2, Phase 16: 2/2, Phase 17: 1/2)
+Progress: [██████████] 100% (10/10 plans complete — Phase 14: 4/4, Phase 15: 2/2, Phase 16: 2/2, Phase 17: 2/2)
 ```
 
 ## Phase Map
@@ -41,7 +41,7 @@ Progress: [█████████░] 93% (9/10 plans complete — Phase 14
 | 14 | PostgreSQL Data Stores | DSTORE-01..06 | Complete |
 | 15 | Pub/Sub Migration | PUBSUB-01..02 | Complete |
 | 16 | Task Queue Migration | TQUEUE-01..03 | Complete |
-| 17 | Cleanup + Validation | INFRA-01..04, VALID-01..03 | In progress (1/2 plans done) |
+| 17 | Cleanup + Validation | INFRA-01..04, VALID-01..03 | Complete |
 
 ## Performance Metrics
 
@@ -60,7 +60,7 @@ Progress: [█████████░] 93% (9/10 plans complete — Phase 14
 | Phase 16-task-queue-migration P01 | 13 | 2 tasks | 15 files |
 | Phase 16-task-queue-migration P02 | 15 | 2 tasks | 1 files |
 | Phase 17-cleanup-validation P01 | 5 | 2 tasks | 9 files |
-| Phase 17-cleanup-validation P02 | 15 | 1/2 tasks | 1 files (checkpoint) |
+| Phase 17-cleanup-validation P02 | 20 | 2 tasks | 1 files |
 
 ## Accumulated Context
 
@@ -136,9 +136,9 @@ Progress: [█████████░] 93% (9/10 plans complete — Phase 14
 
 ## Session Continuity
 
-Last session: 2026-03-14T09:40:59.545Z
-Stopped at: Checkpoint reached: 17-02 Task 2 (human-verify)
-Resume: Plan Phase 17 (Cleanup + Validation — Redis removal, TTL cleanup, curl validation)
+Last session: 2026-03-14T09:55:00Z
+Stopped at: Completed 17-02-PLAN.md — v1.2 Redis Elimination milestone complete
+Resume: N/A — v1.2 milestone fully delivered
 
 ### Quick Tasks Completed
 
