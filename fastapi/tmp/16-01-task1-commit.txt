@@ -1,0 +1,9 @@
+feat(16-01): install procrastinate and create procrastinate_app.py
+
+- Replace celery[redis]>=5.4.0 and redis>=5.0.0 with procrastinate[psycopg]>=3.0.0 in pyproject.toml
+- Remove fakeredis>=2.21.0 from dev-dependencies (no longer needed)
+- Run uv lock && uv sync to install procrastinate 3.7.2 with psycopg3 connector
+- Create fastapi/procrastinate_app.py with PsycopgConnector and all 5 task import_paths
+- DSN helper strips postgresql+asyncpg:// prefix for psycopg3 compatibility
+
+author: Tin Dang
