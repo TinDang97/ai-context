@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.2
 milestone_name: Redis Elimination
 status: planning
-stopped_at: Completed 16-01-PLAN.md
-last_updated: "2026-03-14T09:00:23.787Z"
-last_activity: 2026-03-14 — Completed 14-04 (Assist pipeline cache, context card, SSE reconnect replay migrated from Redis to pg_cache)
+stopped_at: Completed 16-02-PLAN.md
+last_updated: "2026-03-14T09:07:54.810Z"
+last_activity: 2026-03-14 — Completed 16-01 (Celery → Procrastinate migration for all 5 task files)
 progress:
   total_phases: 4
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 8
-  completed_plans: 7
-  percent: 100
+  completed_plans: 8
+  percent: 92
 ---
 
 # Project State
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-03-14)
 ## Current Position
 
 Milestone: v1.2 Redis Elimination
-Phase: 16 (1/1 plan complete — 16-01 done)
-Status: Phase 16 Plan 01 complete; ready for Phase 16 Plan 02 or Phase 17 planning
-Last activity: 2026-03-14 — Completed 16-01 (Celery → Procrastinate migration for all 5 task files)
+Phase: 16 (2/2 plans complete — 16-01, 16-02 done)
+Status: Phase 16 complete; ready for Phase 17 planning (Cleanup + Validation — Redis removal, TTL cleanup, curl validation)
+Last activity: 2026-03-14 — Completed 16-02 (docker-compose Procrastinate worker, confirmed all test migrations)
 
 ```
 Progress: [█████████░] 92% (7/8 plans complete — Phase 14: 4/4, Phase 15: 2/2, Phase 16: 1/1+, Phase 17: 0/1)
@@ -58,6 +58,7 @@ Progress: [█████████░] 92% (7/8 plans complete — Phase 14:
 | Phase 15-pub-sub-migration P01 | 20 | 2 tasks | 5 files |
 | Phase 15-pub-sub-migration P02 | 6 | 2 tasks | 8 files |
 | Phase 16-task-queue-migration P01 | 13 | 2 tasks | 15 files |
+| Phase 16-task-queue-migration P02 | 15 | 2 tasks | 1 files |
 
 ## Accumulated Context
 
@@ -95,6 +96,8 @@ Progress: [█████████░] 92% (7/8 plans complete — Phase 14:
 - [16-01] Lazy in-function cross-task import (from tasks.extraction import extract_conversation inside _run_trigger) — prevents circular imports at module load time
 - [16-01] Patch defining module in tests (tasks.crm.enrich_crm_contact not tasks.extraction.enrich_crm_contact) — lazy imports require patching where the object is defined
 - [16-01] Per-invocation asyncpg.connect() retained in tasks/assist.py — Procrastinate workers still don't share FastAPI app.state.pg_listener
+- [16-02] Redis service retained in docker-compose — Chatwoot (chatwoot + chatwoot-sidekiq) still requires it; full removal is Phase 17 scope (INFRA-01)
+- [16-02] Single Procrastinate worker covers all 4 queues (ingest, extraction, assist, crm) — simpler operational model than 3 separate Celery workers
 
 ### Migration Step to Phase Mapping
 
@@ -126,8 +129,8 @@ Progress: [█████████░] 92% (7/8 plans complete — Phase 14:
 
 ## Session Continuity
 
-Last session: 2026-03-14T09:00:23.786Z
-Stopped at: Completed 16-01-PLAN.md
+Last session: 2026-03-14T09:07:54.808Z
+Stopped at: Completed 16-02-PLAN.md
 Resume: Plan Phase 17 (Cleanup + Validation — Redis removal, TTL cleanup, curl validation)
 
 ### Quick Tasks Completed
