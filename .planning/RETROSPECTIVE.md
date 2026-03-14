@@ -51,6 +51,55 @@
 
 ---
 
+## Milestone: v1.1 — Platform-Agnostic Dashboard
+
+**Shipped:** 2026-03-14
+**Phases:** 5 | **Plans:** 10 | **Commits:** 43
+
+### What Was Built
+- Service rename (fastapi→aictx, widget→dashboard) across all config files
+- Alembic migration infrastructure + INTEGER→TEXT migration for platform-agnostic IDs
+- Generic webhook envelope schema with Chatwoot adapter and platform-agnostic ingest endpoint
+- Langflow webhook trigger + secured callback endpoint (infrastructure ready, dispatch deferred)
+- Standalone Next.js dashboard with conversation list, SSE assist panel, and role navigation
+- Manager analytics with volume/sentiment charts (Recharts), 30s polling, nginx proxy
+
+### What Worked
+- Phase 13 (gap closure) pattern — running milestone audit before completion caught nginx proxy gap, stale type annotations, and orphan files that would have shipped as latent bugs
+- Controlled/uncontrolled hook pattern (useAssistStream) — clean separation of postMessage widget mode vs. controlled dashboard mode with a single hook
+- str() at boundary pattern — converting IDs to strings at the webhook/router boundary kept all downstream code uniform
+- Parallel phase execution — Phase 11 ran independently of Phase 10 since dashboard didn't need Langflow integration
+- TDD for every plan — failing tests first consistently caught mismatches before implementation
+
+### What Was Inefficient
+- Phase 10 plans had unchecked `[ ]` boxes in ROADMAP.md plan lists despite being complete — visual inconsistency between ROADMAP and actual disk state
+- STATE.md progress percentage showed 31% when all 10/10 plans were complete — automated tracking didn't update correctly
+- Langflow trigger task was fully built (Phase 10-03) but has no production caller — effort that ships as infrastructure-only with no immediate user value
+- Nyquist validation remained partial across all 5 phases (all `nyquist_compliant: false`) — same pattern as v1.0
+- REQUIREMENTS.md coverage counter was stale (showed "Pending: 1" when traceability table showed all Complete)
+
+### Patterns Established
+- GenericWebhookEvent as canonical event envelope — all platform adapters produce this model
+- Alembic sync engine pattern for migrations (strips async prefixes from connection URLs)
+- Correlation ID stored in Redis BEFORE HTTP POST — prevents race condition on fast callbacks
+- useConversationList error retention — keeps last known state on transient network errors
+- cancelledRef pattern (not boolean closure) for polling hooks — consistent with useAssistStream
+- ResizeObserver mock in vitest.setup.ts for Recharts testing in jsdom
+
+### Key Lessons
+1. Run milestone audit early — Phase 13 only existed because the audit found gaps; without it, analytics would have been unreachable through nginx
+2. Deferred work should be explicitly tracked in tech debt, not silently assumed — Langflow dispatch deferral was intentional but could be mistaken for incomplete work
+3. STATE.md and ROADMAP.md checkbox state need better automation — manual tracking drifted from reality in both v1.0 and v1.1
+4. The gap-closure phase pattern works well — a short final phase to fix audit findings keeps main phases focused and clean
+5. Type boundary conversions (str() at webhook boundary, String() at postMessage boundary) are cleaner than propagating type changes through every layer
+
+### Cost Observations
+- Model mix: Primarily opus for planning/execution, sonnet for sub-agents
+- Sessions: ~10 across 5 phases
+- Notable: 2-day execution for 5 phases / 10 plans / 43 commits — consistent throughput with v1.0
+
+---
+
 ## Cross-Milestone Trends
 
 ### Process Evolution
@@ -58,14 +107,19 @@
 | Milestone | Commits | Phases | Key Change |
 |-----------|---------|--------|------------|
 | v1.0 | 109 | 8 | Initial process — GSD workflow with phase/plan/summary/verification cycle |
+| v1.1 | 43 | 5 | Gap-closure phase pattern; milestone audit before completion catches integration gaps |
 
 ### Cumulative Quality
 
 | Milestone | Requirements | Satisfied | Tech Debt Items |
 |-----------|-------------|-----------|-----------------|
 | v1.0 | 19 | 19 (100%) | 6 |
+| v1.1 | 14 | 14 (100%) | 7 |
 
 ### Top Lessons (Verified Across Milestones)
 
 1. Spike integration assumptions before building dependent phases
 2. Integration tests across service boundaries should run continuously, not only at audit time
+3. Run milestone audit before completion — both v1.0 and v1.1 found gaps that required additional phases
+4. STATE.md/ROADMAP.md automated tracking needs improvement — progress drift occurred in both milestones
+5. Type boundary conversions at system edges are cleaner than deep propagation

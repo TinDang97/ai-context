@@ -8,17 +8,6 @@ An open-source, self-hosted customer intelligence platform that extracts and syn
 
 An agent handling any conversation instantly knows who the customer is, what they feel, and what to do next — regardless of which omnichannel platform they use.
 
-## Current Milestone: v1.1 Platform-Agnostic Dashboard
-
-**Goal:** Decouple from Chatwoot, make Langflow the webhook-triggered analysis engine, and build a standalone Next.js dashboard for both agent assist and manager analytics.
-
-**Target features:**
-- Rename FastAPI backend to aictx
-- Generic webhook ingestion with platform-agnostic schema
-- Langflow webhook trigger integration (internal webhook pattern)
-- Standalone Next.js dashboard (agent workspace + manager analytics)
-- Replace Chatwoot sidebar widget with dashboard
-
 ## Requirements
 
 ### Validated
@@ -42,43 +31,55 @@ An agent handling any conversation instantly knows who the customer is, what the
 - ✓ CRM-01: Twenty CRM contact enrichment after conversation — v1.0
 - ✓ CRM-02: Chatwoot-to-CRM conversation linking — v1.0
 - ✓ CRM-03: Background CRM enrichment (non-blocking) — v1.0
+- ✓ RENAME-01: Rename FastAPI backend service to aictx — v1.1
+- ✓ RENAME-02: Rename widget service to dashboard — v1.1
+- ✓ RENAME-03: Migrate conversation_id/contact_id INTEGER→TEXT — v1.1
+- ✓ HOOK-01: Generic webhook envelope schema — v1.1
+- ✓ HOOK-02: Generic webhook ingest endpoint — v1.1
+- ✓ HOOK-03: Chatwoot webhook adapter — v1.1
+- ✓ HOOK-04: Langflow webhook trigger — v1.1
+- ✓ HOOK-05: Langflow result callback endpoint — v1.1
+- ✓ HOOK-06: Callback security via Bearer token — v1.1
+- ✓ DASH-01: Agent workspace conversation list — v1.1
+- ✓ DASH-02: Agent workspace assist panel via SSE — v1.1
+- ✓ DASH-03: Manager analytics volume/sentiment views — v1.1
+- ✓ DASH-04: Role-based navigation toggle — v1.1
+- ✓ DASH-05: Graceful degradation indicator — v1.1
 
 ### Active
 
-- [ ] RENAME-01: Rename FastAPI backend directory and service to aictx
-- [ ] WEBHOOK-01: Generic webhook endpoint with platform-agnostic schema
-- [ ] WEBHOOK-02: Langflow webhook trigger (aictx → Langflow via internal webhook)
-- [ ] WEBHOOK-03: Langflow result callback (Langflow → aictx via internal webhook)
-- [ ] DASH-01: Standalone Next.js dashboard with agent workspace
-- [ ] DASH-02: Manager analytics views (trends, sentiment, volumes)
-- [ ] DASH-03: Real-time assist in dashboard (context cards, suggestions, actions)
+(None — planning next milestone)
 
 ### Out of Scope
 
-- Platform-specific adapters (Zendesk, Intercom, etc.) — generic schema first, adapters in future milestones
+- Platform-specific adapters (Zendesk, Intercom, etc.) — generic schema first, adapters when adopter demand exists
 - Video call ingestion — high complexity, deferred
 - Proprietary CRM integrations (HubSpot, Salesforce) — open-source first
 - Cloud/SaaS hosted version — self-hosted only, data sovereignty is core value
 - Real-time voice streaming (sub-second) — Gemini Audio batch sufficient
+- Dashboard authentication / SSO — own milestone; network isolation sufficient for v1.1 self-hosted
+- Real-time WebSocket metrics — 30s polling sufficient for self-hosted single-tenant
 
 ## Context
 
-Shipped v1.0 MVP with ~109K LOC across Python and TypeScript.
+Shipped v1.1 Platform-Agnostic Dashboard with ~105K LOC across Python and TypeScript.
 
 **Tech stack:**
 - **Backend (aictx):** FastAPI + Celery (4 worker types: ingest, extraction, assist, crm) + PostgreSQL + Redis
-- **Frontend:** Next.js 15 (App Router, standalone Docker build) + shadcn/ui + Tailwind CSS
+- **Frontend:** Next.js 15 (App Router, standalone Docker build) + shadcn/ui + Tailwind CSS + Recharts
 - **AI:** Gemini 2.5 Flash (extraction, voice transcription) + Claude Sonnet 4.6 (agent assist)
-- **Infrastructure:** Docker Compose, Nginx reverse proxy, Langflow (webhook-triggered analysis flows)
+- **Infrastructure:** Docker Compose, Nginx reverse proxy, Langflow (webhook-triggered analysis flows), Alembic (migrations)
 - **Observability:** Langfuse tracing (optional)
 - **CRM:** Twenty CRM (REST API integration)
 
-**v1.1 architecture shift:**
-- Langflow moves from pull-based (`/api/v1/run/`) to push-based (webhook trigger)
-- aictx receives generic webhooks, normalizes, triggers Langflow, receives results back
-- Standalone dashboard replaces embedded Chatwoot widget
+**v1.1 shipped:**
+- Platform-agnostic webhook ingestion (generic schema + Chatwoot adapter)
+- Langflow webhook trigger + callback (infrastructure ready, dispatch deferred)
+- Standalone Next.js dashboard with agent assist + manager analytics
+- conversation_id/contact_id migrated to TEXT for platform-agnostic IDs
 
-**Known tech debt (6 items):** No auth on assist endpoints, iframe hydration timing, widget depends_on missing, setup guide date placeholder, proposal slide 24 placeholder, implicit SSE proxy_buffering.
+**Known tech debt (13 items total across v1.0 + v1.1):**
+See MILESTONES.md for per-milestone breakdown.
 
 ## Constraints
 
@@ -101,11 +102,15 @@ Shipped v1.0 MVP with ~109K LOC across Python and TypeScript.
 | Redis pub/sub for SSE streaming | Low-latency assist delivery to widget | ✓ Good — p95 < 3s achieved |
 | Celery queue isolation (ingest/extraction/assist/crm) | Prevent CRM writes from blocking real-time assist | ✓ Good — background enrichment never delays assist |
 | Infrastructure-as-code tests | Parse config files directly, no running stack | ✓ Good — catches drift in CI |
-| No auth on assist endpoints (v1.0) | Network-level isolation sufficient for v1 | ⚠️ Revisit — add in v1.1 |
-| Rename backend to aictx | Better reflects platform identity vs generic "fastapi" | — Pending |
-| Langflow webhook trigger (Option 1) | Push-based: aictx triggers Langflow via internal webhook, Langflow calls back | — Pending |
-| Generic webhook schema | Platform-agnostic ingestion — adapters normalize to common format | — Pending |
-| Replace Chatwoot widget with standalone dashboard | Single app for agent workspace + manager analytics | — Pending |
+| No auth on assist endpoints (v1.0) | Network-level isolation sufficient for v1 | ⚠️ Revisit — add in future milestone |
+| Rename backend to aictx | Better reflects platform identity vs generic "fastapi" | ✓ Good — clean rename, zero breakage |
+| Langflow webhook trigger (push-based) | aictx triggers Langflow via internal webhook, Langflow calls back | ✓ Good — infrastructure ready, dispatch deferred until flow format confirmed |
+| Generic webhook schema | Platform-agnostic ingestion — adapters normalize to common format | ✓ Good — Chatwoot adapter proven, extensible to other platforms |
+| Replace Chatwoot widget with standalone dashboard | Single app for agent workspace + manager analytics | ✓ Good — dashboard serves both roles with view toggle |
+| Alembic for migrations | Standard SQLAlchemy migration tool, sync engine for migration connections | ✓ Good — INTEGER→TEXT migration clean |
+| str() at webhook boundary | Single conversion point for Chatwoot int IDs at router level | ✓ Good — minimal blast radius |
+| Mock async_session in analytics tests | Avoid dead production code (no SQLite fallback) | ✓ Good — clean test isolation |
+| 30s polling for analytics | Sufficient for self-hosted single-tenant; no WebSocket complexity | ✓ Good — simple and effective |
 
 ---
-*Last updated: 2026-03-13 after v1.1 milestone started*
+*Last updated: 2026-03-14 after v1.1 milestone*

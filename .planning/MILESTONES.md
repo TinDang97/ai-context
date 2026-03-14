@@ -1,5 +1,41 @@
 # Milestones
 
+## v1.1 Platform-Agnostic Dashboard (Shipped: 2026-03-14)
+
+**Phases:** 5 phases (9-13), 10 plans
+**Commits:** 43
+**Files modified:** 107 (11,915 insertions, 257 deletions)
+**Lines of code:** ~105K (Python + TypeScript)
+**Timeline:** 2 days (2026-03-12 → 2026-03-14)
+**Git range:** feat(09-01) → feat(13-01)
+**Requirements:** 14/14 satisfied
+
+**Key accomplishments:**
+1. Renamed Docker services to aictx/dashboard — platform identity established across all config files
+2. Alembic initialized, conversation_id/contact_id migrated INTEGER→TEXT for platform-agnostic IDs
+3. Generic webhook envelope schema + POST /api/v1/webhooks/ingest endpoint with Chatwoot adapter
+4. Langflow webhook trigger + secured callback endpoint with Bearer token auth and correlation ID tracking
+5. Standalone Next.js dashboard with conversation list, SSE assist panel, and agent/manager role navigation
+6. Manager analytics with volume/sentiment charts (Recharts), 30s polling, and nginx proxy wiring
+
+**Delivered:** Platform-agnostic customer intelligence dashboard — agents and managers use a standalone Next.js app to view conversations, receive AI-assisted context, and track analytics, decoupled from Chatwoot via a generic webhook schema.
+
+**Known Tech Debt (7 items):**
+- trigger_langflow_flow task exists but never dispatched from production code (Phase 10)
+- contact_id: int annotations remain in tasks/assist.py and assist_service.py (Phase 10, deferred)
+- Langflow callback downstream dispatch deferred — result stored but not acted upon (Phase 10)
+- 6 human verification items pending for dashboard visual checks (Phase 11)
+- TypeScript channel_history.conversation_id: number should be string (Phase 11)
+- Nyquist validation partial across all 5 phases
+- REQUIREMENTS.md coverage counter stale (Phase 13)
+
+**Archives:**
+- `milestones/v1.1-ROADMAP.md`
+- `milestones/v1.1-REQUIREMENTS.md`
+- `milestones/v1.1-MILESTONE-AUDIT.md`
+
+---
+
 ## v1.0 MVP (Shipped: 2026-03-13)
 
 **Phases:** 8 phases (1-8), 20 plans
