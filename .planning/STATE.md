@@ -4,8 +4,8 @@ milestone: v1.2
 milestone_name: Redis Elimination
 status: planning
 stopped_at: Completed 16-02-PLAN.md
-last_updated: "2026-03-14T09:07:54.810Z"
-last_activity: 2026-03-14 — Completed 16-01 (Celery → Procrastinate migration for all 5 task files)
+last_updated: "2026-03-14T09:11:56.650Z"
+last_activity: 2026-03-14 — Completed 16-02 (docker-compose Procrastinate worker, confirmed all test migrations)
 progress:
   total_phases: 4
   completed_phases: 3

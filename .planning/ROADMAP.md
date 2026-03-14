@@ -125,5 +125,5 @@ Plans:
 | 13. Nginx & Integration Fixes | v1.1 | 1/1 | Complete | 2026-03-14 |
 | 14. PostgreSQL Data Stores | 4/4 | Complete    | 2026-03-14 | - |
 | 15. Pub/Sub Migration | 2/2 | Complete    | 2026-03-14 | - |
-| 16. Task Queue Migration | 2/2 | Complete   | 2026-03-14 | - |
+| 16. Task Queue Migration | 2/2 | Complete    | 2026-03-14 | - |
 | 17. Cleanup + Validation | v1.2 | 0/? | Not started | - |
