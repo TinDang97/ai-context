@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.2
 milestone_name: Redis Elimination
 status: executing
-stopped_at: Completed 14-03-PLAN.md
-last_updated: "2026-03-14T06:32:15Z"
-last_activity: "2026-03-14 — Completed 14-03 (Webhook dedup, CRM dedup, Langflow correlation migrated to PostgreSQL; 4 files have zero Redis imports)"
+stopped_at: Completed 14-04-PLAN.md
+last_updated: "2026-03-14T06:44:41.407Z"
+last_activity: 2026-03-14 — Completed 14-04 (Assist pipeline cache, context card, SSE reconnect replay migrated from Redis to pg_cache)
 progress:
   total_phases: 4
-  completed_phases: 0
+  completed_phases: 1
   total_plans: 4
-  completed_plans: 3
-  percent: 75
+  completed_plans: 4
+  percent: 88
 ---
 
 # Project State
@@ -26,12 +26,12 @@ See: .planning/PROJECT.md (updated 2026-03-14)
 ## Current Position
 
 Milestone: v1.2 Redis Elimination
-Phase: 14 (in progress — 3/4 plans complete)
-Status: Executing Phase 14 plans
-Last activity: 2026-03-14 — Completed 14-03 (Webhook dedup, CRM dedup, Langflow correlation migrated to PostgreSQL)
+Phase: 14 (complete — 4/4 plans complete)
+Status: Phase 14 complete; ready for Phase 15 planning
+Last activity: 2026-03-14 — Completed 14-04 (Assist pipeline cache, context card, SSE reconnect replay migrated from Redis to pg_cache)
 
 ```
-Progress: [█████████░] 88% (7/8 plans across all phases)
+Progress: [██████████] 100% (8/8 plans across all phases)
 ```
 
 ## Phase Map
@@ -54,6 +54,7 @@ Progress: [█████████░] 88% (7/8 plans across all phases)
 | Phase 14-postgresql-data-stores P14-01 | 4 | 2 tasks | 6 files |
 | Phase 14-postgresql-data-stores P02 | 7 | 2 tasks | 7 files |
 | Phase 14-postgresql-data-stores P03 | 8 | 2 tasks | 10 files |
+| Phase 14-postgresql-data-stores P04 | 7 | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -76,6 +77,9 @@ Progress: [█████████░] 88% (7/8 plans across all phases)
 - [14-03] CRM dedup reuses WebhookDedup table with 'crm:enriched:' prefix — no dedicated table needed (YAGNI)
 - [14-03] Langflow callback uses SELECT then DELETE (not DELETE RETURNING) for SQLite test compatibility
 - [14-03] Redis retained in webhooks.py only for conversation_resolved pub/sub publish — Phase 15 scope
+- [14-04] run_assist_pipeline removes redis_client param; reads ConversationBuffer via SELECT not LRANGE
+- [14-04] assist_event_generator accepts optional session param; None disables pg_cache reconnect replay (backward compat)
+- [14-04] async_session imported at module level in tasks/assist.py for test patchability (not inside _run_assist)
 
 ### Migration Step to Phase Mapping
 
@@ -107,9 +111,9 @@ Progress: [█████████░] 88% (7/8 plans across all phases)
 
 ## Session Continuity
 
-Last session: 2026-03-14T06:32:15Z
-Stopped at: Completed 14-03-PLAN.md
-Resume: Execute 14-04-PLAN.md (remaining Phase 14 plans)
+Last session: 2026-03-14T06:44:41.404Z
+Stopped at: Completed 14-04-PLAN.md
+Resume: Plan Phase 15 (Pub/Sub Migration — assist pub/sub and conversation_resolved Redis publish)
 
 ### Quick Tasks Completed
 
