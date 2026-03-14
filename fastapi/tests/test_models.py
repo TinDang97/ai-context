@@ -235,9 +235,9 @@ class TestProcrastinateApp:
         from procrastinate_app import app
         assert app is not None
 
-    def test_procrastinate_app_has_five_import_paths(self):
+    def test_procrastinate_app_has_six_import_paths(self):
         from procrastinate_app import app
-        assert len(app.import_paths) == 5
+        assert len(app.import_paths) == 6
 
     def test_procrastinate_app_has_ingest_import_path(self):
         from procrastinate_app import app
