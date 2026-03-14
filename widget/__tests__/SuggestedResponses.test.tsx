@@ -43,7 +43,7 @@ describe("SuggestedResponses", () => {
     const firstCard = screen.getByText("I understand your concern").closest("[data-testid='response-card']");
     fireEvent.click(firstCard!);
     await waitFor(() => {
-      expect(screen.getByText("Copied!")).toBeInTheDocument();
+      expect(screen.getByText("Copied")).toBeInTheDocument();
     });
   });
 });

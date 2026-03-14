@@ -1,6 +1,5 @@
 "use client";
 
-import { cn } from "@/lib/utils";
 import type { AssistState } from "@/lib/types";
 import { DegradedBanner } from "@/components/DegradedBanner";
 import { ContextCard } from "@/components/ContextCard";
@@ -28,7 +27,7 @@ export function AssistPanel({ state }: AssistPanelProps) {
 
   if ((status === "connecting" || status === "degraded" || status === "stale") && !contextCard && !assistData) {
     return (
-      <div className="flex flex-col gap-4 p-4">
+      <div className="flex flex-col gap-4 p-5 max-w-3xl mx-auto">
         <DegradedBanner status={status} />
         {status === "connecting" ? (
           <SkeletonPanel />
@@ -44,32 +43,46 @@ export function AssistPanel({ state }: AssistPanelProps) {
   }
 
   return (
-    <div
-      className={cn(
-        "flex flex-col gap-4 p-4 overflow-y-auto transition-opacity duration-300"
-      )}
-    >
+    <div className="flex flex-col gap-6 p-5 max-w-3xl mx-auto overflow-y-auto transition-opacity duration-300">
       <DegradedBanner status={status} />
 
       {contextCard && (
-        <ContextCard data={contextCard} stale={isStale} />
+        <section>
+          <h3 className="section-label">Customer Context</h3>
+          <ContextCard data={contextCard} stale={isStale} />
+        </section>
       )}
 
       {assistData ? (
         <>
-          <SentimentBadge sentiment={assistData.sentiment} stale={isStale} />
-          <SuggestedResponses
-            responses={assistData.suggested_responses}
-            stale={isStale}
-          />
-          <NextBestActions
-            actions={assistData.next_best_actions}
-            stale={isStale}
-          />
-          <ConversationSummary
-            summary={assistData.conversation_summary}
-            stale={isStale}
-          />
+          <section>
+            <h3 className="section-label">Current Sentiment</h3>
+            <SentimentBadge sentiment={assistData.sentiment} stale={isStale} />
+          </section>
+
+          <section>
+            <h3 className="section-label">Suggested Responses</h3>
+            <SuggestedResponses
+              responses={assistData.suggested_responses}
+              stale={isStale}
+            />
+          </section>
+
+          <section>
+            <h3 className="section-label">Recommended Actions</h3>
+            <NextBestActions
+              actions={assistData.next_best_actions}
+              stale={isStale}
+            />
+          </section>
+
+          <section>
+            <h3 className="section-label">Conversation Summary</h3>
+            <ConversationSummary
+              summary={assistData.conversation_summary}
+              stale={isStale}
+            />
+          </section>
         </>
       ) : (
         <SkeletonPanel />

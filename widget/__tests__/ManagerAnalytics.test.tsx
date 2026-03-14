@@ -44,21 +44,21 @@ describe("ManagerAnalytics", () => {
   it("renders two range buttons and clicking Last 30 days updates aria-pressed", async () => {
     await renderManagerAnalytics();
 
-    const btn7d = screen.getByRole("button", { name: "Last 7 days" });
-    const btn30d = screen.getByRole("button", { name: "Last 30 days" });
+    const btn7d = screen.getByRole("tab", { name: "Last 7 days" });
+    const btn30d = screen.getByRole("tab", { name: "Last 30 days" });
 
     expect(btn7d).toBeInTheDocument();
     expect(btn30d).toBeInTheDocument();
 
     // Initially "Last 7 days" is active
-    expect(btn7d).toHaveAttribute("aria-pressed", "true");
-    expect(btn30d).toHaveAttribute("aria-pressed", "false");
+    expect(btn7d).toHaveAttribute("aria-selected", "true");
+    expect(btn30d).toHaveAttribute("aria-selected", "false");
 
     // Click "Last 30 days"
     fireEvent.click(btn30d);
 
-    expect(btn30d).toHaveAttribute("aria-pressed", "true");
-    expect(btn7d).toHaveAttribute("aria-pressed", "false");
+    expect(btn30d).toHaveAttribute("aria-selected", "true");
+    expect(btn7d).toHaveAttribute("aria-selected", "false");
   });
 
   it("shows loading indicator when loading=true", async () => {

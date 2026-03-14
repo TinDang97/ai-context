@@ -1,7 +1,6 @@
 "use client";
 
 import { cn } from "@/lib/utils";
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import type { NextBestAction } from "@/lib/types";
 
@@ -10,38 +9,33 @@ interface NextBestActionsProps {
   stale: boolean;
 }
 
-const priorityVariant: Record<
-  NextBestAction["priority"],
-  "destructive" | "default" | "outline"
-> = {
-  high: "destructive",
-  medium: "default",
-  low: "outline",
+const priorityColors: Record<NextBestAction["priority"], string> = {
+  high: "bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-500/10 dark:text-orange-400 dark:border-orange-500/20",
+  medium: "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:border-blue-500/20",
+  low: "bg-muted text-muted-foreground border-border",
+};
+
+const priorityDotColors: Record<NextBestAction["priority"], string> = {
+  high: "bg-orange-500 dark:bg-orange-400",
+  medium: "bg-blue-500 dark:bg-blue-400",
+  low: "bg-muted-foreground/40",
 };
 
 export function NextBestActions({ actions, stale }: NextBestActionsProps) {
   return (
-    <Card className={cn(stale && "opacity-60")}>
-      <CardHeader>
-        <CardTitle>Next Best Actions</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <ul className="space-y-3">
-          {actions.map((action, idx) => (
-            <li key={idx} className="flex items-start gap-2">
-              <div className="flex-1">
-                <p className="text-sm font-medium">{action.action}</p>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  {action.reason}
-                </p>
-              </div>
-              <Badge variant={priorityVariant[action.priority]}>
-                {action.priority}
-              </Badge>
-            </li>
-          ))}
-        </ul>
-      </CardContent>
-    </Card>
+    <div className={cn("space-y-2", stale && "opacity-60")}>
+      {actions.map((action, idx) => (
+        <div key={idx} className="flex items-start gap-3 rounded-lg border border-border p-3">
+          <span className={cn("mt-1.5 h-2 w-2 rounded-full shrink-0", priorityDotColors[action.priority])} />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium">{action.action}</p>
+            <p className="text-xs text-muted-foreground mt-0.5">{action.reason}</p>
+          </div>
+          <Badge variant="outline" className={cn("text-[11px] shrink-0", priorityColors[action.priority])}>
+            {action.priority}
+          </Badge>
+        </div>
+      ))}
+    </div>
   );
 }

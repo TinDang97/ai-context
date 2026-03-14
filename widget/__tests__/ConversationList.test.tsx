@@ -63,10 +63,9 @@ describe("ConversationList", () => {
 
   it("selected item has aria-selected or distinct class", () => {
     render(<ConversationList selectedId="1" onSelect={vi.fn()} />);
-    const items = screen.getAllByRole("button");
+    const items = screen.getAllByRole("option");
     const selectedItem = items.find((el) =>
-      el.getAttribute("aria-selected") === "true" ||
-      el.className.includes("bg-accent")
+      el.getAttribute("aria-selected") === "true"
     );
     expect(selectedItem).toBeTruthy();
   });

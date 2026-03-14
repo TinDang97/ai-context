@@ -15,7 +15,7 @@ export default function DashboardPage() {
   const assistState = useAssistStream(selectedId);
 
   return (
-    <div className="flex flex-col h-screen">
+    <div className="flex flex-col h-screen bg-background">
       <NavBar view={view} onViewChange={setView} />
       <div className="flex flex-1 overflow-hidden">
         <ConversationList selectedId={selectedId} onSelect={setSelectedId} />

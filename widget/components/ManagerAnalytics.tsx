@@ -16,6 +16,8 @@ import {
   ChartLegendContent,
 } from "@/components/ui/chart";
 import type { ChartConfig } from "@/components/ui/chart";
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 import { useAnalytics } from "@/hooks/useAnalytics";
 
 const volumeConfig: ChartConfig = {
@@ -42,101 +44,85 @@ export function ManagerAnalytics() {
   const { data, loading, error } = useAnalytics(range);
 
   return (
-    <div className="p-6 space-y-6">
-      {/* Date range selector */}
-      <div className="flex gap-2">
-        <button
-          type="button"
-          aria-pressed={range === "7d"}
-          onClick={() => setRange("7d")}
-          className={`px-4 py-1.5 rounded-full text-sm font-medium transition-colors ${
-            range === "7d"
-              ? "bg-primary text-primary-foreground"
-              : "bg-muted text-muted-foreground"
-          }`}
-        >
-          Last 7 days
-        </button>
-        <button
-          type="button"
-          aria-pressed={range === "30d"}
-          onClick={() => setRange("30d")}
-          className={`px-4 py-1.5 rounded-full text-sm font-medium transition-colors ${
-            range === "30d"
-              ? "bg-primary text-primary-foreground"
-              : "bg-muted text-muted-foreground"
-          }`}
-        >
-          Last 30 days
-        </button>
+    <div className="p-6 space-y-5 max-w-5xl mx-auto">
+      {/* Date range selector -- segmented control */}
+      <div
+        role="tablist"
+        className="bg-muted rounded-lg p-0.5 inline-flex items-center gap-0.5"
+      >
+        {(["7d", "30d"] as const).map((r) => (
+          <button
+            key={r}
+            role="tab"
+            aria-selected={range === r}
+            onClick={() => setRange(r)}
+            className={cn(
+              "px-4 py-1.5 rounded-md text-sm font-medium transition-all duration-150",
+              range === r
+                ? "bg-card text-foreground shadow-sm ring-1 ring-border"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            {r === "7d" ? "Last 7 days" : "Last 30 days"}
+          </button>
+        ))}
       </div>
 
-      {/* Loading state */}
       {loading && (
         <div className="flex items-center justify-center h-32">
           <p className="text-sm text-muted-foreground">Loading analytics...</p>
         </div>
       )}
 
-      {/* Error state */}
       {!loading && error && (
         <div className="flex items-center justify-center h-32">
           <p className="text-sm text-destructive">{error}</p>
         </div>
       )}
 
-      {/* Charts — only render when data is available and not loading */}
       {!loading && !error && data && (
         <>
-          {/* Volume chart */}
-          <section>
-            <h2 className="text-base font-semibold mb-3">
-              Conversation Volume by Channel
-            </h2>
-            <ChartContainer config={volumeConfig} className="min-h-[200px] w-full">
-              <BarChart accessibilityLayer data={data.volume}>
-                <CartesianGrid vertical={false} />
-                <XAxis
-                  dataKey="date"
-                  tickLine={false}
-                  axisLine={false}
-                  tickMargin={8}
-                  tickFormatter={formatDate}
-                />
-                <YAxis tickLine={false} axisLine={false} tickMargin={8} />
-                <ChartTooltip content={<ChartTooltipContent />} />
-                <ChartLegend content={<ChartLegendContent />} />
-                <Bar dataKey="chat" stackId="a" fill="var(--color-chat)" />
-                <Bar dataKey="email" stackId="a" fill="var(--color-email)" />
-                <Bar dataKey="voice" stackId="a" fill="var(--color-voice)" />
-                <Bar dataKey="other" stackId="a" fill="var(--color-other)" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ChartContainer>
-          </section>
+          <Card>
+            <CardHeader>
+              <CardTitle>Conversation Volume by Channel</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ChartContainer config={volumeConfig} className="h-[220px] w-full">
+                <BarChart accessibilityLayer data={data.volume}>
+                  <CartesianGrid vertical={false} />
+                  <XAxis dataKey="date" tickLine={false} axisLine={false} tickMargin={8} tickFormatter={formatDate} />
+                  <YAxis tickLine={false} axisLine={false} tickMargin={8} />
+                  <ChartTooltip content={<ChartTooltipContent />} />
+                  <ChartLegend content={<ChartLegendContent />} />
+                  <Bar dataKey="chat" stackId="a" fill="var(--color-chat)" />
+                  <Bar dataKey="email" stackId="a" fill="var(--color-email)" />
+                  <Bar dataKey="voice" stackId="a" fill="var(--color-voice)" />
+                  <Bar dataKey="other" stackId="a" fill="var(--color-other)" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ChartContainer>
+            </CardContent>
+          </Card>
 
-          {/* Sentiment chart */}
-          <section>
-            <h2 className="text-base font-semibold mb-3">Sentiment Trend</h2>
-            <ChartContainer config={sentimentConfig} className="min-h-[200px] w-full">
-              <BarChart accessibilityLayer data={data.sentiment}>
-                <CartesianGrid vertical={false} />
-                <XAxis
-                  dataKey="date"
-                  tickLine={false}
-                  axisLine={false}
-                  tickMargin={8}
-                  tickFormatter={formatDate}
-                />
-                <YAxis tickLine={false} axisLine={false} tickMargin={8} />
-                <ChartTooltip content={<ChartTooltipContent />} />
-                <ChartLegend content={<ChartLegendContent />} />
-                <Bar dataKey="positive" stackId="a" fill="var(--color-positive)" />
-                <Bar dataKey="neutral" stackId="a" fill="var(--color-neutral)" />
-                <Bar dataKey="negative" stackId="a" fill="var(--color-negative)" />
-                <Bar dataKey="frustrated" stackId="a" fill="var(--color-frustrated)" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ChartContainer>
-          </section>
+          <Card>
+            <CardHeader>
+              <CardTitle>Sentiment Trend</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ChartContainer config={sentimentConfig} className="h-[220px] w-full">
+                <BarChart accessibilityLayer data={data.sentiment}>
+                  <CartesianGrid vertical={false} />
+                  <XAxis dataKey="date" tickLine={false} axisLine={false} tickMargin={8} tickFormatter={formatDate} />
+                  <YAxis tickLine={false} axisLine={false} tickMargin={8} />
+                  <ChartTooltip content={<ChartTooltipContent />} />
+                  <ChartLegend content={<ChartLegendContent />} />
+                  <Bar dataKey="positive" stackId="a" fill="var(--color-positive)" />
+                  <Bar dataKey="neutral" stackId="a" fill="var(--color-neutral)" />
+                  <Bar dataKey="negative" stackId="a" fill="var(--color-negative)" />
+                  <Bar dataKey="frustrated" stackId="a" fill="var(--color-frustrated)" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ChartContainer>
+            </CardContent>
+          </Card>
         </>
       )}
     </div>

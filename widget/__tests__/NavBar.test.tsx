@@ -23,16 +23,16 @@ describe("NavBar", () => {
     expect(onViewChange).toHaveBeenCalledWith("agent");
   });
 
-  it("active view button has aria-pressed=true", () => {
+  it("active view button has aria-selected=true", () => {
     render(<NavBar view="agent" onViewChange={vi.fn()} />);
     const agentBtn = screen.getByText("Agent").closest("button");
-    expect(agentBtn).toHaveAttribute("aria-pressed", "true");
+    expect(agentBtn).toHaveAttribute("aria-selected", "true");
     const managerBtn = screen.getByText("Manager").closest("button");
-    expect(managerBtn).toHaveAttribute("aria-pressed", "false");
+    expect(managerBtn).toHaveAttribute("aria-selected", "false");
   });
 
   it("renders the app title", () => {
     render(<NavBar view="agent" onViewChange={vi.fn()} />);
-    expect(screen.getByText("AI Context Dashboard")).toBeInTheDocument();
+    expect(screen.getByText("AI Context")).toBeInTheDocument();
   });
 });
