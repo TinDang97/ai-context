@@ -1,0 +1,14 @@
+test(17-02): add e2e validation tests confirming zero Redis dependency
+
+- TestZeroRedisImports: AST-scan of all production dirs (services/, routers/,
+  tasks/, schemas/, db/) and tests/ confirms zero redis/celery/fakeredis imports
+- TestDependencyAudit: pyproject.toml has no forbidden packages in either
+  [project].dependencies or [tool.uv].dev-dependencies
+- TestWebhookIngestionE2E: POST /api/v1/webhooks/ingest validates 200 response,
+  buffer_message_task.defer_async called with correct args, and webhook_dedup
+  row written to in-memory SQLite DB (StaticPool for cross-session visibility)
+- TestAssistSSEE2E: GET /api/v1/assist/{id}/stream validates text/event-stream
+  content-type, X-Accel-Buffering: no header, and conversation_id passed to
+  assist_event_generator — all 10 tests pass
+
+author: Tin Dang
