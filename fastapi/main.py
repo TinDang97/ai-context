@@ -5,17 +5,20 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 
+from procrastinate_app import app as procrastinate_app
 from routers import analytics, assist, conversations, langflow_callback, webhooks
 from services.pg_notify import PostgresListener
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """FastAPI lifespan: start/stop PostgresListener singleton.
+    """FastAPI lifespan: start/stop PostgresListener and Procrastinate app.
 
     PostgresListener uses a dedicated asyncpg connection (separate from SQLAlchemy pool)
     for LISTEN/NOTIFY fan-out to SSE clients. Stored as app.state.pg_listener so routers
     can access it via request.app.state.pg_listener.
+
+    Procrastinate app must be opened so routers can call defer_async() to enqueue tasks.
 
     DSN format: asyncpg requires 'postgresql://' — strip 'postgresql+asyncpg://' if present.
     """
@@ -25,7 +28,8 @@ async def lifespan(app: FastAPI):
     pg_listener = PostgresListener()
     await pg_listener.start(dsn)
     app.state.pg_listener = pg_listener
-    yield
+    async with procrastinate_app.open_async():
+        yield
     await pg_listener.stop()
 
 

@@ -107,7 +107,7 @@ services:
     build: ./fastapi
     env_file: aictx.env
     command: >
-      uv run procrastinate
+      python -m procrastinate
       --app=procrastinate_app.app
       worker
       --queues=ingest,extraction,assist,crm
