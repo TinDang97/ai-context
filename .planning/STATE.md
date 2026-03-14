@@ -2,11 +2,11 @@
 gsd_state_version: 1.0
 milestone: v1.2
 milestone_name: Redis Elimination
-status: defining_requirements
+status: roadmap_ready
 stopped_at: null
 last_updated: "2026-03-14"
 progress:
-  total_phases: 0
+  total_phases: 4
   completed_phases: 0
   total_plans: 0
   completed_plans: 0
@@ -20,19 +20,81 @@ progress:
 See: .planning/PROJECT.md (updated 2026-03-14)
 
 **Core value:** An agent handling any conversation instantly knows who the customer is, what they feel, and what to do next — regardless of which omnichannel platform they use.
-**Current focus:** v1.2 Redis Elimination — defining requirements
+**Current focus:** v1.2 Redis Elimination — roadmap defined, ready to plan Phase 14
 
 ## Current Position
 
 Milestone: v1.2 Redis Elimination
-Status: Defining requirements
-Last activity: 2026-03-14 — Milestone v1.2 started
+Phase: 14 (not started)
+Status: Roadmap ready — awaiting phase planning
+Last activity: 2026-03-14 — Roadmap created for v1.2
+
+```
+Progress: [░░░░░░░░░░░░░░░░░░░░] 0% (0/4 phases)
+```
+
+## Phase Map
+
+| Phase | Name | Requirements | Status |
+|-------|------|--------------|--------|
+| 14 | PostgreSQL Data Stores | DSTORE-01..06 | Not started |
+| 15 | Pub/Sub Migration | PUBSUB-01..02 | Not started |
+| 16 | Task Queue Migration | TQUEUE-01..03 | Not started |
+| 17 | Cleanup + Validation | INFRA-01..04, VALID-01..03 | Not started |
+
+## Performance Metrics
+
+| Metric | Value |
+|--------|-------|
+| Phases defined | 4 |
+| Requirements covered | 18/18 |
+| Plans created | 0 |
+| Plans completed | 0 |
+
+## Accumulated Context
+
+### Key Decisions
+
+- Migration is incremental — Redis stays functional through Phase 15; cutover happens in Phase 16
+- Steps 1-5 of the migration plan (data stores) are grouped into Phase 14 because they share the same dependency (Step 0 DB migration) and are all additive
+- Pub/sub (Step 6) is isolated into Phase 15 — it requires a dedicated psycopg3 connection and is architecturally the most complex single step
+- Celery → Procrastinate (Step 7) is Phase 16 — touches every task file simultaneously; must follow all data store migrations
+- Redis removal + TTL cleanup + curl validation form the terminal phase (17) — nothing to remove until Procrastinate is live
+- INFRA-01/02/03 (Redis removal) grouped with VALID-01/02/03 (curl validation) in Phase 17 because validation only makes sense after removal
+
+### Migration Step to Phase Mapping
+
+| Migration Step | Phase |
+|----------------|-------|
+| Step 0: DB migration | Phase 14 |
+| Step 1: Conversation buffer | Phase 14 |
+| Step 2: Webhook dedup | Phase 14 |
+| Step 3: Assist cache | Phase 14 |
+| Step 4: Langflow correlation | Phase 14 |
+| Step 5: CRM dedup | Phase 14 |
+| Step 6: Idle timer | Phase 14 |
+| Step 6: Assist pub/sub | Phase 15 |
+| Step 7: Celery → Procrastinate | Phase 16 |
+| Step 8: Remove Redis | Phase 17 |
+| Step 9: TTL cleanup | Phase 17 |
+
+### Tech Debt Carried from v1.1
+
+- trigger_langflow_flow task never dispatched from production code (will be migrated to Procrastinate in Phase 16)
+- contact_id: int annotations in tasks/assist.py and assist_service.py (cleanup opportunity in Phase 14 or 16)
+- Langflow callback downstream dispatch deferred (out of scope for v1.2)
+
+### Reference
+
+- Migration plan: `.planning/quick/4-step-by-step-migrate-all-to-redis-free/MIGRATION-PLAN.md`
+- Requirements: `.planning/REQUIREMENTS.md`
+- Roadmap: `.planning/ROADMAP.md`
 
 ## Session Continuity
 
 Last session: 2026-03-14
-Stopped at: Defining requirements for v1.2
-Resume file: None
+Stopped at: Roadmap created for v1.2 Redis Elimination
+Resume: Run `/gsd:plan-phase 14` to begin planning Phase 14
 
 ### Quick Tasks Completed
 

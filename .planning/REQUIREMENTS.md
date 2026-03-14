@@ -70,30 +70,30 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| DSTORE-01 | — | Pending |
-| DSTORE-02 | — | Pending |
-| DSTORE-03 | — | Pending |
-| DSTORE-04 | — | Pending |
-| DSTORE-05 | — | Pending |
-| DSTORE-06 | — | Pending |
-| PUBSUB-01 | — | Pending |
-| PUBSUB-02 | — | Pending |
-| TQUEUE-01 | — | Pending |
-| TQUEUE-02 | — | Pending |
-| TQUEUE-03 | — | Pending |
-| INFRA-01 | — | Pending |
-| INFRA-02 | — | Pending |
-| INFRA-03 | — | Pending |
-| INFRA-04 | — | Pending |
-| VALID-01 | — | Pending |
-| VALID-02 | — | Pending |
-| VALID-03 | — | Pending |
+| DSTORE-01 | Phase 14 | Pending |
+| DSTORE-02 | Phase 14 | Pending |
+| DSTORE-03 | Phase 14 | Pending |
+| DSTORE-04 | Phase 14 | Pending |
+| DSTORE-05 | Phase 14 | Pending |
+| DSTORE-06 | Phase 14 | Pending |
+| PUBSUB-01 | Phase 15 | Pending |
+| PUBSUB-02 | Phase 15 | Pending |
+| TQUEUE-01 | Phase 16 | Pending |
+| TQUEUE-02 | Phase 16 | Pending |
+| TQUEUE-03 | Phase 16 | Pending |
+| INFRA-01 | Phase 17 | Pending |
+| INFRA-02 | Phase 17 | Pending |
+| INFRA-03 | Phase 17 | Pending |
+| INFRA-04 | Phase 17 | Pending |
+| VALID-01 | Phase 17 | Pending |
+| VALID-02 | Phase 17 | Pending |
+| VALID-03 | Phase 17 | Pending |
 
 **Coverage:**
 - v1.2 requirements: 18 total
-- Mapped to phases: 0
-- Unmapped: 18
+- Mapped to phases: 18
+- Unmapped: 0
 
 ---
 *Requirements defined: 2026-03-14*
-*Last updated: 2026-03-14 after initial definition*
+*Last updated: 2026-03-14 after roadmap creation*
