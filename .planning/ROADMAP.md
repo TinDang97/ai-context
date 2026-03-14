@@ -58,7 +58,12 @@ Full details: `milestones/v1.1-ROADMAP.md`
   3. Conversation messages are buffered to and read from the `conversation_buffer` + `conversation_meta` PostgreSQL tables
   4. Assist result cache (last result, summary, context card) is written to and served from the `kv_cache` UNLOGGED table
   5. Langflow correlation IDs and results are stored in `langflow_correlation` + `langflow_result` tables; idle timer task IDs are stored in `kv_cache`
-**Plans**: TBD
+**Plans**: 4 plans
+Plans:
+- [ ] 14-01-PLAN.md — Foundation: Alembic migration, ORM models, pg_cache service, test fixtures
+- [ ] 14-02-PLAN.md — Conversation buffer + idle timer migration to PostgreSQL
+- [ ] 14-03-PLAN.md — Webhook/CRM dedup + Langflow correlation migration to PostgreSQL
+- [ ] 14-04-PLAN.md — Assist cache migration to pg_cache
 
 ### Phase 15: Pub/Sub Migration
 **Goal**: SSE assist streaming reaches connected dashboard clients via PostgreSQL LISTEN/NOTIFY — Redis pub/sub is no longer in the real-time delivery path
@@ -112,7 +117,7 @@ Full details: `milestones/v1.1-ROADMAP.md`
 | 11. Agent Workspace Dashboard | v1.1 | 3/3 | Complete | 2026-03-13 |
 | 12. Manager Analytics | v1.1 | 2/2 | Complete | 2026-03-13 |
 | 13. Nginx & Integration Fixes | v1.1 | 1/1 | Complete | 2026-03-14 |
-| 14. PostgreSQL Data Stores | v1.2 | 0/? | Not started | - |
+| 14. PostgreSQL Data Stores | v1.2 | 0/4 | Planning complete | - |
 | 15. Pub/Sub Migration | v1.2 | 0/? | Not started | - |
 | 16. Task Queue Migration | v1.2 | 0/? | Not started | - |
 | 17. Cleanup + Validation | v1.2 | 0/? | Not started | - |
