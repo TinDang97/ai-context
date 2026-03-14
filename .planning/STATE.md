@@ -35,8 +35,8 @@ Resume file: None
 
 ### Quick Tasks Completed
 
-| # | Description | Date | Commit | Directory |
-|---|-------------|------|--------|-----------|
-| 2 | what are current langflow workflow builtin? | 2026-03-14 | db2156b | [2-what-are-current-langflow-workflow-built](./quick/2-what-are-current-langflow-workflow-built/) |
-| 3 | define langflow workflow specifications | 2026-03-14 | abf1eb5 | [3-define-langflow-workflow-for-context-ai-](./quick/3-define-langflow-workflow-for-context-ai-/) |
-| 4 | step-by-step migrate all to redis-free | 2026-03-14 | 76f9c08 | [4-step-by-step-migrate-all-to-redis-free](./quick/4-step-by-step-migrate-all-to-redis-free/) |
+| # | Description | Date | Commit | Status | Directory |
+|---|-------------|------|--------|--------|-----------|
+| 2 | what are current langflow workflow builtin? | 2026-03-14 | db2156b | | [2-what-are-current-langflow-workflow-built](./quick/2-what-are-current-langflow-workflow-built/) |
+| 3 | define langflow workflow specifications | 2026-03-14 | abf1eb5 | | [3-define-langflow-workflow-for-context-ai-](./quick/3-define-langflow-workflow-for-context-ai-/) |
+| 4 | step-by-step migrate all to redis-free | 2026-03-14 | 76f9c08 | Verified | [4-step-by-step-migrate-all-to-redis-free](./quick/4-step-by-step-migrate-all-to-redis-free/) |
