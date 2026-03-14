@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.2
 milestone_name: Redis Elimination
 status: planning
-stopped_at: Completed 15-01-PLAN.md
-last_updated: "2026-03-14T08:13:16.678Z"
+stopped_at: Completed 15-02-PLAN.md
+last_updated: "2026-03-14T08:22:38.905Z"
 last_activity: 2026-03-14 — Completed 14-04 (Assist pipeline cache, context card, SSE reconnect replay migrated from Redis to pg_cache)
 progress:
   total_phases: 4
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 6
-  completed_plans: 5
+  completed_plans: 6
   percent: 100
 ---
 
@@ -56,6 +56,7 @@ Progress: [██████████] 100% (8/8 plans across all phases)
 | Phase 14-postgresql-data-stores P03 | 8 | 2 tasks | 10 files |
 | Phase 14-postgresql-data-stores P04 | 7 | 2 tasks | 10 files |
 | Phase 15-pub-sub-migration P01 | 20 | 2 tasks | 5 files |
+| Phase 15-pub-sub-migration P02 | 6 | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -85,6 +86,10 @@ Progress: [██████████] 100% (8/8 plans across all phases)
 - [15-01] _dispatch is synchronous def (not async) — asyncpg calls add_listener callbacks synchronously; put_nowait() required (not await queue.put())
 - [15-01] commit BEFORE pg_notify — INSERT must be visible to SSE reader before NOTIFY is sent (prevents None payload race condition)
 - [15-01] INSERT error AssistNotification on max retries — error events use same INSERT+NOTIFY pattern as success events
+- [15-02] assist_event_generator signature: (conversation_id, pg_listener, session, last_event_id=None) — session required for AssistNotification SELECT on every notification
+- [15-02] Channel name uses underscore: assist_{conversation_id} — PostgreSQL identifiers prohibit colons
+- [15-02] 30-second asyncio.wait_for timeout on queue.get() — return cleanly; sse-starlette ping handles browser keepalive
+- [15-02] Webhook resolution tests use FastAPI dependency override (_get_db_session → in-memory SQLite) to inject session with assist_notification table
 
 ### Migration Step to Phase Mapping
 
@@ -116,8 +121,8 @@ Progress: [██████████] 100% (8/8 plans across all phases)
 
 ## Session Continuity
 
-Last session: 2026-03-14T08:13:16.677Z
-Stopped at: Completed 15-01-PLAN.md
+Last session: 2026-03-14T08:22:38.903Z
+Stopped at: Completed 15-02-PLAN.md
 Resume: Plan Phase 15 (Pub/Sub Migration — assist pub/sub and conversation_resolved Redis publish)
 
 ### Quick Tasks Completed

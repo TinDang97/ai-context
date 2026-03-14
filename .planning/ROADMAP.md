@@ -42,7 +42,7 @@ Full details: `milestones/v1.1-ROADMAP.md`
 **Milestone Goal:** Replace all Redis usage with PostgreSQL-only alternatives — UNLOGGED tables for caching, LISTEN/NOTIFY for pub/sub, Procrastinate for task queue — ending with zero Redis services.
 
 - [x] **Phase 14: PostgreSQL Data Stores** — Alembic migration creates all replacement tables; conversation buffer, dedup, assist cache, Langflow correlation, CRM dedup, and idle timer all migrate to PostgreSQL (additive layer — Redis remains functional throughout) (completed 2026-03-14)
-- [ ] **Phase 15: Pub/Sub Migration** — PostgreSQL LISTEN/NOTIFY replaces Redis pub/sub for SSE streaming; PostgresListener fans out notifications to multiple SSE clients via asyncio queues
+- [x] **Phase 15: Pub/Sub Migration** — PostgreSQL LISTEN/NOTIFY replaces Redis pub/sub for SSE streaming; PostgresListener fans out notifications to multiple SSE clients via asyncio queues (completed 2026-03-14)
 - [ ] **Phase 16: Task Queue Migration** — Procrastinate replaces Celery as the task queue broker and backend; all 5 task files migrated; single Procrastinate worker replaces 3 Celery workers
 - [ ] **Phase 17: Cleanup + Validation** — Redis service removed from docker-compose.yml and pyproject.toml; TTL cleanup periodic task added; end-to-end curl validation confirms zero Redis dependency
 
@@ -121,6 +121,6 @@ Plans:
 | 12. Manager Analytics | v1.1 | 2/2 | Complete | 2026-03-13 |
 | 13. Nginx & Integration Fixes | v1.1 | 1/1 | Complete | 2026-03-14 |
 | 14. PostgreSQL Data Stores | 4/4 | Complete    | 2026-03-14 | - |
-| 15. Pub/Sub Migration | 1/2 | In Progress|  | - |
+| 15. Pub/Sub Migration | 2/2 | Complete   | 2026-03-14 | - |
 | 16. Task Queue Migration | v1.2 | 0/? | Not started | - |
 | 17. Cleanup + Validation | v1.2 | 0/? | Not started | - |
