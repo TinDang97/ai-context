@@ -1,0 +1,8 @@
+docs(17-02): create SUMMARY.md and update STATE.md at checkpoint
+
+- 17-02-SUMMARY.md: documents 10 passing E2E validation tests, decisions,
+  and auto-fix for SQLite cross-session visibility (StaticPool)
+- STATE.md: updated current position to checkpoint Task 2, added two key
+  decisions from 17-02 execution
+
+author: Tin Dang

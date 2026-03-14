@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.2
 milestone_name: Redis Elimination
-status: planning
-stopped_at: Completed 17-01-PLAN.md
-last_updated: "2026-03-14T09:32:53.589Z"
-last_activity: 2026-03-14 — Completed 16-02 (docker-compose Procrastinate worker, confirmed all test migrations)
+status: executing
+stopped_at: "Checkpoint reached: 17-02 Task 2 (human-verify)"
+last_updated: "2026-03-14T09:40:59.561Z"
+last_activity: 2026-03-14 — Completed 17-01 (Redis/Celery cleanup + TTL cleanup Procrastinate task)
 progress:
   total_phases: 4
-  completed_phases: 3
+  completed_phases: 4
   total_plans: 10
-  completed_plans: 9
-  percent: 92
+  completed_plans: 10
+  percent: 93
 ---
 
 # Project State
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-03-14)
 ## Current Position
 
 Milestone: v1.2 Redis Elimination
-Phase: 17 (1/2 plans complete — 17-01 done)
-Status: Phase 17 in progress; 17-01 (INFRA cleanup) complete; ready for 17-02 (curl validation)
-Last activity: 2026-03-14 — Completed 17-01 (Redis/Celery cleanup + TTL cleanup Procrastinate task)
+Phase: 17 (1/2 plans — 17-01 done; 17-02 at checkpoint Task 2)
+Status: Phase 17 in progress; 17-02 task 1 complete (validation tests pass); awaiting human-verify checkpoint
+Last activity: 2026-03-14 — Completed 17-02 Task 1 (10 E2E validation tests: zero Redis audit, dedup E2E, SSE E2E)
 
 ```
 Progress: [█████████░] 93% (9/10 plans complete — Phase 14: 4/4, Phase 15: 2/2, Phase 16: 2/2, Phase 17: 1/2)
@@ -60,6 +60,7 @@ Progress: [█████████░] 93% (9/10 plans complete — Phase 14
 | Phase 16-task-queue-migration P01 | 13 | 2 tasks | 15 files |
 | Phase 16-task-queue-migration P02 | 15 | 2 tasks | 1 files |
 | Phase 17-cleanup-validation P01 | 5 | 2 tasks | 9 files |
+| Phase 17-cleanup-validation P02 | 15 | 1/2 tasks | 1 files (checkpoint) |
 
 ## Accumulated Context
 
@@ -102,6 +103,8 @@ Progress: [█████████░] 93% (9/10 plans complete — Phase 14
 - [17-01] Python datetime arithmetic for assist_notification age cutoff — avoids SQL interval type incompatibility with SQLite in tests
 - [17-01] Reuse existing 'ingest' queue for TTL cleanup — no new queue needed (YAGNI)
 - [17-01] NULL expires_at rows in kv_cache preserved — NULL means indefinite TTL, only explicit expiry triggers deletion
+- [17-02] StaticPool + check_same_thread=False for in-memory SQLite test engine enables cross-session DB visibility; session override must commit after yield so is_duplicate flush becomes visible to verification SELECT
+- [17-02] AST import scan uses module root split (redis.asyncio → redis) to catch all submodule imports with a single set membership check
 
 ### Migration Step to Phase Mapping
 
@@ -133,8 +136,8 @@ Progress: [█████████░] 93% (9/10 plans complete — Phase 14
 
 ## Session Continuity
 
-Last session: 2026-03-14T09:32:53.587Z
-Stopped at: Completed 17-01-PLAN.md
+Last session: 2026-03-14T09:40:59.545Z
+Stopped at: Checkpoint reached: 17-02 Task 2 (human-verify)
 Resume: Plan Phase 17 (Cleanup + Validation — Redis removal, TTL cleanup, curl validation)
 
 ### Quick Tasks Completed
