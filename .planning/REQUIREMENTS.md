@@ -26,7 +26,7 @@ Requirements for Platform-Agnostic Dashboard milestone. Each maps to roadmap pha
 
 - [x] **DASH-01**: Agent workspace conversation list pane (active conversations with channel badge, sentiment indicator, last message preview)
 - [x] **DASH-02**: Agent workspace assist panel (context card, sentiment, suggested responses, next-best-actions via SSE stream)
-- [x] **DASH-03**: Manager analytics volume and sentiment trend views (conversation counts by channel/time, sentiment aggregate over 7d/30d)
+- [ ] **DASH-03**: Manager analytics volume and sentiment trend views (conversation counts by channel/time, sentiment aggregate over 7d/30d)
 - [x] **DASH-04**: Role-based navigation (agent/manager view toggle in app navigation)
 - [x] **DASH-05**: Graceful degradation indicator (stale banner when SSE drops, callback timeout detection)
 
@@ -81,14 +81,15 @@ Which phases cover which requirements. Updated during roadmap creation.
 | HOOK-06 | Phase 10 | Complete |
 | DASH-01 | Phase 11 | Complete |
 | DASH-02 | Phase 11 | Complete |
-| DASH-03 | Phase 12 | Complete |
+| DASH-03 | Phase 13 (gap closure) | Pending |
 | DASH-04 | Phase 11 | Complete |
 | DASH-05 | Phase 11 | Complete |
 
 **Coverage:**
 - v1.1 requirements: 14 total
 - Mapped to phases: 14
-- Unmapped: 0
+- Satisfied: 13
+- Pending (gap closure): 1 (DASH-03)
 
 ---
 *Requirements defined: 2026-03-13*

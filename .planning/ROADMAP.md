@@ -31,6 +31,7 @@ Full details: `milestones/v1.0-ROADMAP.md`
 - [x] **Phase 10: Generic Webhook + Langflow Integration** — Platform-agnostic webhook ingestion schema, Chatwoot adapter, and atomic Langflow trigger+callback (completed 2026-03-13)
 - [x] **Phase 11: Agent Workspace Dashboard** — Standalone Next.js dashboard with conversation list, assist panel, role navigation, and graceful degradation (completed 2026-03-13)
 - [x] **Phase 12: Manager Analytics** — Volume and sentiment trend views backed by aggregated SQL queries on existing customer profiles (completed 2026-03-13)
+- [ ] **Phase 13: Nginx & Integration Fixes** — Close audit gaps: nginx analytics proxy, conversation_id type annotations, smoke test and orphan cleanup
 
 ## Phase Details
 
@@ -95,6 +96,21 @@ Plans:
 - [ ] 12-01-PLAN.md — FastAPI analytics endpoint with volume and sentiment aggregation (DASH-03)
 - [ ] 12-02-PLAN.md — Frontend ManagerAnalytics component with Recharts charts, polling hook, and DashboardPage wiring (DASH-03)
 
+### Phase 13: Nginx & Integration Fixes
+**Goal**: Close all audit gaps — analytics requests reach FastAPI, type annotations accept non-numeric platform IDs, and infrastructure config is clean
+**Depends on**: Phase 12
+**Requirements**: DASH-03 (gap closure)
+**Gap Closure:** Closes gaps from v1.1 audit
+**Success Criteria** (what must be TRUE):
+  1. `curl http://localhost/api/v1/analytics/volume` returns 200 (proxied through nginx to aictx_app)
+  2. `conversation_id` parameters in `tasks/assist.py`, `routers/assist.py`, and `services/sse_hub.py` accept `str` type
+  3. `scripts/smoke-test-stack.sh` includes `dashboard` in SERVICES array
+  4. `fastapi.env` no longer exists on disk
+**Plans:** 0/1 plans
+
+Plans:
+- [ ] 13-01-PLAN.md — Nginx analytics proxy, conversation_id type fixes, smoke test and orphan cleanup
+
 ## Progress
 
 | Phase | Milestone | Plans Complete | Status | Completed |
@@ -111,3 +127,4 @@ Plans:
 | 10. Generic Webhook + Langflow Integration | 3/3 | Complete    | 2026-03-13 | - |
 | 11. Agent Workspace Dashboard | 3/3 | Complete    | 2026-03-13 | - |
 | 12. Manager Analytics | 2/2 | Complete    | 2026-03-13 | - |
+| 13. Nginx & Integration Fixes | v1.1 | 0/1 | Pending | - |
