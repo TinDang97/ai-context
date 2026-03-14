@@ -92,8 +92,6 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 10s
@@ -108,52 +106,16 @@ services:
   aictx-worker:
     build: ./fastapi
     env_file: aictx.env
-    command: celery -A celery_app worker -Q ingest,extraction -c 4 --loglevel=info
+    command: >
+      uv run procrastinate
+      --app=procrastinate_app.app
+      worker
+      --queues=ingest,extraction,assist,crm
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
-        condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "celery -A celery_app inspect ping || exit 1"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-      start_period: 30s
-    networks:
-      - internal
-    restart: unless-stopped
-
-  aictx-assist-worker:
-    build: ./fastapi
-    env_file: aictx.env
-    command: celery -A celery_app worker -Q assist -c 4 --loglevel=info
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "celery -A celery_app inspect ping || exit 1"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-      start_period: 30s
-    networks:
-      - internal
-    restart: unless-stopped
-
-  aictx-crm-worker:
-    build: ./fastapi
-    env_file: aictx.env
-    command: celery -A celery_app worker -Q crm -c 2 --loglevel=info
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "celery -A celery_app inspect ping || exit 1"]
+      test: ["CMD-SHELL", "ps aux | grep procrastinate | grep -v grep"]
       interval: 30s
       timeout: 10s
       retries: 5
