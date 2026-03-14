@@ -88,7 +88,10 @@ Plans:
   2. A webhook POST enqueues an ingest task visible in the `procrastinate_jobs` table; the task runs and completes without error
   3. All 5 task files (ingest, extraction, assist, crm, langflow) have zero `celery` or `redis` imports
   4. The procrastinate worker processes tasks across all queues (ingest, extraction, assist, crm) concurrently
-**Plans**: TBD
+**Plans**: 2 plans
+Plans:
+- [ ] 16-01-PLAN.md — Procrastinate foundation + all 5 task file migrations from Celery to async Procrastinate tasks
+- [ ] 16-02-PLAN.md — Webhook dispatcher migration, docker-compose worker replacement, test suite migration
 
 ### Phase 17: Cleanup + Validation
 **Goal**: Redis is fully removed from the stack — no service, no Python imports, no configuration references — and end-to-end curl tests confirm the entire migrated pipeline works
@@ -122,5 +125,5 @@ Plans:
 | 13. Nginx & Integration Fixes | v1.1 | 1/1 | Complete | 2026-03-14 |
 | 14. PostgreSQL Data Stores | 4/4 | Complete    | 2026-03-14 | - |
 | 15. Pub/Sub Migration | 2/2 | Complete    | 2026-03-14 | - |
-| 16. Task Queue Migration | v1.2 | 0/? | Not started | - |
+| 16. Task Queue Migration | v1.2 | 0/2 | Not started | - |
 | 17. Cleanup + Validation | v1.2 | 0/? | Not started | - |
