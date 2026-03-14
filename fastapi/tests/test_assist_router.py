@@ -231,6 +231,14 @@ async def test_context_card_accepts_string_conversation_id(mock_card, db_session
 @pytest.mark.asyncio
 async def test_stream_accepts_string_conversation_id():
     """GET /api/v1/assist/twilio-abc123/stream returns non-422 status for non-numeric ID."""
+    from unittest.mock import MagicMock, AsyncMock
+    import asyncio
+
+    pg_listener_mock = MagicMock()
+    pg_listener_mock.subscribe = AsyncMock(return_value=asyncio.Queue())
+    pg_listener_mock.unsubscribe = AsyncMock()
+    app.state.pg_listener = pg_listener_mock
+
     with patch("routers.assist.assist_event_generator") as mock_gen:
         # Return a minimal async generator
         async def _fake_gen(*args, **kwargs):

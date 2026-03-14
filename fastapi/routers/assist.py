@@ -5,10 +5,9 @@ Provides:
 - GET /api/v1/assist/{conversation_id}/stream  — SSE stream of assist_update events
 """
 import logging
-import os
 from contextlib import asynccontextmanager
 
-from fastapi import APIRouter, Header
+from fastapi import APIRouter, Header, Request
 from sse_starlette.sse import EventSourceResponse
 
 from services.assist_schemas import ContextCardResponse
@@ -17,8 +16,6 @@ from services.pg_cache import cache_get, cache_set
 from services.sse_hub import assist_event_generator
 
 logger = logging.getLogger(__name__)
-
-_REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379")
 
 router = APIRouter(prefix="/api/v1/assist")
 
@@ -70,29 +67,31 @@ async def get_context_card(conversation_id: str) -> ContextCardResponse:
 
 @router.get("/{conversation_id}/stream")
 async def stream_assist(
+    request: Request,
     conversation_id: str,
     last_event_id: str | None = Header(None, alias="Last-Event-ID"),
 ) -> EventSourceResponse:
     """Stream assist_update events for a conversation via Server-Sent Events.
 
-    Subscribes to the Redis pub/sub channel assist:{conversation_id} and
-    streams events to the connected agent browser. Supports reconnect via
-    the Last-Event-ID header — replays the last cached response on reconnect
-    (read from pg_cache instead of Redis).
+    Subscribes to the PostgresListener channel assist_{conversation_id} (from app.state)
+    and streams events to the connected agent browser. Supports reconnect via the
+    Last-Event-ID header — replays the last cached response on reconnect (read from pg_cache).
 
-    The X-Accel-Buffering: no header is critical — it disables Nginx proxy
-    buffering so SSE frames are flushed immediately to the browser.
+    The X-Accel-Buffering: no header is critical — it disables Nginx proxy buffering
+    so SSE frames are flushed immediately to the browser.
 
     Args:
+        request: FastAPI Request for accessing app.state.pg_listener.
         conversation_id: Chatwoot conversation ID.
         last_event_id: Value of the Last-Event-ID header sent by reconnecting clients.
 
     Returns:
-        EventSourceResponse with assist_update events from Redis pub/sub.
+        EventSourceResponse with assist_update events from PostgreSQL LISTEN/NOTIFY.
         Ping every 15s keeps the connection alive through Nginx proxy timeouts.
     """
+    pg_listener = request.app.state.pg_listener
     async with get_async_session() as session:
-        generator = assist_event_generator(conversation_id, last_event_id, _REDIS_URL, session=session)
+        generator = assist_event_generator(conversation_id, pg_listener, session, last_event_id=last_event_id)
         return EventSourceResponse(
             generator,
             ping=15,

@@ -8,14 +8,12 @@ Design constraint: ALWAYS returns 200 — never blocks upstream retry logic.
 """
 import json
 import logging
-import os
-from contextlib import asynccontextmanager
 
-import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from db.engine import async_session
+from db.models import AssistNotification
 from schemas.webhook import GenericWebhookEvent
 from services.deduplication import is_duplicate
 from services.hmac_verifier import verify_chatwoot_signature
@@ -25,8 +23,6 @@ from tasks.extraction import extract_voice_conversation
 from tasks.ingest import buffer_message_task, trigger_extraction_task
 
 logger = logging.getLogger(__name__)
-
-_REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379")
 
 router = APIRouter(prefix="/api/v1/webhooks")
 
@@ -48,34 +44,21 @@ def _find_audio_attachment(attachments: list) -> dict | None:
     return None
 
 
-@asynccontextmanager
-async def get_redis_client():
-    """Yield a short-lived async Redis client for pub/sub only (conversation_resolved close event).
-
-    Deduplication has been migrated to PostgreSQL (see services/deduplication.py).
-    Redis remains here only for the assist pub/sub publish until Phase 15.
-    """
-    client = aioredis.from_url(_REDIS_URL)
-    try:
-        yield client
-    finally:
-        await client.aclose()
-
-
-async def _dispatch_event(event: GenericWebhookEvent, db_session: AsyncSession) -> Response:
+async def _dispatch_event(event: GenericWebhookEvent, db_session: AsyncSession, request: Request) -> Response:
     """Shared dispatch function for normalized webhook events.
 
     Pipeline:
     1. Deduplicate by event_id via PostgreSQL webhook_dedup table — drop silently on duplicate.
     2. Route by event_type:
        - message_created → buffer_message_task + generate_assist (voice path if audio)
-       - conversation_resolved → trigger_extraction_task + Redis close event publish
+       - conversation_resolved → trigger_extraction_task + INSERT AssistNotification + pg_notify
 
     Always returns 200 Response.
 
     Args:
         event: Normalized GenericWebhookEvent.
-        db_session: AsyncSession for PostgreSQL-backed deduplication.
+        db_session: AsyncSession for PostgreSQL-backed deduplication and notification insert.
+        request: FastAPI Request for accessing app.state.pg_listener.
 
     Returns:
         JSON Response with {"status": "ok"} or {"status": "ignored"}.
@@ -124,11 +107,22 @@ async def _dispatch_event(event: GenericWebhookEvent, db_session: AsyncSession) 
 
     elif event.event_type == "conversation_resolved":
         trigger_extraction_task.delay(event.conversation_id, event.contact.id)
-        # Publish close event to assist pub/sub so SSE connections terminate cleanly
-        # NOTE: Redis pub/sub moves to Phase 15 (PostgreSQL LISTEN/NOTIFY)
+
+        # INSERT AssistNotification row, then pg_notify so SSE connections terminate cleanly.
+        # Commit BEFORE notify — row must be visible to SSE reader before NOTIFY is sent.
         close_event = json.dumps({"type": "close", "reason": "conversation_resolved"})
-        async with get_redis_client() as redis_client:
-            await redis_client.publish(f"assist:{event.conversation_id}", close_event)
+        notif = AssistNotification(
+            conversation_id=str(event.conversation_id),
+            payload=close_event,
+        )
+        db_session.add(notif)
+        await db_session.flush()
+        row_id = notif.id
+        await db_session.commit()
+
+        pg_listener = request.app.state.pg_listener
+        await pg_listener.notify(f"assist_{event.conversation_id}", str(row_id))
+
         return Response(content='{"status":"ok"}', media_type="application/json")
 
     else:
@@ -143,6 +137,7 @@ async def _get_db_session() -> AsyncSession:
 
 @router.post("/ingest")
 async def receive_generic_webhook(
+    request: Request,
     event: GenericWebhookEvent,
     session: AsyncSession = Depends(_get_db_session),
 ) -> Response:
@@ -151,7 +146,7 @@ async def receive_generic_webhook(
     No HMAC verification — callers are responsible for producing the normalized
     envelope. Returns 200 always.
     """
-    return await _dispatch_event(event, session)
+    return await _dispatch_event(event, session, request)
 
 
 @router.post("/chatwoot")
@@ -180,4 +175,4 @@ async def receive_chatwoot_webhook(
     if event is None:
         return Response(content='{"status":"ignored"}', media_type="application/json")
 
-    return await _dispatch_event(event, session)
+    return await _dispatch_event(event, session, request)

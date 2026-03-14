@@ -1,0 +1,14 @@
+feat(15-02): migrate webhooks and assist router from Redis to pg_notify
+
+- Remove all Redis imports from routers/webhooks.py (get_redis_client, aioredis, _REDIS_URL)
+- Replace conversation_resolved Redis PUBLISH with INSERT AssistNotification + pg_listener.notify
+- Update _dispatch_event to accept Request parameter; pass pg_listener from app.state
+- Update receive_generic_webhook and receive_chatwoot_webhook to pass request through
+- Remove _REDIS_URL and Redis imports from routers/assist.py
+- stream_assist reads pg_listener from request.app.state and passes to assist_event_generator
+- Rewrite test_webhook_receiver.py: remove fakeredis, add pg_notify assertion tests
+- Rewrite test_assist_router_sse.py: mock app.state.pg_listener instead of Redis
+- Auto-fix: update test_assist_router.py test_stream_accepts_string_conversation_id to set pg_listener mock
+- Auto-fix: update test_webhook_ingest.py resolution tests to use pg_listener mock + in-memory DB
+- All 303 tests pass, zero Redis imports in sse_hub/webhooks/assist
+author: Tin Dang

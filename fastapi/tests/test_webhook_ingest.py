@@ -2,13 +2,42 @@
 import hashlib
 import hmac
 import json
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.orm import sessionmaker
 
 from main import app
+
+
+@asynccontextmanager
+async def _make_test_session_ctx():
+    """Yield an in-memory SQLite session with all tables created."""
+    from db.models import Base
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    factory = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    async with factory() as session:
+        yield session
+    await engine.dispose()
+
+
+async def _override_get_db_session():
+    """FastAPI dependency override: in-memory SQLite session."""
+    async with _make_test_session_ctx() as session:
+        yield session
+
+
+def _make_pg_listener_mock() -> MagicMock:
+    """Return a mock PostgresListener with notify as AsyncMock."""
+    listener = MagicMock()
+    listener.notify = AsyncMock()
+    return listener
 
 
 def _now_iso() -> str:
@@ -137,18 +166,23 @@ class TestGenericIngestEndpoint:
     async def test_conversation_resolved_calls_trigger_task(self, client):
         """POST with conversation_resolved dispatches trigger_extraction_task.delay."""
         payload = _valid_conversation_resolved_event()
-        with patch("routers.webhooks.trigger_extraction_task") as mock_trigger, \
-             patch("routers.webhooks.is_duplicate", return_value=False), \
-             patch("routers.webhooks.get_redis_client") as mock_redis:
-            mock_redis.return_value.__aenter__ = AsyncMock(return_value=AsyncMock())
-            mock_redis.return_value.__aexit__ = AsyncMock(return_value=None)
-            mock_trigger.delay = MagicMock()
 
-            response = await client.post(
-                "/api/v1/webhooks/ingest",
-                content=json.dumps(payload),
-                headers={"Content-Type": "application/json"},
-            )
+        pg_listener_mock = _make_pg_listener_mock()
+        from routers.webhooks import _get_db_session
+        app.dependency_overrides[_get_db_session] = _override_get_db_session
+        app.state.pg_listener = pg_listener_mock
+        try:
+            with patch("routers.webhooks.trigger_extraction_task") as mock_trigger, \
+                 patch("routers.webhooks.is_duplicate", return_value=False):
+                mock_trigger.delay = MagicMock()
+
+                response = await client.post(
+                    "/api/v1/webhooks/ingest",
+                    content=json.dumps(payload),
+                    headers={"Content-Type": "application/json"},
+                )
+        finally:
+            app.dependency_overrides.pop(_get_db_session, None)
 
         assert response.status_code == 200
         mock_trigger.delay.assert_called_once_with("789", "456")
@@ -242,16 +276,20 @@ class TestChatwootEndpointRefactored:
         body = json.dumps(payload).encode()
         headers = _chatwoot_headers(secret, body)
 
-        with patch("routers.webhooks.trigger_extraction_task") as mock_trigger, \
-             patch("routers.webhooks.is_duplicate", return_value=False), \
-             patch("routers.webhooks.get_redis_client") as mock_redis:
-            mock_redis.return_value.__aenter__ = AsyncMock(return_value=AsyncMock())
-            mock_redis.return_value.__aexit__ = AsyncMock(return_value=None)
-            mock_trigger.delay = MagicMock()
+        pg_listener_mock = _make_pg_listener_mock()
+        from routers.webhooks import _get_db_session
+        app.dependency_overrides[_get_db_session] = _override_get_db_session
+        app.state.pg_listener = pg_listener_mock
+        try:
+            with patch("routers.webhooks.trigger_extraction_task") as mock_trigger, \
+                 patch("routers.webhooks.is_duplicate", return_value=False):
+                mock_trigger.delay = MagicMock()
 
-            response = await client.post(
-                "/api/v1/webhooks/chatwoot", content=body, headers=headers
-            )
+                response = await client.post(
+                    "/api/v1/webhooks/chatwoot", content=body, headers=headers
+                )
+        finally:
+            app.dependency_overrides.pop(_get_db_session, None)
 
         assert response.status_code == 200
         mock_trigger.delay.assert_called_once()
