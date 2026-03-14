@@ -23,8 +23,8 @@ Requirements for Redis elimination migration. Each maps to roadmap phases.
 
 ### Task Queue Migration
 
-- [ ] **TQUEUE-01**: Procrastinate replaces Celery as task queue broker/backend (PostgreSQL-native, async-first)
-- [ ] **TQUEUE-02**: All 5 Celery task files migrated to Procrastinate task definitions
+- [x] **TQUEUE-01**: Procrastinate replaces Celery as task queue broker/backend (PostgreSQL-native, async-first)
+- [x] **TQUEUE-02**: All 5 Celery task files migrated to Procrastinate task definitions
 - [ ] **TQUEUE-03**: Procrastinate worker replaces 3 Celery workers in docker-compose.yml
 
 ### Infrastructure Cleanup
@@ -78,8 +78,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | DSTORE-06 | Phase 14 | Complete |
 | PUBSUB-01 | Phase 15 | Complete |
 | PUBSUB-02 | Phase 15 | Complete |
-| TQUEUE-01 | Phase 16 | Pending |
-| TQUEUE-02 | Phase 16 | Pending |
+| TQUEUE-01 | Phase 16 | Complete |
+| TQUEUE-02 | Phase 16 | Complete |
 | TQUEUE-03 | Phase 16 | Pending |
 | INFRA-01 | Phase 17 | Pending |
 | INFRA-02 | Phase 17 | Pending |

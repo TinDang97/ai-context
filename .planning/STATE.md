@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.2
 milestone_name: Redis Elimination
 status: planning
-stopped_at: Completed 15-02-PLAN.md
-last_updated: "2026-03-14T08:26:21.148Z"
+stopped_at: Completed 16-01-PLAN.md
+last_updated: "2026-03-14T09:00:23.787Z"
 last_activity: 2026-03-14 — Completed 14-04 (Assist pipeline cache, context card, SSE reconnect replay migrated from Redis to pg_cache)
 progress:
   total_phases: 4
   completed_phases: 2
-  total_plans: 6
-  completed_plans: 6
+  total_plans: 8
+  completed_plans: 7
   percent: 100
 ---
 
@@ -26,21 +26,21 @@ See: .planning/PROJECT.md (updated 2026-03-14)
 ## Current Position
 
 Milestone: v1.2 Redis Elimination
-Phase: 14 (complete — 4/4 plans complete)
-Status: Phase 14 complete; ready for Phase 15 planning
-Last activity: 2026-03-14 — Completed 14-04 (Assist pipeline cache, context card, SSE reconnect replay migrated from Redis to pg_cache)
+Phase: 16 (1/1 plan complete — 16-01 done)
+Status: Phase 16 Plan 01 complete; ready for Phase 16 Plan 02 or Phase 17 planning
+Last activity: 2026-03-14 — Completed 16-01 (Celery → Procrastinate migration for all 5 task files)
 
 ```
-Progress: [██████████] 100% (8/8 plans across all phases)
+Progress: [█████████░] 92% (7/8 plans complete — Phase 14: 4/4, Phase 15: 2/2, Phase 16: 1/1+, Phase 17: 0/1)
 ```
 
 ## Phase Map
 
 | Phase | Name | Requirements | Status |
 |-------|------|--------------|--------|
-| 14 | PostgreSQL Data Stores | DSTORE-01..06 | Not started |
-| 15 | Pub/Sub Migration | PUBSUB-01..02 | Not started |
-| 16 | Task Queue Migration | TQUEUE-01..03 | Not started |
+| 14 | PostgreSQL Data Stores | DSTORE-01..06 | Complete |
+| 15 | Pub/Sub Migration | PUBSUB-01..02 | Complete |
+| 16 | Task Queue Migration | TQUEUE-01..03 | In progress (1/1 plan done) |
 | 17 | Cleanup + Validation | INFRA-01..04, VALID-01..03 | Not started |
 
 ## Performance Metrics
@@ -57,6 +57,7 @@ Progress: [██████████] 100% (8/8 plans across all phases)
 | Phase 14-postgresql-data-stores P04 | 7 | 2 tasks | 10 files |
 | Phase 15-pub-sub-migration P01 | 20 | 2 tasks | 5 files |
 | Phase 15-pub-sub-migration P02 | 6 | 2 tasks | 8 files |
+| Phase 16-task-queue-migration P01 | 13 | 2 tasks | 15 files |
 
 ## Accumulated Context
 
@@ -90,6 +91,10 @@ Progress: [██████████] 100% (8/8 plans across all phases)
 - [15-02] Channel name uses underscore: assist_{conversation_id} — PostgreSQL identifiers prohibit colons
 - [15-02] 30-second asyncio.wait_for timeout on queue.get() — return cleanly; sse-starlette ping handles browser keepalive
 - [15-02] Webhook resolution tests use FastAPI dependency override (_get_db_session → in-memory SQLite) to inject session with assist_notification table
+- [16-01] Manual retry via retry_count param + defer_async(schedule_in=...) — preserves dead-letter store control at exact retry boundary; RetryStrategy would re-raise after final attempt without triggering dead-letter
+- [16-01] Lazy in-function cross-task import (from tasks.extraction import extract_conversation inside _run_trigger) — prevents circular imports at module load time
+- [16-01] Patch defining module in tests (tasks.crm.enrich_crm_contact not tasks.extraction.enrich_crm_contact) — lazy imports require patching where the object is defined
+- [16-01] Per-invocation asyncpg.connect() retained in tasks/assist.py — Procrastinate workers still don't share FastAPI app.state.pg_listener
 
 ### Migration Step to Phase Mapping
 
@@ -109,7 +114,7 @@ Progress: [██████████] 100% (8/8 plans across all phases)
 
 ### Tech Debt Carried from v1.1
 
-- trigger_langflow_flow task never dispatched from production code (will be migrated to Procrastinate in Phase 16)
+- trigger_langflow_flow task never dispatched from production code (migrated to Procrastinate in Phase 16 — still not wired to any caller)
 - contact_id: int annotations in tasks/assist.py and assist_service.py (cleanup opportunity in Phase 14 or 16)
 - Langflow callback downstream dispatch deferred (out of scope for v1.2)
 
@@ -121,9 +126,9 @@ Progress: [██████████] 100% (8/8 plans across all phases)
 
 ## Session Continuity
 
-Last session: 2026-03-14T08:22:38.903Z
-Stopped at: Completed 15-02-PLAN.md
-Resume: Plan Phase 15 (Pub/Sub Migration — assist pub/sub and conversation_resolved Redis publish)
+Last session: 2026-03-14T09:00:23.786Z
+Stopped at: Completed 16-01-PLAN.md
+Resume: Plan Phase 17 (Cleanup + Validation — Redis removal, TTL cleanup, curl validation)
 
 ### Quick Tasks Completed
 

@@ -1,0 +1,8 @@
+docs(16-01): complete Celery to Procrastinate task queue migration plan
+
+- Create 16-01-SUMMARY.md documenting procrastinate 3.7.2 migration
+- Update STATE.md: Phase 16 in progress, decisions added, session updated
+- Update ROADMAP.md: Phase 16 plan progress (1/2 plans complete)
+- Mark TQUEUE-01 and TQUEUE-02 requirements complete in REQUIREMENTS.md
+
+author: Tin Dang
