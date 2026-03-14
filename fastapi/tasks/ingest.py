@@ -1,26 +1,21 @@
 """Celery tasks for conversation message buffering and extraction dispatch.
 
-Tasks are synchronous (Celery requirement). Redis I/O uses sync redis-py client
-to avoid asyncio event loop conflicts inside Celery workers.
+Tasks are synchronous (Celery requirement). Async I/O runs in a fresh event loop
+via asyncio.run() since Celery workers do not maintain an event loop.
+
+Buffer operations use AsyncSession (PostgreSQL via conversation_buffer table).
+Timer operations use kv_cache (PostgreSQL via pg_cache service).
+Zero Redis imports — all data store operations use PostgreSQL.
 """
 import asyncio
-import json
 import logging
 import os
-
-import redis
 
 from celery_app import celery
 
 logger = logging.getLogger(__name__)
 
-_REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379")
 _IDLE_TIMEOUT_SECONDS = int(os.environ.get("CONVERSATION_IDLE_TIMEOUT", "300"))
-
-
-def _get_sync_redis() -> redis.Redis:
-    """Create a synchronous Redis client from the configured REDIS_URL."""
-    return redis.Redis.from_url(_REDIS_URL, decode_responses=False)
 
 
 @celery.task(name="tasks.ingest.buffer_message_task", queue="ingest", bind=True)
@@ -36,10 +31,10 @@ def buffer_message_task(
     """Buffer a single incoming message and reschedule the idle extraction timer.
 
     On each new message:
-    1. Write the message to the Redis conversation buffer via async buffer_message.
-    2. Cancel the previous idle timer (if any) for this conversation.
+    1. Write the message to the PostgreSQL conversation_buffer via buffer_message.
+    2. Cancel the previous idle timer (if any) by reading its ID from kv_cache.
     3. Schedule a new trigger_extraction_task after CONVERSATION_IDLE_TIMEOUT seconds.
-    4. Persist the new timer task ID so it can be cancelled by the next message.
+    4. Persist the new timer task ID in kv_cache so it can be cancelled by the next message.
 
     Args:
         conversation_id: Chatwoot conversation ID.
@@ -49,35 +44,69 @@ def buffer_message_task(
         email: Contact email (optional).
         name: Contact display name (optional).
     """
-    from services.conversation_buffer import buffer_message
+    from db.engine import async_session
 
-    # Buffer the message using async function — run in a fresh event loop
     asyncio.run(
-        buffer_message(
-            _async_redis_from_url(),
-            conversation_id,
-            content,
-            contact_id,
-            channel,
-            email,
-            name,
+        _run_buffer(
+            None,
+            conversation_id=conversation_id,
+            content=content,
+            contact_id=contact_id,
+            channel=channel,
+            email=email,
+            name=name,
         )
     )
 
-    timer_key = f"conv:timer:{conversation_id}"
-    r = _get_sync_redis()
 
-    # Cancel previous idle timer if one exists
-    old_task_id = r.get(timer_key)
-    if old_task_id:
-        celery.control.revoke(old_task_id.decode(), terminate=False)
+async def _run_buffer(
+    session_or_none,
+    conversation_id: str,
+    content: str,
+    contact_id: str,
+    channel: str,
+    email: str = "",
+    name: str = "",
+) -> None:
+    """Async implementation of buffer_message_task.
 
-    # Schedule new idle extraction timer
-    new_task = trigger_extraction_task.apply_async(
-        args=[conversation_id],
-        countdown=_IDLE_TIMEOUT_SECONDS,
-    )
-    r.set(timer_key, new_task.id, ex=_IDLE_TIMEOUT_SECONDS + 60)
+    Accepts an optional pre-existing session for testing. When session_or_none is None,
+    opens a new session from async_session factory (production path).
+    """
+    from db.engine import async_session
+    from services.conversation_buffer import buffer_message
+    from services.pg_cache import cache_get, cache_set
+
+    if session_or_none is not None:
+        # Test path: use provided session directly
+        session = session_or_none
+        await buffer_message(session, conversation_id, content, contact_id, channel, email, name)
+
+        timer_key = f"conv:timer:{conversation_id}"
+        existing_task_id = await cache_get(session, timer_key)
+        if existing_task_id:
+            celery.control.revoke(existing_task_id, terminate=False)
+
+        new_task = trigger_extraction_task.apply_async(
+            args=[conversation_id],
+            countdown=_IDLE_TIMEOUT_SECONDS,
+        )
+        await cache_set(session, timer_key, new_task.id, ttl_seconds=_IDLE_TIMEOUT_SECONDS + 60)
+    else:
+        # Production path: open a new session
+        async with async_session() as session:
+            await buffer_message(session, conversation_id, content, contact_id, channel, email, name)
+
+            timer_key = f"conv:timer:{conversation_id}"
+            existing_task_id = await cache_get(session, timer_key)
+            if existing_task_id:
+                celery.control.revoke(existing_task_id, terminate=False)
+
+            new_task = trigger_extraction_task.apply_async(
+                args=[conversation_id],
+                countdown=_IDLE_TIMEOUT_SECONDS,
+            )
+            await cache_set(session, timer_key, new_task.id, ttl_seconds=_IDLE_TIMEOUT_SECONDS + 60)
 
 
 @celery.task(name="tasks.ingest.trigger_extraction_task", queue="ingest", bind=True)
@@ -92,11 +121,32 @@ def trigger_extraction_task(self, conversation_id: str, contact_id: str = "") ->
         conversation_id: Chatwoot conversation ID.
         contact_id: Chatwoot contact ID (optional, used when called on resolution).
     """
-    from services.conversation_buffer import drain_buffer
+    asyncio.run(_run_trigger(None, conversation_id=conversation_id))
 
-    messages, contact_meta = asyncio.run(
-        drain_buffer(_async_redis_from_url(), conversation_id)
-    )
+
+async def _run_trigger(
+    session_or_none,
+    conversation_id: str,
+) -> None:
+    """Async implementation of trigger_extraction_task.
+
+    Accepts an optional pre-existing session for testing. When session_or_none is None,
+    opens a new session from async_session factory (production path).
+    """
+    from db.engine import async_session
+    from services.conversation_buffer import drain_buffer
+    from services.pg_cache import cache_delete
+
+    if session_or_none is not None:
+        # Test path: use provided session directly
+        session = session_or_none
+        messages, contact_meta = await drain_buffer(session, conversation_id)
+        await cache_delete(session, f"conv:timer:{conversation_id}")
+    else:
+        # Production path: open a new session
+        async with async_session() as session:
+            messages, contact_meta = await drain_buffer(session, conversation_id)
+            await cache_delete(session, f"conv:timer:{conversation_id}")
 
     if not messages:
         logger.info(
@@ -111,20 +161,9 @@ def trigger_extraction_task(self, conversation_id: str, contact_id: str = "") ->
         len(messages),
     )
 
-    # Clean up the idle timer key
-    r = _get_sync_redis()
-    r.delete(f"conv:timer:{conversation_id}")
-
-    # Dispatch the extraction task
+    # Dispatch the extraction task (Celery dispatch remains in Phase 14; Procrastinate in Phase 16)
     celery.send_task(
         "tasks.extraction.extract_conversation",
         args=[conversation_id, messages, contact_meta],
         queue="extraction",
     )
-
-
-def _async_redis_from_url():
-    """Create a fresh async Redis client for use inside asyncio.run()."""
-    import redis.asyncio as aioredis
-
-    return aioredis.from_url(_REDIS_URL)

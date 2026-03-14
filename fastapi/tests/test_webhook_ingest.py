@@ -81,10 +81,7 @@ class TestGenericIngestEndpoint:
         payload = _valid_message_created_event()
         with patch("routers.webhooks.buffer_message_task") as mock_buffer, \
              patch("routers.webhooks.generate_assist") as mock_assist, \
-             patch("routers.webhooks.is_duplicate", return_value=False), \
-             patch("routers.webhooks.get_redis_client") as mock_redis:
-            mock_redis.return_value.__aenter__ = AsyncMock(return_value=AsyncMock())
-            mock_redis.return_value.__aexit__ = AsyncMock(return_value=None)
+             patch("routers.webhooks.is_duplicate", return_value=False):
             mock_buffer.delay = MagicMock()
             mock_assist.delay = MagicMock()
 
@@ -101,10 +98,7 @@ class TestGenericIngestEndpoint:
         payload = _valid_message_created_event()
         with patch("routers.webhooks.buffer_message_task") as mock_buffer, \
              patch("routers.webhooks.generate_assist") as mock_assist, \
-             patch("routers.webhooks.is_duplicate", return_value=False), \
-             patch("routers.webhooks.get_redis_client") as mock_redis:
-            mock_redis.return_value.__aenter__ = AsyncMock(return_value=AsyncMock())
-            mock_redis.return_value.__aexit__ = AsyncMock(return_value=None)
+             patch("routers.webhooks.is_duplicate", return_value=False):
             mock_buffer.delay = MagicMock()
             mock_assist.delay = MagicMock()
 
@@ -128,10 +122,7 @@ class TestGenericIngestEndpoint:
         payload = _valid_message_created_event()
         with patch("routers.webhooks.buffer_message_task") as mock_buffer, \
              patch("routers.webhooks.generate_assist") as mock_assist, \
-             patch("routers.webhooks.is_duplicate", return_value=False), \
-             patch("routers.webhooks.get_redis_client") as mock_redis:
-            mock_redis.return_value.__aenter__ = AsyncMock(return_value=AsyncMock())
-            mock_redis.return_value.__aexit__ = AsyncMock(return_value=None)
+             patch("routers.webhooks.is_duplicate", return_value=False):
             mock_buffer.delay = MagicMock()
             mock_assist.delay = MagicMock()
 
@@ -152,8 +143,6 @@ class TestGenericIngestEndpoint:
             mock_redis.return_value.__aenter__ = AsyncMock(return_value=AsyncMock())
             mock_redis.return_value.__aexit__ = AsyncMock(return_value=None)
             mock_trigger.delay = MagicMock()
-            redis_mock = AsyncMock()
-            mock_redis.return_value.__aenter__.return_value = redis_mock
 
             response = await client.post(
                 "/api/v1/webhooks/ingest",
@@ -169,10 +158,7 @@ class TestGenericIngestEndpoint:
         payload = _valid_message_created_event()
         with patch("routers.webhooks.buffer_message_task") as mock_buffer, \
              patch("routers.webhooks.trigger_extraction_task") as mock_trigger, \
-             patch("routers.webhooks.is_duplicate", return_value=True), \
-             patch("routers.webhooks.get_redis_client") as mock_redis:
-            mock_redis.return_value.__aenter__ = AsyncMock(return_value=AsyncMock())
-            mock_redis.return_value.__aexit__ = AsyncMock(return_value=None)
+             patch("routers.webhooks.is_duplicate", return_value=True):
             mock_buffer.delay = MagicMock()
             mock_trigger.delay = MagicMock()
 
@@ -231,10 +217,7 @@ class TestChatwootEndpointRefactored:
 
         with patch("routers.webhooks.buffer_message_task") as mock_buffer, \
              patch("routers.webhooks.generate_assist") as mock_assist, \
-             patch("routers.webhooks.is_duplicate", return_value=False), \
-             patch("routers.webhooks.get_redis_client") as mock_redis:
-            mock_redis.return_value.__aenter__ = AsyncMock(return_value=AsyncMock())
-            mock_redis.return_value.__aexit__ = AsyncMock(return_value=None)
+             patch("routers.webhooks.is_duplicate", return_value=False):
             mock_buffer.delay = MagicMock()
             mock_assist.delay = MagicMock()
 
@@ -265,8 +248,6 @@ class TestChatwootEndpointRefactored:
             mock_redis.return_value.__aenter__ = AsyncMock(return_value=AsyncMock())
             mock_redis.return_value.__aexit__ = AsyncMock(return_value=None)
             mock_trigger.delay = MagicMock()
-            redis_mock = AsyncMock()
-            mock_redis.return_value.__aenter__.return_value = redis_mock
 
             response = await client.post(
                 "/api/v1/webhooks/chatwoot", content=body, headers=headers
@@ -283,13 +264,164 @@ class TestChatwootEndpointRefactored:
         body = json.dumps(payload).encode()
         headers = _chatwoot_headers(secret, body)
 
-        with patch("routers.webhooks.get_redis_client") as mock_redis:
-            mock_redis.return_value.__aenter__ = AsyncMock(return_value=AsyncMock())
-            mock_redis.return_value.__aexit__ = AsyncMock(return_value=None)
-            with patch("routers.webhooks.is_duplicate", return_value=False):
-                response = await client.post(
-                    "/api/v1/webhooks/chatwoot", content=body, headers=headers
-                )
+        with patch("routers.webhooks.is_duplicate", return_value=False):
+            response = await client.post(
+                "/api/v1/webhooks/chatwoot", content=body, headers=headers
+            )
 
         assert response.status_code == 200
         assert response.json()["status"] == "ignored"
+
+
+# ---------------------------------------------------------------------------
+# Tests for ingest.py task internals (Task 2 specific)
+# ---------------------------------------------------------------------------
+
+
+class TestIngestTasksNoDependencyOnRedis:
+    """Tests that ingest.py uses AsyncSession for buffer and kv_cache for timer."""
+
+    def test_ingest_has_zero_redis_imports(self):
+        """tasks/ingest.py must contain zero 'import redis' statements."""
+        import ast
+
+        with open("/Users/tindang/workspaces/tts/ai-context/fastapi/tasks/ingest.py") as f:
+            tree = ast.parse(f.read())
+
+        redis_imports = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if "redis" in alias.name:
+                        redis_imports.append(alias.name)
+            elif isinstance(node, ast.ImportFrom):
+                if node.module and "redis" in node.module:
+                    redis_imports.append(node.module)
+
+        assert redis_imports == [], f"redis still imported: {redis_imports}"
+
+    def test_ingest_imports_pg_cache(self):
+        """tasks/ingest.py must import from services.pg_cache."""
+        with open("/Users/tindang/workspaces/tts/ai-context/fastapi/tasks/ingest.py") as f:
+            source = f.read()
+
+        assert "pg_cache" in source, "ingest.py must import from services.pg_cache"
+
+    def test_ingest_imports_async_session(self):
+        """tasks/ingest.py must import async_session from db.engine."""
+        with open("/Users/tindang/workspaces/tts/ai-context/fastapi/tasks/ingest.py") as f:
+            source = f.read()
+
+        assert "async_session" in source, "ingest.py must import async_session from db.engine"
+
+    async def test_buffer_message_task_stores_timer_in_kv_cache(self, db_session):
+        """buffer_message_task stores timer ID in kv_cache via cache_set."""
+        from tasks.ingest import _run_buffer
+        from sqlalchemy import select
+        from db.models import KvCache
+
+        mock_task = MagicMock()
+        mock_task.id = "celery-task-id-abc123"
+
+        with patch("tasks.ingest.trigger_extraction_task") as mock_trigger, \
+             patch("tasks.ingest.celery") as mock_celery:
+            mock_trigger.apply_async.return_value = mock_task
+            mock_celery.control.revoke = MagicMock()
+
+            await _run_buffer(
+                db_session,
+                conversation_id="conv-999",
+                content="Test message",
+                contact_id="contact-1",
+                channel="Channel::Email",
+                email="test@example.com",
+                name="Test User",
+            )
+
+        # Timer should be stored in kv_cache
+        result = await db_session.execute(
+            select(KvCache).where(KvCache.key == "conv:timer:conv-999")
+        )
+        kv_row = result.scalar_one_or_none()
+        assert kv_row is not None
+        assert kv_row.value == "celery-task-id-abc123"
+
+    async def test_buffer_message_task_cancels_previous_timer(self, db_session):
+        """buffer_message_task revokes previous timer if one exists in kv_cache."""
+        from tasks.ingest import _run_buffer
+        from services.pg_cache import cache_set
+
+        # Pre-seed an existing timer
+        await cache_set(db_session, "conv:timer:conv-999", "old-task-id-xyz", ttl_seconds=300)
+
+        mock_new_task = MagicMock()
+        mock_new_task.id = "new-task-id-abc"
+
+        with patch("tasks.ingest.trigger_extraction_task") as mock_trigger, \
+             patch("tasks.ingest.celery") as mock_celery:
+            mock_trigger.apply_async.return_value = mock_new_task
+            mock_celery.control.revoke = MagicMock()
+
+            await _run_buffer(
+                db_session,
+                conversation_id="conv-999",
+                content="New message",
+                contact_id="contact-1",
+                channel="Channel::Email",
+            )
+
+        # Old task should have been revoked
+        mock_celery.control.revoke.assert_called_once_with("old-task-id-xyz", terminate=False)
+
+    async def test_trigger_extraction_task_deletes_timer_from_kv_cache(self, db_session):
+        """trigger_extraction_task deletes timer key from kv_cache after drain."""
+        from tasks.ingest import _run_trigger
+        from services.pg_cache import cache_set
+        from services.conversation_buffer import buffer_message
+        from sqlalchemy import select
+        from db.models import KvCache
+
+        # Seed buffer and timer
+        await buffer_message(db_session, "conv-999", "Hello", "contact-1", "Channel::Email")
+        await cache_set(db_session, "conv:timer:conv-999", "timer-task-id", ttl_seconds=300)
+
+        with patch("tasks.ingest.celery") as mock_celery:
+            mock_celery.send_task = MagicMock()
+            await _run_trigger(db_session, conversation_id="conv-999")
+
+        # Timer key should be deleted
+        result = await db_session.execute(
+            select(KvCache).where(KvCache.key == "conv:timer:conv-999")
+        )
+        assert result.scalar_one_or_none() is None
+
+    async def test_trigger_extraction_task_empty_buffer_skips_dispatch(self, db_session):
+        """trigger_extraction_task with empty buffer does not dispatch extraction."""
+        from tasks.ingest import _run_trigger
+
+        with patch("tasks.ingest.celery") as mock_celery:
+            mock_celery.send_task = MagicMock()
+            await _run_trigger(db_session, conversation_id="conv-empty")
+
+        mock_celery.send_task.assert_not_called()
+
+    async def test_trigger_extraction_task_dispatches_with_messages(self, db_session):
+        """trigger_extraction_task with messages dispatches extraction task."""
+        from tasks.ingest import _run_trigger
+        from services.conversation_buffer import buffer_message
+
+        await buffer_message(
+            db_session, "conv-999", "Test msg", "contact-1", "Channel::Email",
+            "test@example.com", "Test"
+        )
+
+        with patch("tasks.ingest.celery") as mock_celery:
+            mock_celery.send_task = MagicMock()
+            await _run_trigger(db_session, conversation_id="conv-999")
+
+        mock_celery.send_task.assert_called_once()
+        call_args = mock_celery.send_task.call_args
+        assert call_args[0][0] == "tasks.extraction.extract_conversation"
+        args = call_args[1]["args"] if "args" in call_args[1] else call_args[0][1]
+        assert args[0] == "conv-999"  # conversation_id
+        assert len(args[1]) == 1      # 1 message
