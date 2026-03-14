@@ -2,14 +2,15 @@
 gsd_state_version: 1.0
 milestone: v1.2
 milestone_name: Redis Elimination
-status: roadmap_ready
-stopped_at: null
-last_updated: "2026-03-14"
+status: planning
+stopped_at: Completed 14-01-PLAN.md
+last_updated: "2026-03-14T06:22:02.031Z"
+last_activity: 2026-03-14 — Roadmap created for v1.2
 progress:
   total_phases: 4
   completed_phases: 0
-  total_plans: 0
-  completed_plans: 0
+  total_plans: 4
+  completed_plans: 1
   percent: 0
 ---
 
@@ -25,12 +26,12 @@ See: .planning/PROJECT.md (updated 2026-03-14)
 ## Current Position
 
 Milestone: v1.2 Redis Elimination
-Phase: 14 (not started)
-Status: Roadmap ready — awaiting phase planning
-Last activity: 2026-03-14 — Roadmap created for v1.2
+Phase: 14 (in progress — 1/4 plans complete)
+Status: Executing Phase 14 plans
+Last activity: 2026-03-14 — Completed 14-01 (PostgreSQL foundation: 7 ORM models, Alembic migration, pg_cache service)
 
 ```
-Progress: [░░░░░░░░░░░░░░░░░░░░] 0% (0/4 phases)
+Progress: [██████░░░░] 63% (5/8 plans across all phases)
 ```
 
 ## Phase Map
@@ -50,6 +51,7 @@ Progress: [░░░░░░░░░░░░░░░░░░░░] 0% (0/4
 | Requirements covered | 18/18 |
 | Plans created | 0 |
 | Plans completed | 0 |
+| Phase 14-postgresql-data-stores P14-01 | 4 | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -61,6 +63,10 @@ Progress: [░░░░░░░░░░░░░░░░░░░░] 0% (0/4
 - Celery → Procrastinate (Step 7) is Phase 16 — touches every task file simultaneously; must follow all data store migrations
 - Redis removal + TTL cleanup + curl validation form the terminal phase (17) — nothing to remove until Procrastinate is live
 - INFRA-01/02/03 (Redis removal) grouped with VALID-01/02/03 (curl validation) in Phase 17 because validation only makes sense after removal
+- [14-01] Use JSON not JSONB in ORM models for SQLite/PostgreSQL portability; Alembic migration uses JSONB explicitly
+- [14-01] UNLOGGED prefix handled via before/after_create event listeners that strip+restore _prefixes for non-PostgreSQL dialects
+- [14-01] Cross-dialect upsert in cache_set uses DELETE+INSERT for SQLite compat (not INSERT ON CONFLICT)
+- [14-01] Raw op.execute() for UNLOGGED tables in Alembic migration (op.create_table drops UNLOGGED silently)
 
 ### Migration Step to Phase Mapping
 
@@ -92,8 +98,8 @@ Progress: [░░░░░░░░░░░░░░░░░░░░] 0% (0/4
 
 ## Session Continuity
 
-Last session: 2026-03-14
-Stopped at: Roadmap created for v1.2 Redis Elimination
+Last session: 2026-03-14T06:22:02.029Z
+Stopped at: Completed 14-01-PLAN.md
 Resume: Run `/gsd:plan-phase 14` to begin planning Phase 14
 
 ### Quick Tasks Completed

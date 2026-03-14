@@ -9,12 +9,12 @@ Requirements for Redis elimination migration. Each maps to roadmap phases.
 
 ### Data Store Migration
 
-- [ ] **DSTORE-01**: Conversation buffer uses PostgreSQL UNLOGGED table instead of Redis LIST/HASH
-- [ ] **DSTORE-02**: Webhook deduplication uses PostgreSQL UPSERT instead of Redis SET NX
-- [ ] **DSTORE-03**: Assist cache (last result, summary, context card) uses PostgreSQL UNLOGGED table instead of Redis GET/SET
-- [ ] **DSTORE-04**: Langflow correlation and result storage uses PostgreSQL table instead of Redis key-value
-- [ ] **DSTORE-05**: CRM deduplication uses PostgreSQL instead of Redis
-- [ ] **DSTORE-06**: Idle timer task ID stored in PostgreSQL kv_cache instead of Redis
+- [x] **DSTORE-01**: Conversation buffer uses PostgreSQL UNLOGGED table instead of Redis LIST/HASH
+- [x] **DSTORE-02**: Webhook deduplication uses PostgreSQL UPSERT instead of Redis SET NX
+- [x] **DSTORE-03**: Assist cache (last result, summary, context card) uses PostgreSQL UNLOGGED table instead of Redis GET/SET
+- [x] **DSTORE-04**: Langflow correlation and result storage uses PostgreSQL table instead of Redis key-value
+- [x] **DSTORE-05**: CRM deduplication uses PostgreSQL instead of Redis
+- [x] **DSTORE-06**: Idle timer task ID stored in PostgreSQL kv_cache instead of Redis
 
 ### Pub/Sub Migration
 
@@ -70,12 +70,12 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| DSTORE-01 | Phase 14 | Pending |
-| DSTORE-02 | Phase 14 | Pending |
-| DSTORE-03 | Phase 14 | Pending |
-| DSTORE-04 | Phase 14 | Pending |
-| DSTORE-05 | Phase 14 | Pending |
-| DSTORE-06 | Phase 14 | Pending |
+| DSTORE-01 | Phase 14 | Complete |
+| DSTORE-02 | Phase 14 | Complete |
+| DSTORE-03 | Phase 14 | Complete |
+| DSTORE-04 | Phase 14 | Complete |
+| DSTORE-05 | Phase 14 | Complete |
+| DSTORE-06 | Phase 14 | Complete |
 | PUBSUB-01 | Phase 15 | Pending |
 | PUBSUB-02 | Phase 15 | Pending |
 | TQUEUE-01 | Phase 16 | Pending |

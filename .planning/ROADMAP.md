@@ -117,7 +117,7 @@ Plans:
 | 11. Agent Workspace Dashboard | v1.1 | 3/3 | Complete | 2026-03-13 |
 | 12. Manager Analytics | v1.1 | 2/2 | Complete | 2026-03-13 |
 | 13. Nginx & Integration Fixes | v1.1 | 1/1 | Complete | 2026-03-14 |
-| 14. PostgreSQL Data Stores | v1.2 | 0/4 | Planning complete | - |
+| 14. PostgreSQL Data Stores | 1/4 | In Progress|  | - |
 | 15. Pub/Sub Migration | v1.2 | 0/? | Not started | - |
 | 16. Task Queue Migration | v1.2 | 0/? | Not started | - |
 | 17. Cleanup + Validation | v1.2 | 0/? | Not started | - |
