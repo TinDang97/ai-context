@@ -18,8 +18,8 @@ Requirements for Redis elimination migration. Each maps to roadmap phases.
 
 ### Pub/Sub Migration
 
-- [ ] **PUBSUB-01**: Assist SSE streaming uses PostgreSQL LISTEN/NOTIFY instead of Redis PUBLISH/SUBSCRIBE
-- [ ] **PUBSUB-02**: PostgresListener class fans out notifications to multiple SSE clients via asyncio queues
+- [x] **PUBSUB-01**: Assist SSE streaming uses PostgreSQL LISTEN/NOTIFY instead of Redis PUBLISH/SUBSCRIBE
+- [x] **PUBSUB-02**: PostgresListener class fans out notifications to multiple SSE clients via asyncio queues
 
 ### Task Queue Migration
 
@@ -76,8 +76,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | DSTORE-04 | Phase 14 | Complete |
 | DSTORE-05 | Phase 14 | Complete |
 | DSTORE-06 | Phase 14 | Complete |
-| PUBSUB-01 | Phase 15 | Pending |
-| PUBSUB-02 | Phase 15 | Pending |
+| PUBSUB-01 | Phase 15 | Complete |
+| PUBSUB-02 | Phase 15 | Complete |
 | TQUEUE-01 | Phase 16 | Pending |
 | TQUEUE-02 | Phase 16 | Pending |
 | TQUEUE-03 | Phase 16 | Pending |
