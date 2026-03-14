@@ -192,3 +192,35 @@ async def test_sse_exits_on_close_event():
     assert parsed["reason"] == "conversation_resolved"
 
     await redis.aclose()
+
+
+# ---------------------------------------------------------------------------
+# test_assist_event_generator_accepts_string_id
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_assist_event_generator_accepts_string_id():
+    """assist_event_generator("twilio-abc123", ...) yields without TypeError for string ID."""
+    redis = fakeredis.aioredis.FakeRedis()
+
+    payload = {
+        "sentiment": {"label": "positive", "intensity": 0.3, "trend": "stable"},
+        "suggested_responses": [],
+        "next_best_actions": [],
+        "conversation_summary": ["Customer asked about billing."],
+    }
+
+    async def publish_after_delay():
+        await asyncio.sleep(0.05)
+        await redis.publish("assist:twilio-abc123", json.dumps(payload))
+
+    asyncio.create_task(publish_after_delay())
+
+    # Should not raise TypeError — string conversation_id must be accepted
+    gen = assist_event_generator("twilio-abc123", None, "redis://localhost:6379", _redis_override=redis)
+    events = await _drain_generator(gen, max_events=1)
+
+    assert len(events) == 1
+    assert events[0].event == "assist_update"
+
+    await redis.aclose()

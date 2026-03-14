@@ -190,3 +190,36 @@ async def test_generate_assist_publishes_error_on_max_retries():
     await pubsub.unsubscribe("assist:3")
     await pubsub.aclose()
     await redis_sub.aclose()
+
+
+# ---------------------------------------------------------------------------
+# test_generate_assist_accepts_string_id
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_generate_assist_accepts_string_id():
+    """_run_assist callable with conversation_id="twilio-abc123" without TypeError."""
+    redis = fakeredis.aioredis.FakeRedis()
+    response = _make_assist_response()
+
+    with patch("tasks.assist.aioredis") as mock_aioredis:
+        mock_aioredis.from_url = MagicMock(return_value=redis)
+
+        with patch("tasks.assist.run_assist_pipeline", new=AsyncMock(return_value=response)) as mock_pipeline:
+            from tasks.assist import _run_assist
+
+            mock_task = MagicMock()
+            mock_task.request.retries = 0
+            mock_task.max_retries = 1
+
+            # Should not raise TypeError — string conversation_id must be accepted
+            await _run_assist(mock_task, conversation_id="twilio-abc123", contact_id=10)
+
+            mock_pipeline.assert_called_once()
+            call_args = mock_pipeline.call_args
+            positional = call_args.args
+            kw = call_args.kwargs
+            conv_id = positional[2] if len(positional) > 2 else kw.get("conversation_id")
+            assert conv_id == "twilio-abc123"
+
+    await redis.aclose()

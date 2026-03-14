@@ -193,6 +193,49 @@ async def test_context_card_fallback_no_meta(mock_card):
 
 
 # ---------------------------------------------------------------------------
+# String conversation_id acceptance tests (non-numeric platform IDs)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_context_card_accepts_string_conversation_id(mock_card):
+    """GET /api/v1/assist/twilio-abc123/context returns 200 (not 422) for non-numeric ID."""
+    with patch("routers.assist.build_context_card", new=AsyncMock(return_value=mock_card)):
+        with patch("routers.assist.get_redis_client") as mock_redis_ctx:
+            fake_redis = AsyncMock()
+            fake_redis.get.return_value = None  # cache miss
+            fake_redis.hget = AsyncMock(return_value=None)  # no conv:meta entry
+            mock_redis_ctx.return_value.__aenter__ = AsyncMock(return_value=fake_redis)
+            mock_redis_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
+
+            with patch("routers.assist.get_async_session") as mock_session_ctx:
+                fake_session = AsyncMock()
+                mock_session_ctx.return_value.__aenter__ = AsyncMock(return_value=fake_session)
+                mock_session_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
+
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+                    response = await ac.get("/api/v1/assist/twilio-abc123/context")
+
+    assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
+
+
+@pytest.mark.asyncio
+async def test_stream_accepts_string_conversation_id():
+    """GET /api/v1/assist/twilio-abc123/stream returns non-422 status for non-numeric ID."""
+    with patch("routers.assist.assist_event_generator") as mock_gen:
+        # Return a minimal async generator
+        async def _fake_gen(*args, **kwargs):
+            return
+            yield  # make it an async generator
+
+        mock_gen.return_value = _fake_gen()
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/api/v1/assist/twilio-abc123/stream")
+
+    assert response.status_code != 422, f"Got 422 — string conversation_id rejected by type annotation"
+
+
+# ---------------------------------------------------------------------------
 # ASSIST_MODE tests
 # ---------------------------------------------------------------------------
 
