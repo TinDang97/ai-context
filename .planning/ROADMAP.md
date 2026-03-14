@@ -70,11 +70,14 @@ Plans:
 **Depends on**: Phase 14
 **Requirements**: PUBSUB-01, PUBSUB-02
 **Success Criteria** (what must be TRUE):
-  1. An assist task calls `pg_notify` instead of Redis PUBLISH — the notification is emitted on the `assist:{conversation_id}` channel via a dedicated psycopg3 connection
+  1. An assist task calls `pg_notify` instead of Redis PUBLISH — the notification is emitted on the `assist_{conversation_id}` channel via asyncpg
   2. A dashboard client with an open SSE connection for a conversation receives streamed assist updates within the existing p95 < 3s budget after the NOTIFY fires
   3. Two simultaneous SSE clients for the same conversation both receive the notification via asyncio queue fan-out from a single PostgresListener connection
   4. `services/sse_hub.py` contains zero Redis imports
-**Plans**: TBD
+**Plans**: 2 plans
+Plans:
+- [ ] 15-01-PLAN.md — PostgresListener singleton + lifespan + assist task producer migration
+- [ ] 15-02-PLAN.md — SSE consumer + webhook close-event + router migration
 
 ### Phase 16: Task Queue Migration
 **Goal**: All background tasks run through Procrastinate backed by PostgreSQL — Celery workers are gone, the single Procrastinate worker handles all task queues, and every task file is Redis-free
@@ -118,6 +121,6 @@ Plans:
 | 12. Manager Analytics | v1.1 | 2/2 | Complete | 2026-03-13 |
 | 13. Nginx & Integration Fixes | v1.1 | 1/1 | Complete | 2026-03-14 |
 | 14. PostgreSQL Data Stores | 4/4 | Complete    | 2026-03-14 | - |
-| 15. Pub/Sub Migration | v1.2 | 0/? | Not started | - |
+| 15. Pub/Sub Migration | v1.2 | 0/2 | Not started | - |
 | 16. Task Queue Migration | v1.2 | 0/? | Not started | - |
 | 17. Cleanup + Validation | v1.2 | 0/? | Not started | - |
