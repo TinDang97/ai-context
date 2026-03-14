@@ -8,12 +8,12 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
-import redis.asyncio as aioredis
 from fastapi import APIRouter, Header
 from sse_starlette.sse import EventSourceResponse
 
 from services.assist_schemas import ContextCardResponse
 from services.assist_service import build_context_card
+from services.pg_cache import cache_get, cache_set
 from services.sse_hub import assist_event_generator
 
 logger = logging.getLogger(__name__)
@@ -21,16 +21,6 @@ logger = logging.getLogger(__name__)
 _REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379")
 
 router = APIRouter(prefix="/api/v1/assist")
-
-
-@asynccontextmanager
-async def get_redis_client():
-    """Yield a short-lived async Redis client for request-scoped cache operations."""
-    client = aioredis.from_url(_REDIS_URL)
-    try:
-        yield client
-    finally:
-        await client.aclose()
 
 
 @asynccontextmanager
@@ -46,8 +36,9 @@ async def get_async_session():
 async def get_context_card(conversation_id: str) -> ContextCardResponse:
     """Return the context card for a conversation.
 
-    First checks Redis cache at `assist:card:{conversation_id}` (60s TTL).
-    On miss, queries CustomerProfile from DB, assembles card, and caches result.
+    First checks kv_cache at `assist:card:{conversation_id}` (60s TTL).
+    On miss, resolves contact_id from ConversationMeta table, queries CustomerProfile
+    from DB, assembles card, and caches result.
 
     Args:
         conversation_id: Chatwoot conversation ID.
@@ -55,24 +46,24 @@ async def get_context_card(conversation_id: str) -> ContextCardResponse:
     Returns:
         ContextCardResponse with name, channel_history, inferred_tier, past_issue_summary.
     """
+    from db.models import ConversationMeta
+
     cache_key = f"assist:card:{conversation_id}"
 
-    async with get_redis_client() as redis_client:
-        # Cache hit path
-        cached = await redis_client.get(cache_key)
+    async with get_async_session() as session:
+        # Cache hit path — read from kv_cache
+        cached = await cache_get(session, cache_key)
         if cached is not None:
-            cached_str = cached.decode() if isinstance(cached, bytes) else cached
-            return ContextCardResponse.model_validate_json(cached_str)
+            return ContextCardResponse.model_validate_json(cached)
 
-        # Cache miss — resolve contact_id from conv:meta Redis hash, then query DB
-        raw_contact_id = await redis_client.hget(f"conv:meta:{conversation_id}", "contact_id")
-        contact_id = int(raw_contact_id.decode() if isinstance(raw_contact_id, bytes) else raw_contact_id) if raw_contact_id else conversation_id
+        # Cache miss — resolve contact_id from ConversationMeta table
+        meta = await session.get(ConversationMeta, conversation_id)
+        contact_id = int(meta.contact_id) if meta and meta.contact_id else conversation_id
 
-        async with get_async_session() as session:
-            card = await build_context_card(session, contact_id=contact_id)
+        card = await build_context_card(session, contact_id=contact_id)
 
-        # Store in Redis with 60s TTL
-        await redis_client.set(cache_key, card.model_dump_json(), ex=60)
+        # Store in kv_cache with 60s TTL
+        await cache_set(session, cache_key, card.model_dump_json(), ttl_seconds=60)
 
     return card
 
@@ -86,7 +77,8 @@ async def stream_assist(
 
     Subscribes to the Redis pub/sub channel assist:{conversation_id} and
     streams events to the connected agent browser. Supports reconnect via
-    the Last-Event-ID header — replays the last cached response on reconnect.
+    the Last-Event-ID header — replays the last cached response on reconnect
+    (read from pg_cache instead of Redis).
 
     The X-Accel-Buffering: no header is critical — it disables Nginx proxy
     buffering so SSE frames are flushed immediately to the browser.
@@ -99,9 +91,10 @@ async def stream_assist(
         EventSourceResponse with assist_update events from Redis pub/sub.
         Ping every 15s keeps the connection alive through Nginx proxy timeouts.
     """
-    generator = assist_event_generator(conversation_id, last_event_id, _REDIS_URL)
-    return EventSourceResponse(
-        generator,
-        ping=15,
-        headers={"X-Accel-Buffering": "no"},
-    )
+    async with get_async_session() as session:
+        generator = assist_event_generator(conversation_id, last_event_id, _REDIS_URL, session=session)
+        return EventSourceResponse(
+            generator,
+            ping=15,
+            headers={"X-Accel-Buffering": "no"},
+        )

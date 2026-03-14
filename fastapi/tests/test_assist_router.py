@@ -24,23 +24,25 @@ def mock_card():
 
 
 @pytest.mark.asyncio
-async def test_context_card_returns_200(mock_card):
+async def test_context_card_returns_200(mock_card, db_session):
     """GET /api/v1/assist/{conversation_id}/context returns 200 with ContextCardResponse JSON."""
+    from db.models import ConversationMeta
+
+    # Seed ConversationMeta so endpoint can resolve contact_id
+    db_session.add(ConversationMeta(
+        conversation_id="7",
+        contact_id="42",
+        channel="email",
+    ))
+    await db_session.commit()
+
     with patch("routers.assist.build_context_card", new=AsyncMock(return_value=mock_card)):
-        with patch("routers.assist.get_redis_client") as mock_redis_ctx:
-            fake_redis = AsyncMock()
-            fake_redis.get.return_value = None  # cache miss
-            fake_redis.hget = AsyncMock(return_value=None)  # no conv:meta entry
-            mock_redis_ctx.return_value.__aenter__ = AsyncMock(return_value=fake_redis)
-            mock_redis_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
+        with patch("routers.assist.get_async_session") as mock_session_ctx:
+            mock_session_ctx.return_value.__aenter__ = AsyncMock(return_value=db_session)
+            mock_session_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
 
-            with patch("routers.assist.get_async_session") as mock_session_ctx:
-                fake_session = AsyncMock()
-                mock_session_ctx.return_value.__aenter__ = AsyncMock(return_value=fake_session)
-                mock_session_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
-
-                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-                    response = await ac.get("/api/v1/assist/7/context")
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+                response = await ac.get("/api/v1/assist/7/context")
 
     assert response.status_code == 200
     data = response.json()
@@ -51,8 +53,10 @@ async def test_context_card_returns_200(mock_card):
 
 
 @pytest.mark.asyncio
-async def test_context_card_cache_hit():
-    """Cache hit: Redis returns cached card without DB call."""
+async def test_context_card_cache_hit(db_session):
+    """Cache hit: kv_cache has a cached card without DB call to build_context_card."""
+    from db.models import KvCache
+
     card = ContextCardResponse(
         name="Bob Jones",
         channel_history=[],
@@ -61,11 +65,17 @@ async def test_context_card_cache_hit():
     )
     cached_json = card.model_dump_json()
 
-    with patch("routers.assist.get_redis_client") as mock_redis_ctx:
-        fake_redis = AsyncMock()
-        fake_redis.get.return_value = cached_json.encode()
-        mock_redis_ctx.return_value.__aenter__ = AsyncMock(return_value=fake_redis)
-        mock_redis_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
+    # Seed the kv_cache with the pre-cached card
+    db_session.add(KvCache(
+        key="assist:card:10",
+        value=cached_json,
+        expires_at=None,
+    ))
+    await db_session.commit()
+
+    with patch("routers.assist.get_async_session") as mock_session_ctx:
+        mock_session_ctx.return_value.__aenter__ = AsyncMock(return_value=db_session)
+        mock_session_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
 
         with patch("routers.assist.build_context_card", new=AsyncMock()) as mock_build:
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
@@ -79,116 +89,124 @@ async def test_context_card_cache_hit():
 
 
 @pytest.mark.asyncio
-async def test_context_card_cache_miss(mock_card):
+async def test_context_card_cache_miss(mock_card, db_session):
     """Cache miss: DB queried, result cached, card returned."""
-    with patch("routers.assist.get_redis_client") as mock_redis_ctx:
-        fake_redis = AsyncMock()
-        fake_redis.get.return_value = None  # miss
-        fake_redis.hget = AsyncMock(return_value=None)  # no conv:meta entry
-        mock_redis_ctx.return_value.__aenter__ = AsyncMock(return_value=fake_redis)
-        mock_redis_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
+    from db.models import ConversationMeta, KvCache
+    from sqlalchemy import select
+
+    # No kv_cache entry — cache miss
+    db_session.add(ConversationMeta(
+        conversation_id="7",
+        contact_id="42",
+        channel="email",
+    ))
+    await db_session.commit()
+
+    with patch("routers.assist.get_async_session") as mock_session_ctx:
+        mock_session_ctx.return_value.__aenter__ = AsyncMock(return_value=db_session)
+        mock_session_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
 
         with patch("routers.assist.build_context_card", new=AsyncMock(return_value=mock_card)) as mock_build:
-            with patch("routers.assist.get_async_session") as mock_session_ctx:
-                fake_session = AsyncMock()
-                mock_session_ctx.return_value.__aenter__ = AsyncMock(return_value=fake_session)
-                mock_session_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
-
-                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-                    response = await ac.get("/api/v1/assist/7/context")
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+                response = await ac.get("/api/v1/assist/7/context")
 
     assert response.status_code == 200
     # build_context_card was called (DB query happened)
     mock_build.assert_called_once()
-    # Redis SET was called to populate cache
-    fake_redis.set.assert_called_once()
+
+    # kv_cache row should now exist
+    result = await db_session.execute(
+        select(KvCache.value).where(KvCache.key == "assist:card:7")
+    )
+    cached_value = result.scalar_one_or_none()
+    assert cached_value is not None
 
 
 @pytest.mark.asyncio
-async def test_context_card_cache_ttl(mock_card):
-    """Cache SET uses ex=60 TTL."""
-    with patch("routers.assist.get_redis_client") as mock_redis_ctx:
-        fake_redis = AsyncMock()
-        fake_redis.get.return_value = None
-        fake_redis.hget = AsyncMock(return_value=None)  # no conv:meta entry
-        mock_redis_ctx.return_value.__aenter__ = AsyncMock(return_value=fake_redis)
-        mock_redis_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
+async def test_context_card_cache_ttl(mock_card, db_session):
+    """Cache SET uses ttl_seconds=60."""
+    from db.models import ConversationMeta, KvCache
+    from sqlalchemy import select
+    from datetime import datetime, timezone
+
+    db_session.add(ConversationMeta(
+        conversation_id="7",
+        contact_id="42",
+        channel="email",
+    ))
+    await db_session.commit()
+
+    with patch("routers.assist.get_async_session") as mock_session_ctx:
+        mock_session_ctx.return_value.__aenter__ = AsyncMock(return_value=db_session)
+        mock_session_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
 
         with patch("routers.assist.build_context_card", new=AsyncMock(return_value=mock_card)):
-            with patch("routers.assist.get_async_session") as mock_session_ctx:
-                fake_session = AsyncMock()
-                mock_session_ctx.return_value.__aenter__ = AsyncMock(return_value=fake_session)
-                mock_session_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+                await ac.get("/api/v1/assist/7/context")
 
-                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-                    await ac.get("/api/v1/assist/7/context")
+    # Verify the kv_cache entry has an expires_at ~60s from now
+    result = await db_session.execute(
+        select(KvCache.expires_at).where(KvCache.key == "assist:card:7")
+    )
+    expires_at = result.scalar_one_or_none()
+    assert expires_at is not None
+    # expires_at should be approximately 60 seconds from now
+    now = datetime.now(timezone.utc)
+    # SQLite returns naive datetimes — make timezone-aware for comparison
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    delta = expires_at - now
+    assert 55 <= delta.total_seconds() <= 65, f"Expected ~60s TTL, got {delta.total_seconds()}s"
 
-    # Verify SET was called with ex=60
-    call_kwargs = fake_redis.set.call_args
-    assert call_kwargs is not None
-    # Check TTL — either positional or keyword argument
-    args = call_kwargs.args if call_kwargs.args else ()
-    kwargs = call_kwargs.kwargs if call_kwargs.kwargs else {}
-    assert kwargs.get("ex") == 60 or (len(args) >= 3 and args[2] == 60)
-
-
-# ---------------------------------------------------------------------------
-# ASSIST_MODE tests
-# ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
-# contact_id resolution via Redis HGET tests
+# contact_id resolution via ConversationMeta tests
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_context_card_resolves_contact_id(mock_card):
-    """Cache miss with conv:meta present: build_context_card receives resolved contact_id=42."""
-    with patch("routers.assist.get_redis_client") as mock_redis_ctx:
-        fake_redis = AsyncMock()
-        fake_redis.get.return_value = None  # cache miss
-        fake_redis.hget = AsyncMock(return_value=b"42")  # conv:meta has contact_id=42
-        mock_redis_ctx.return_value.__aenter__ = AsyncMock(return_value=fake_redis)
-        mock_redis_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
+async def test_context_card_resolves_contact_id(mock_card, db_session):
+    """Cache miss with ConversationMeta present: build_context_card receives resolved contact_id=42."""
+    from db.models import ConversationMeta
+
+    db_session.add(ConversationMeta(
+        conversation_id="7",
+        contact_id="42",
+        channel="email",
+    ))
+    await db_session.commit()
+
+    with patch("routers.assist.get_async_session") as mock_session_ctx:
+        mock_session_ctx.return_value.__aenter__ = AsyncMock(return_value=db_session)
+        mock_session_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
 
         with patch("routers.assist.build_context_card", new=AsyncMock(return_value=mock_card)) as mock_build:
-            with patch("routers.assist.get_async_session") as mock_session_ctx:
-                fake_session = AsyncMock()
-                mock_session_ctx.return_value.__aenter__ = AsyncMock(return_value=fake_session)
-                mock_session_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
-
-                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-                    response = await ac.get("/api/v1/assist/7/context")
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+                response = await ac.get("/api/v1/assist/7/context")
 
     assert response.status_code == 200
-    # build_context_card must receive the resolved contact_id=42, NOT conversation_id=7
+    # build_context_card must receive the resolved contact_id=42
     mock_build.assert_called_once()
     _, call_kwargs = mock_build.call_args
     assert call_kwargs.get("contact_id") == 42
 
 
 @pytest.mark.asyncio
-async def test_context_card_fallback_no_meta(mock_card):
-    """Cache miss with no conv:meta: build_context_card falls back to conversation_id."""
-    with patch("routers.assist.get_redis_client") as mock_redis_ctx:
-        fake_redis = AsyncMock()
-        fake_redis.get.return_value = None  # cache miss
-        fake_redis.hget = AsyncMock(return_value=None)  # no conv:meta entry
-        mock_redis_ctx.return_value.__aenter__ = AsyncMock(return_value=fake_redis)
-        mock_redis_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
+async def test_context_card_fallback_no_meta(mock_card, db_session):
+    """Cache miss with no ConversationMeta: build_context_card falls back to conversation_id."""
+    # No ConversationMeta row for this conversation
+    with patch("routers.assist.get_async_session") as mock_session_ctx:
+        mock_session_ctx.return_value.__aenter__ = AsyncMock(return_value=db_session)
+        mock_session_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
 
         with patch("routers.assist.build_context_card", new=AsyncMock(return_value=mock_card)) as mock_build:
-            with patch("routers.assist.get_async_session") as mock_session_ctx:
-                fake_session = AsyncMock()
-                mock_session_ctx.return_value.__aenter__ = AsyncMock(return_value=fake_session)
-                mock_session_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
-
-                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-                    response = await ac.get("/api/v1/assist/7/context")
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+                response = await ac.get("/api/v1/assist/7/context")
 
     assert response.status_code == 200
-    # build_context_card must receive conversation_id as fallback (str after annotation change)
+    # build_context_card must receive conversation_id as fallback
     mock_build.assert_called_once()
     _, call_kwargs = mock_build.call_args
+    # Falls back to conversation_id "7" (string from URL path)
     assert call_kwargs.get("contact_id") == "7"
 
 
@@ -197,23 +215,15 @@ async def test_context_card_fallback_no_meta(mock_card):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_context_card_accepts_string_conversation_id(mock_card):
+async def test_context_card_accepts_string_conversation_id(mock_card, db_session):
     """GET /api/v1/assist/twilio-abc123/context returns 200 (not 422) for non-numeric ID."""
     with patch("routers.assist.build_context_card", new=AsyncMock(return_value=mock_card)):
-        with patch("routers.assist.get_redis_client") as mock_redis_ctx:
-            fake_redis = AsyncMock()
-            fake_redis.get.return_value = None  # cache miss
-            fake_redis.hget = AsyncMock(return_value=None)  # no conv:meta entry
-            mock_redis_ctx.return_value.__aenter__ = AsyncMock(return_value=fake_redis)
-            mock_redis_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
+        with patch("routers.assist.get_async_session") as mock_session_ctx:
+            mock_session_ctx.return_value.__aenter__ = AsyncMock(return_value=db_session)
+            mock_session_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
 
-            with patch("routers.assist.get_async_session") as mock_session_ctx:
-                fake_session = AsyncMock()
-                mock_session_ctx.return_value.__aenter__ = AsyncMock(return_value=fake_session)
-                mock_session_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
-
-                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-                    response = await ac.get("/api/v1/assist/twilio-abc123/context")
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+                response = await ac.get("/api/v1/assist/twilio-abc123/context")
 
     assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
 

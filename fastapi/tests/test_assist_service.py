@@ -3,6 +3,7 @@ import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy import insert
 
 from services.assist_schemas import (
     AssistResponse,
@@ -193,28 +194,34 @@ async def test_build_context_card_fields():
 
 
 # ---------------------------------------------------------------------------
-# run_assist_pipeline tests
+# run_assist_pipeline tests (PostgreSQL-backed — no redis_client parameter)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_run_assist_pipeline_returns_assist_response(redis_client):
-    """Mock Anthropic client; verify AssistResponse shape returned."""
+async def test_run_assist_pipeline_returns_assist_response(db_session):
+    """Pipeline reads buffer from ConversationBuffer table, returns AssistResponse."""
+    from db.models import ConversationBuffer, CustomerProfile
+
+    # Seed ConversationBuffer with messages
+    db_session.add(ConversationBuffer(
+        conversation_id="1",
+        message={"content": "Hello", "contact_id": 42, "channel": "web", "timestamp": "2024-01-01T00:00:00Z"},
+    ))
+    # Seed CustomerProfile
+    db_session.add(CustomerProfile(
+        chatwoot_contact_id="42",
+        name="Test User",
+        email="test@example.com",
+        conversation_count=6,
+        key_facts=[],
+        channel_history=[],
+    ))
+    await db_session.commit()
+
     assist_response = _make_assist_response()
 
     with patch("services.assist_service.run_assist_flow", new=AsyncMock(return_value=assist_response)):
-        # Push some messages to Redis buffer
-        await redis_client.rpush(
-            "conv:buffer:1",
-            json.dumps({"content": "Hello", "contact_id": 42, "channel": "web", "timestamp": "2024-01-01T00:00:00Z"}),
-        )
-
-        mock_session = AsyncMock()
-        mock_result = MagicMock()
-        profile = _make_profile(conversation_count=6)
-        mock_result.scalar_one_or_none.return_value = profile
-        mock_session.execute.return_value = mock_result
-
-        result = await run_assist_pipeline(redis_client, mock_session, conversation_id=1, contact_id=42)
+        result = await run_assist_pipeline(db_session, conversation_id=1, contact_id=42)
 
     assert isinstance(result, AssistResponse)
     assert result.sentiment.label == "neutral"
@@ -224,27 +231,85 @@ async def test_run_assist_pipeline_returns_assist_response(redis_client):
 
 
 @pytest.mark.asyncio
-async def test_run_assist_pipeline_stores_summary(redis_client):
-    """After pipeline runs, summary should be stored in Redis at assist:summary:{id}."""
+async def test_run_assist_pipeline_stores_summary(db_session):
+    """After pipeline runs, summary should be stored in kv_cache at assist:summary:{id}."""
+    from db.models import ConversationBuffer, CustomerProfile, KvCache
+    from sqlalchemy import select
+
+    db_session.add(ConversationBuffer(
+        conversation_id="99",
+        message={"content": "Test", "contact_id": 10, "channel": "web", "timestamp": "2024-01-01T00:00:00Z"},
+    ))
+    db_session.add(CustomerProfile(
+        chatwoot_contact_id="10",
+        name="Test",
+        conversation_count=1,
+        key_facts=[],
+        channel_history=[],
+    ))
+    await db_session.commit()
+
     assist_response = _make_assist_response()
 
     with patch("services.assist_service.run_assist_flow", new=AsyncMock(return_value=assist_response)):
-        await redis_client.rpush(
-            "conv:buffer:99",
-            json.dumps({"content": "Test", "contact_id": 10, "channel": "web", "timestamp": "2024-01-01T00:00:00Z"}),
-        )
+        await run_assist_pipeline(db_session, conversation_id=99, contact_id=10)
 
-        mock_session = AsyncMock()
-        mock_result = MagicMock()
-        mock_result.scalar_one_or_none.return_value = _make_profile(conversation_count=1)
-        mock_session.execute.return_value = mock_result
-
-        await run_assist_pipeline(redis_client, mock_session, conversation_id=99, contact_id=10)
-
-    stored = await redis_client.get("assist:summary:99")
+    # Verify summary stored in kv_cache
+    result = await db_session.execute(
+        select(KvCache.value).where(KvCache.key == "assist:summary:99")
+    )
+    stored = result.scalar_one_or_none()
     assert stored is not None
-    summary_text = stored.decode() if isinstance(stored, bytes) else stored
-    assert len(summary_text) > 0
+    assert len(stored) > 0
+
+
+@pytest.mark.asyncio
+async def test_run_assist_pipeline_reads_previous_summary(db_session):
+    """Pipeline reads previous summary from kv_cache and passes it to run_assist_flow."""
+    from db.models import ConversationBuffer, CustomerProfile, KvCache
+
+    db_session.add(ConversationBuffer(
+        conversation_id="500",
+        message={"content": "Hello again", "contact_id": 55, "channel": "web", "timestamp": "2024-01-01T00:00:00Z"},
+    ))
+    db_session.add(CustomerProfile(
+        chatwoot_contact_id="55",
+        name="Returning User",
+        conversation_count=3,
+        key_facts=[],
+        channel_history=[],
+    ))
+    # Seed existing summary in kv_cache
+    db_session.add(KvCache(
+        key="assist:summary:500",
+        value="- Customer had billing issue last time",
+        expires_at=None,
+    ))
+    await db_session.commit()
+
+    assist_response = _make_assist_response()
+    captured_kwargs = {}
+
+    async def mock_flow(profile, messages, previous_summary=None):
+        captured_kwargs["previous_summary"] = previous_summary
+        return assist_response
+
+    with patch("services.assist_service.run_assist_flow", new=mock_flow):
+        await run_assist_pipeline(db_session, conversation_id=500, contact_id=55)
+
+    # Verify the previous summary was passed
+    assert captured_kwargs.get("previous_summary") is not None
+    assert "billing" in captured_kwargs["previous_summary"]
+
+
+@pytest.mark.asyncio
+async def test_run_assist_pipeline_no_redis_client_param(db_session):
+    """run_assist_pipeline does NOT accept redis_client as a parameter."""
+    import inspect
+    sig = inspect.signature(run_assist_pipeline)
+    assert "redis_client" not in sig.parameters, (
+        "run_assist_pipeline should not have redis_client param after migration"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -252,7 +317,7 @@ async def test_run_assist_pipeline_stores_summary(redis_client):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_langfuse_noop_without_env(redis_client, monkeypatch):
+async def test_langfuse_noop_without_env(db_session, monkeypatch):
     """When LANGFUSE_SECRET_KEY is unset, the pipeline runs without error.
 
     Langfuse no-ops gracefully when credentials are missing — this test
@@ -261,45 +326,53 @@ async def test_langfuse_noop_without_env(redis_client, monkeypatch):
     monkeypatch.delenv("LANGFUSE_SECRET_KEY", raising=False)
     monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
 
+    from db.models import ConversationBuffer, CustomerProfile
+    db_session.add(ConversationBuffer(
+        conversation_id="200",
+        message={"content": "Test noop", "contact_id": 20, "channel": "web", "timestamp": "2024-01-01T00:00:00Z"},
+    ))
+    db_session.add(CustomerProfile(
+        chatwoot_contact_id="20",
+        name="Noop User",
+        conversation_count=3,
+        key_facts=[],
+        channel_history=[],
+    ))
+    await db_session.commit()
+
     assist_response = _make_assist_response()
 
     with patch("services.assist_service.run_assist_flow", new=AsyncMock(return_value=assist_response)):
-        await redis_client.rpush(
-            "conv:buffer:200",
-            json.dumps({"content": "Test noop", "contact_id": 20, "channel": "web", "timestamp": "2024-01-01T00:00:00Z"}),
-        )
-
-        mock_session = AsyncMock()
-        mock_result = MagicMock()
-        mock_result.scalar_one_or_none.return_value = _make_profile(conversation_count=3)
-        mock_session.execute.return_value = mock_result
-
         # Must not raise even without Langfuse credentials
-        result = await run_assist_pipeline(redis_client, mock_session, conversation_id=200, contact_id=20)
+        result = await run_assist_pipeline(db_session, conversation_id=200, contact_id=20)
 
     assert isinstance(result, AssistResponse)
 
 
 @pytest.mark.asyncio
-async def test_run_assist_pipeline_accepts_trace_id(redis_client):
+async def test_run_assist_pipeline_accepts_trace_id(db_session):
     """run_assist_pipeline accepts an optional trace_id without error."""
+    from db.models import ConversationBuffer, CustomerProfile
+    db_session.add(ConversationBuffer(
+        conversation_id="201",
+        message={"content": "Trace test", "contact_id": 21, "channel": "web", "timestamp": "2024-01-01T00:00:00Z"},
+    ))
+    db_session.add(CustomerProfile(
+        chatwoot_contact_id="21",
+        name="Trace User",
+        conversation_count=3,
+        key_facts=[],
+        channel_history=[],
+    ))
+    await db_session.commit()
+
     assist_response = _make_assist_response()
 
     with patch("services.assist_service.run_assist_flow", new=AsyncMock(return_value=assist_response)):
-        await redis_client.rpush(
-            "conv:buffer:201",
-            json.dumps({"content": "Trace test", "contact_id": 21, "channel": "web", "timestamp": "2024-01-01T00:00:00Z"}),
-        )
-
-        mock_session = AsyncMock()
-        mock_result = MagicMock()
-        mock_result.scalar_one_or_none.return_value = _make_profile(conversation_count=3)
-        mock_session.execute.return_value = mock_result
-
         # trace_id must be 32 lowercase hex chars for Langfuse; arbitrary strings are
         # silently dropped (see assist_service validation guard)
         result = await run_assist_pipeline(
-            redis_client, mock_session, conversation_id=201, contact_id=21,
+            db_session, conversation_id=201, contact_id=21,
             trace_id="0" * 32
         )
 

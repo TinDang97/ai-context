@@ -4,7 +4,7 @@ Provides:
 - infer_tier(profile) -> str
 - build_context_card(session, contact_id) -> ContextCardResponse
 - format_sliding_window(messages, previous_summary) -> str
-- run_assist_pipeline(redis_client, session, conversation_id, contact_id) -> AssistResponse
+- run_assist_pipeline(session, conversation_id, contact_id) -> AssistResponse
 """
 import json
 from typing import Any
@@ -13,8 +13,9 @@ from langfuse import Langfuse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from db.models import CustomerProfile
+from db.models import ConversationBuffer, CustomerProfile
 from services.assist_schemas import AssistResponse, ContextCardResponse
+from services.pg_cache import cache_get, cache_set
 
 # Imported at module level so tests can patch services.assist_service.run_assist_flow
 # The actual implementation is in langflow_client to keep the HTTP/SDK code separate.
@@ -131,7 +132,7 @@ def format_sliding_window(messages: list[dict], previous_summary: str | None) ->
     """Format the last 20 messages as conversation text, optionally prefixed with summary.
 
     Args:
-        messages: Full list of message dicts from Redis buffer.
+        messages: Full list of message dicts from the conversation buffer.
         previous_summary: Summary from a previous assist call, or None.
 
     Returns:
@@ -194,7 +195,6 @@ You must respond with a valid JSON object matching the AssistResponse schema. Do
 
 
 async def run_assist_pipeline(
-    redis_client: Any,
     session: AsyncSession,
     conversation_id: int,
     contact_id: int,
@@ -204,14 +204,13 @@ async def run_assist_pipeline(
 
     Steps:
     1. Load CustomerProfile from DB
-    2. Read messages from Redis conv:buffer:{conversation_id} (LRANGE, no drain)
-    3. Load previous summary from Redis assist:summary:{conversation_id}
+    2. Read messages from ConversationBuffer table (SELECT, not Redis LRANGE)
+    3. Load previous summary from kv_cache at assist:summary:{conversation_id}
     4. Format sliding window (last 20 messages)
     5. Call Claude via run_assist_flow()
-    6. Store updated summary in Redis
+    6. Store updated summary in kv_cache
 
     Args:
-        redis_client: Async Redis client.
         session: Async SQLAlchemy session.
         conversation_id: Chatwoot conversation ID.
         contact_id: Chatwoot contact ID.
@@ -237,26 +236,24 @@ async def run_assist_pipeline(
         trace_context=trace_context,
         metadata={"conversation_id": conversation_id, "contact_id": contact_id},
     ):
-        # 1. Load CustomerProfile + read Redis buffer/summary under load_context span
+        # 1. Load CustomerProfile + read buffer/summary under load_context span
         with langfuse.start_as_current_observation(name="load_context", as_type="span"):
             result = await session.execute(
                 select(CustomerProfile).where(CustomerProfile.chatwoot_contact_id == contact_id)
             )
             profile: CustomerProfile | None = result.scalar_one_or_none()
 
-            # 2. Read messages from Redis buffer (LRANGE — read without draining)
-            buffer_key = f"conv:buffer:{conversation_id}"
-            raw_messages = await redis_client.lrange(buffer_key, 0, -1)
-            messages: list[dict] = [
-                json.loads(m.decode() if isinstance(m, bytes) else m) for m in raw_messages
-            ]
+            # 2. Read messages from ConversationBuffer table (SELECT — no drain)
+            buffer_result = await session.execute(
+                select(ConversationBuffer.message)
+                .where(ConversationBuffer.conversation_id == str(conversation_id))
+                .order_by(ConversationBuffer.created_at)
+            )
+            messages: list[dict] = [row[0] for row in buffer_result.all()]
 
-            # 3. Load previous summary
+            # 3. Load previous summary from kv_cache
             summary_key = f"assist:summary:{conversation_id}"
-            raw_summary = await redis_client.get(summary_key)
-            previous_summary: str | None = None
-            if raw_summary:
-                previous_summary = raw_summary.decode() if isinstance(raw_summary, bytes) else raw_summary
+            previous_summary: str | None = await cache_get(session, summary_key)
 
         # 4. Format sliding window (no I/O — runs outside timed spans)
         format_sliding_window(messages, previous_summary)
@@ -279,10 +276,10 @@ async def run_assist_pipeline(
                     output={"sentiment": assist_response.sentiment.label if assist_response.sentiment else None},
                 )
 
-        # 6. Store updated summary in Redis under redis_publish span
-        with langfuse.start_as_current_observation(name="redis_publish", as_type="span"):
+        # 6. Store updated summary in kv_cache under cache_update span
+        with langfuse.start_as_current_observation(name="cache_update", as_type="span"):
             if assist_response.conversation_summary:
                 updated_summary = "\n".join(f"- {point}" for point in assist_response.conversation_summary)
-                await redis_client.set(summary_key, updated_summary)
+                await cache_set(session, summary_key, updated_summary)
 
     return assist_response
