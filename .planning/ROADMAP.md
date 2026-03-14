@@ -104,7 +104,10 @@ Plans:
   4. `curl -X POST /api/v1/webhooks/ingest` with a valid payload triggers extraction and customer profile upsert — observable via database query
   5. `curl /api/v1/assist/{conversation_id}/stream` receives real-time SSE events delivered via LISTEN/NOTIFY after an assist task runs
   6. A periodic TTL cleanup Procrastinate task exists and purges expired rows from UNLOGGED tables when invoked
-**Plans**: TBD
+**Plans**: 2 plans
+Plans:
+- [ ] 17-01-PLAN.md — Infrastructure cleanup: remove Redis config from aictx, clean stale Celery docstrings, create TTL cleanup periodic task
+- [ ] 17-02-PLAN.md — End-to-end validation: zero-Redis import audit, webhook ingestion e2e test, SSE streaming e2e test
 
 ## Progress
 
@@ -123,7 +126,7 @@ Plans:
 | 11. Agent Workspace Dashboard | v1.1 | 3/3 | Complete | 2026-03-13 |
 | 12. Manager Analytics | v1.1 | 2/2 | Complete | 2026-03-13 |
 | 13. Nginx & Integration Fixes | v1.1 | 1/1 | Complete | 2026-03-14 |
-| 14. PostgreSQL Data Stores | 4/4 | Complete    | 2026-03-14 | - |
-| 15. Pub/Sub Migration | 2/2 | Complete    | 2026-03-14 | - |
-| 16. Task Queue Migration | 2/2 | Complete    | 2026-03-14 | - |
-| 17. Cleanup + Validation | v1.2 | 0/? | Not started | - |
+| 14. PostgreSQL Data Stores | v1.2 | 4/4 | Complete | 2026-03-14 |
+| 15. Pub/Sub Migration | v1.2 | 2/2 | Complete | 2026-03-14 |
+| 16. Task Queue Migration | v1.2 | 2/2 | Complete | 2026-03-14 |
+| 17. Cleanup + Validation | v1.2 | 0/2 | Not started | - |
