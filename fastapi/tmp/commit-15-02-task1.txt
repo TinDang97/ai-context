@@ -1,0 +1,11 @@
+feat(15-02): migrate SSE hub from Redis to PostgresListener
+
+- Rewrite assist_event_generator to subscribe via pg_listener.subscribe(channel)
+- Channel uses underscore prefix: assist_{conversation_id} (not colon)
+- Reads AssistNotification row by ID from queue payload (avoids 8KB NOTIFY limit)
+- Replay on reconnect reads from kv_cache (last_event_id path preserved)
+- Close event terminates generator cleanly
+- CancelledError triggers unsubscribe in finally block
+- Remove all Redis imports from services/sse_hub.py
+- Rewrite tests: 6 tests using asyncio.Queue + mock PostgresListener (no fakeredis)
+author: Tin Dang

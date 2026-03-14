@@ -1,15 +1,16 @@
-"""SSE hub: bridges Redis pub/sub to Server-Sent Events (SSE) streams.
+"""SSE hub: bridges PostgreSQL LISTEN/NOTIFY to Server-Sent Events (SSE) streams.
 
 Provides:
-- assist_event_generator: async generator that subscribes to Redis pub/sub
-  channel assist:{conversation_id} and yields ServerSentEvent objects.
+- assist_event_generator: async generator that subscribes to a PostgresListener queue
+  for channel assist_{conversation_id} and yields ServerSentEvent objects.
 
 Key behaviors:
+- Reads AssistNotification row by ID from the queue payload (avoids 8KB NOTIFY limit)
 - Replays last cached response when Last-Event-ID is present (reconnect support)
-  — reads from kv_cache (pg_cache) instead of Redis GET
+  — reads from kv_cache (pg_cache)
 - Yields assist_update events for normal assistant messages
 - Yields a close event and terminates when {"type": "close"} message arrives
-- Cleans up pub/sub subscription and Redis connection on CancelledError (disconnect)
+- Cleans up PostgresListener subscription on CancelledError (disconnect)
 - Heartbeat is handled by sse-starlette's ping parameter — not implemented here
 """
 import asyncio
@@ -19,7 +20,6 @@ import time
 from collections.abc import AsyncGenerator
 from typing import Any
 
-import redis.asyncio as aioredis
 from sse_starlette.sse import ServerSentEvent
 
 logger = logging.getLogger(__name__)
@@ -27,38 +27,37 @@ logger = logging.getLogger(__name__)
 
 async def assist_event_generator(
     conversation_id: str,
-    last_event_id: str | None,
-    redis_url: str,
-    session: Any = None,
-    *,
-    _redis_override: Any = None,
+    pg_listener: Any,
+    session: Any,
+    last_event_id: str | None = None,
 ) -> AsyncGenerator[ServerSentEvent, None]:
-    """Async generator: subscribe to Redis pub/sub, yield SSE events.
+    """Async generator: subscribe to PostgresListener queue, yield SSE events.
+
+    Subscribes to channel assist_{conversation_id} on the provided PostgresListener.
+    For each notification, reads the corresponding AssistNotification row by ID and
+    yields a ServerSentEvent with the stored payload.
 
     Args:
-        conversation_id: Chatwoot conversation ID.
+        conversation_id: Chatwoot conversation ID (string or integer string).
+        pg_listener: PostgresListener instance (from app.state.pg_listener).
+        session: AsyncSession for reading AssistNotification rows and kv_cache.
         last_event_id: Value of Last-Event-ID header from reconnecting client.
                        When set and a cached response exists in kv_cache, replays it first.
-        redis_url: Redis connection URL (e.g. redis://localhost:6379).
-        session: Optional AsyncSession for reading reconnect cache from kv_cache.
-                 When None, reconnect replay is skipped (no pg_cache access).
-        _redis_override: Inject a pre-configured Redis client (for testing).
-                         When provided, redis_url is not used.
 
     Yields:
         ServerSentEvent with event="assist_update" for normal messages.
         ServerSentEvent with event="close" for terminal close messages.
     """
+    from db.models import AssistNotification
     from services.pg_cache import cache_get
 
-    redis_client: Any
-    if _redis_override is not None:
-        redis_client = _redis_override
-    else:
-        redis_client = aioredis.from_url(redis_url)
-
-    pubsub = redis_client.pubsub()
-    channel = f"assist:{conversation_id}"
+    channel = f"assist_{conversation_id}"
+    queue: asyncio.Queue = await pg_listener.subscribe(channel)
+    logger.debug(
+        "assist_event_generator: subscribed to %s for conversation %s",
+        channel,
+        conversation_id,
+    )
 
     try:
         # Replay last cached response if client is reconnecting — read from pg_cache
@@ -73,29 +72,37 @@ async def assist_event_generator(
                 )
                 yield ServerSentEvent(data=cached, event="assist_update", id=event_id)
 
-        # Subscribe to the pub/sub channel
-        await pubsub.subscribe(channel)
-        logger.debug(
-            "assist_event_generator: subscribed to %s for conversation %s",
-            channel,
-            conversation_id,
-        )
+        # Listen for notifications
+        while True:
+            try:
+                row_id_str = await asyncio.wait_for(queue.get(), timeout=30.0)
+            except asyncio.TimeoutError:
+                # Keepalive timeout — return cleanly; sse-starlette ping handles heartbeats
+                logger.debug(
+                    "assist_event_generator: queue timeout for conversation %s — exiting cleanly",
+                    conversation_id,
+                )
+                return
 
-        # Listen for messages
-        async for message in pubsub.listen():
-            if message["type"] != "message":
-                # Skip subscribe/unsubscribe confirmation messages
+            # Fetch the AssistNotification row by ID
+            row_id = int(row_id_str)
+            row = await session.get(AssistNotification, row_id)
+            if row is None:
+                logger.warning(
+                    "assist_event_generator: AssistNotification id=%d not found for conversation %s",
+                    row_id,
+                    conversation_id,
+                )
                 continue
 
-            raw_data = message["data"]
-            data_str = raw_data.decode() if isinstance(raw_data, bytes) else raw_data
+            data_str = row.payload
 
             try:
                 parsed = json.loads(data_str)
             except (json.JSONDecodeError, ValueError):
                 logger.warning(
-                    "assist_event_generator: invalid JSON on channel %s — skipping",
-                    channel,
+                    "assist_event_generator: invalid JSON in AssistNotification id=%d — skipping",
+                    row_id,
                 )
                 continue
 
@@ -121,21 +128,11 @@ async def assist_event_generator(
         )
         raise
     finally:
-        # Always clean up pub/sub subscription and close connections
+        # Always clean up PostgresListener subscription
         try:
-            await pubsub.unsubscribe(channel)
+            await pg_listener.unsubscribe(channel, queue)
         except Exception:
             pass
-        try:
-            await pubsub.aclose()
-        except Exception:
-            pass
-        # Only close the Redis client if we created it (not an injected override)
-        if _redis_override is None:
-            try:
-                await redis_client.aclose()
-            except Exception:
-                pass
         logger.debug(
             "assist_event_generator: cleanup complete for conversation %s",
             conversation_id,

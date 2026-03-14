@@ -1,17 +1,17 @@
-"""Tests for SSE hub: Redis pub/sub to SSE generator.
+"""Tests for SSE hub: PostgresListener pub/sub to SSE generator.
 
 Tests verify:
-- Generator yields assist_update events from pub/sub messages
-- Cleanup (unsubscribe + aclose) on client disconnect (CancelledError)
+- Generator yields assist_update events from PostgresListener queue
+- Cleanup (unsubscribe) on client disconnect (CancelledError)
 - Replay of last cached response when Last-Event-ID header is present (reads from kv_cache)
 - No replay when Last-Event-ID present but no cached data
-- Generator exits cleanly on close event from pub/sub channel
+- Generator exits cleanly on close event from queue
+- String conversation_id is accepted (channel is assist_{string_id})
 """
 import asyncio
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import fakeredis.aioredis
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
@@ -22,14 +22,6 @@ from services.sse_hub import assist_event_generator
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-def _make_pubsub_message(data: dict) -> dict:
-    """Build a fakeredis-style pub/sub message dict."""
-    return {
-        "type": "message",
-        "channel": b"assist:1",
-        "data": json.dumps(data).encode(),
-    }
 
 
 async def _drain_generator(gen, max_events: int = 10, timeout: float = 2.0) -> list:
@@ -65,54 +57,68 @@ async def sse_db():
     await engine.dispose()
 
 
+def _make_mock_listener(queue: asyncio.Queue) -> MagicMock:
+    """Build a mock PostgresListener with subscribe/unsubscribe as AsyncMocks."""
+    listener = MagicMock()
+    listener.subscribe = AsyncMock(return_value=queue)
+    listener.unsubscribe = AsyncMock()
+    return listener
+
+
 # ---------------------------------------------------------------------------
-# test_sse_yields_on_publish
+# test_sse_yields_on_notify
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
-async def test_sse_yields_on_publish():
-    """Publish to pub/sub channel — generator yields ServerSentEvent with event='assist_update'."""
-    redis = fakeredis.aioredis.FakeRedis()
+async def test_sse_yields_on_notify(sse_db):
+    """Queue receives row_id string; generator fetches AssistNotification row; yields SSE."""
+    from db.models import AssistNotification
 
-    payload = {
+    payload = json.dumps({
         "sentiment": {"label": "positive", "intensity": 0.3, "trend": "stable"},
         "suggested_responses": [],
         "next_best_actions": [],
         "conversation_summary": ["Customer asked about billing."],
-    }
+    })
 
-    async def publish_after_delay():
-        await asyncio.sleep(0.05)
-        await redis.publish("assist:1", json.dumps(payload))
+    # INSERT a real AssistNotification row
+    notif = AssistNotification(conversation_id="1", payload=payload)
+    sse_db.add(notif)
+    await sse_db.commit()
+    await sse_db.refresh(notif)
 
-    asyncio.create_task(publish_after_delay())
+    queue: asyncio.Queue = asyncio.Queue()
+    mock_listener = _make_mock_listener(queue)
 
-    gen = assist_event_generator(1, None, "redis://localhost:6379", _redis_override=redis)
-    events = await _drain_generator(gen, max_events=1)
+    # Pre-populate queue with the row_id
+    await queue.put(str(notif.id))
+
+    gen = assist_event_generator("1", mock_listener, sse_db)
+    events = await _drain_generator(gen, max_events=1, timeout=2.0)
 
     assert len(events) == 1
     assert events[0].event == "assist_update"
     parsed = json.loads(events[0].data)
     assert parsed["sentiment"]["label"] == "positive"
 
-    await redis.aclose()
-
 
 # ---------------------------------------------------------------------------
 # test_sse_cleanup_on_disconnect
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
-async def test_sse_cleanup_on_disconnect():
-    """Cancel the generator — verify cleanup (unsubscribe, aclose) occurs."""
-    redis = fakeredis.aioredis.FakeRedis()
+async def test_sse_cleanup_on_disconnect(sse_db):
+    """Cancel the generator — verify cleanup (unsubscribe) occurs."""
+    queue: asyncio.Queue = asyncio.Queue()
+    mock_listener = _make_mock_listener(queue)
 
-    gen = assist_event_generator(1, None, "redis://localhost:6379", _redis_override=redis)
+    gen = assist_event_generator("1", mock_listener, sse_db)
 
-    # Start consuming then cancel immediately
     async def run_gen():
         async for _ in gen:
-            break  # will block waiting for pub/sub messages
+            break  # will block waiting for queue messages
 
     task = asyncio.create_task(run_gen())
     await asyncio.sleep(0.1)
@@ -122,20 +128,19 @@ async def test_sse_cleanup_on_disconnect():
     except asyncio.CancelledError:
         pass
 
-    # No assertion on mock here — just verify no unhandled exceptions occurred
-    # (cleanup path exercised via try/finally in generator)
-    await redis.aclose()
+    # Verify unsubscribe was called in the finally block
+    mock_listener.unsubscribe.assert_awaited_once()
 
 
 # ---------------------------------------------------------------------------
 # test_sse_replays_on_reconnect (from kv_cache)
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_sse_replays_on_reconnect(sse_db):
     """kv_cache has assist:last:{id} — reconnect with last_event_id yields replay event first."""
     from db.models import KvCache
-    redis = fakeredis.aioredis.FakeRedis()
 
     cached_payload = json.dumps({
         "sentiment": {"label": "neutral", "intensity": 0.1, "trend": "stable"},
@@ -152,8 +157,10 @@ async def test_sse_replays_on_reconnect(sse_db):
     ))
     await sse_db.commit()
 
-    gen = assist_event_generator(42, "some-event-id", "redis://localhost:6379",
-                                 session=sse_db, _redis_override=redis)
+    queue: asyncio.Queue = asyncio.Queue()
+    mock_listener = _make_mock_listener(queue)
+
+    gen = assist_event_generator("42", mock_listener, sse_db, last_event_id="some-event-id")
     # Get just the first event (the replay)
     events = await _drain_generator(gen, max_events=1)
 
@@ -162,74 +169,54 @@ async def test_sse_replays_on_reconnect(sse_db):
     parsed = json.loads(events[0].data)
     assert parsed["sentiment"]["label"] == "neutral"
 
-    await redis.aclose()
-
 
 # ---------------------------------------------------------------------------
 # test_sse_no_replay_without_cache
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_sse_no_replay_without_cache(sse_db):
-    """Last-Event-ID present but no cached data — no replay event, generator waits for pub/sub."""
-    redis = fakeredis.aioredis.FakeRedis()
+    """Last-Event-ID present but no cached data — no replay event, generator waits for queue."""
     # No data set at assist:last:99 in kv_cache
 
-    gen = assist_event_generator(99, "stale-event-id", "redis://localhost:6379",
-                                 session=sse_db, _redis_override=redis)
+    queue: asyncio.Queue = asyncio.Queue()
+    mock_listener = _make_mock_listener(queue)
 
-    # Drain with tiny timeout — should get no events since no cache and no publish
+    gen = assist_event_generator("99", mock_listener, sse_db, last_event_id="stale-event-id")
+
+    # Drain with tiny timeout — should get no events since no cache and no queue entries
     events = await _drain_generator(gen, max_events=1, timeout=0.15)
 
     assert len(events) == 0
-
-    await redis.aclose()
-
-
-# ---------------------------------------------------------------------------
-# test_sse_no_replay_without_session (backward compatibility)
-# ---------------------------------------------------------------------------
-
-@pytest.mark.asyncio
-async def test_sse_no_replay_without_session():
-    """When session=None and last_event_id set, no replay (session required for pg_cache)."""
-    redis = fakeredis.aioredis.FakeRedis()
-
-    gen = assist_event_generator(99, "stale-event-id", "redis://localhost:6379",
-                                 session=None, _redis_override=redis)
-
-    # Drain with tiny timeout — no replay without session
-    events = await _drain_generator(gen, max_events=1, timeout=0.15)
-
-    assert len(events) == 0
-
-    await redis.aclose()
 
 
 # ---------------------------------------------------------------------------
 # test_sse_exits_on_close_event
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
-async def test_sse_exits_on_close_event():
-    """Publish close event — generator yields a close event and then terminates."""
-    redis = fakeredis.aioredis.FakeRedis()
+async def test_sse_exits_on_close_event(sse_db):
+    """Queue receives row_id for close payload — generator yields close event and returns."""
+    from db.models import AssistNotification
 
-    close_payload = {"type": "close", "reason": "conversation_resolved"}
+    close_payload = json.dumps({"type": "close", "reason": "conversation_resolved"})
+    notif = AssistNotification(conversation_id="1", payload=close_payload)
+    sse_db.add(notif)
+    await sse_db.commit()
+    await sse_db.refresh(notif)
 
-    async def publish_close():
-        await asyncio.sleep(0.05)
-        await redis.publish("assist:1", json.dumps(close_payload))
+    queue: asyncio.Queue = asyncio.Queue()
+    mock_listener = _make_mock_listener(queue)
+    await queue.put(str(notif.id))
 
-    asyncio.create_task(publish_close())
-
-    gen = assist_event_generator(1, None, "redis://localhost:6379", _redis_override=redis)
+    gen = assist_event_generator("1", mock_listener, sse_db)
 
     events = []
     async with asyncio.timeout(2.0):
         async for event in gen:
             events.append(event)
-            # Generator should stop after the close event — collect all
 
     assert len(events) == 1
     assert events[0].event == "close"
@@ -237,36 +224,38 @@ async def test_sse_exits_on_close_event():
     assert parsed["type"] == "close"
     assert parsed["reason"] == "conversation_resolved"
 
-    await redis.aclose()
-
 
 # ---------------------------------------------------------------------------
-# test_assist_event_generator_accepts_string_id
+# test_sse_accepts_string_id
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
-async def test_assist_event_generator_accepts_string_id():
-    """assist_event_generator("twilio-abc123", ...) yields without TypeError for string ID."""
-    redis = fakeredis.aioredis.FakeRedis()
+async def test_sse_accepts_string_id(sse_db):
+    """String conversation_id works; channel is assist_{string_id}."""
+    from db.models import AssistNotification
 
-    payload = {
+    payload = json.dumps({
         "sentiment": {"label": "positive", "intensity": 0.3, "trend": "stable"},
         "suggested_responses": [],
         "next_best_actions": [],
         "conversation_summary": ["Customer asked about billing."],
-    }
+    })
 
-    async def publish_after_delay():
-        await asyncio.sleep(0.05)
-        await redis.publish("assist:twilio-abc123", json.dumps(payload))
+    notif = AssistNotification(conversation_id="twilio-abc123", payload=payload)
+    sse_db.add(notif)
+    await sse_db.commit()
+    await sse_db.refresh(notif)
 
-    asyncio.create_task(publish_after_delay())
+    queue: asyncio.Queue = asyncio.Queue()
+    mock_listener = _make_mock_listener(queue)
+    await queue.put(str(notif.id))
 
-    # Should not raise TypeError — string conversation_id must be accepted
-    gen = assist_event_generator("twilio-abc123", None, "redis://localhost:6379", _redis_override=redis)
+    gen = assist_event_generator("twilio-abc123", mock_listener, sse_db)
     events = await _drain_generator(gen, max_events=1)
 
     assert len(events) == 1
     assert events[0].event == "assist_update"
 
-    await redis.aclose()
+    # Verify channel uses underscore
+    mock_listener.subscribe.assert_awaited_once_with("assist_twilio-abc123")
