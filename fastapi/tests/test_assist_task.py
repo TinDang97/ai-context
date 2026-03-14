@@ -1,9 +1,9 @@
 """Tests for Celery assist task: generate_assist.
 
 Tests verify:
-- Task calls run_assist_pipeline with correct args
+- Task calls run_assist_pipeline with correct args (no redis_client)
 - Task publishes result to Redis pub/sub channel assist:{id}
-- Task caches last response at assist:last:{id}
+- Task caches last response in kv_cache via pg_cache (not Redis SET)
 - Task publishes error event after max retries exhausted
 """
 import asyncio
@@ -13,6 +13,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import fakeredis
 import fakeredis.aioredis
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.orm import sessionmaker
 
 from services.assist_schemas import (
     AssistResponse,
@@ -37,13 +39,28 @@ def _make_assist_response() -> AssistResponse:
     )
 
 
+@pytest.fixture
+async def task_db():
+    """In-memory SQLite DB for task tests."""
+    from db.models import Base
+
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    session_factory = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    yield session_factory, engine
+    await engine.dispose()
+
+
 # ---------------------------------------------------------------------------
 # test_generate_assist_calls_pipeline
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_generate_assist_calls_pipeline():
-    """Task calls run_assist_pipeline with correct conversation_id and contact_id."""
+async def test_generate_assist_calls_pipeline(task_db):
+    """Task calls run_assist_pipeline with correct conversation_id and contact_id (no redis_client)."""
+    session_factory, _ = task_db
     redis = fakeredis.aioredis.FakeRedis()
     response = _make_assist_response()
 
@@ -51,25 +68,26 @@ async def test_generate_assist_calls_pipeline():
         mock_aioredis.from_url = MagicMock(return_value=redis)
 
         with patch("tasks.assist.run_assist_pipeline", new=AsyncMock(return_value=response)) as mock_pipeline:
-            # Import here to ensure patches are applied
-            from tasks.assist import _run_assist
+            with patch("tasks.assist.async_session", return_value=session_factory()):
+                from tasks.assist import _run_assist
 
-            # Create a minimal mock task
-            mock_task = MagicMock()
-            mock_task.request.retries = 0
-            mock_task.max_retries = 1
+                mock_task = MagicMock()
+                mock_task.request.retries = 0
+                mock_task.max_retries = 1
 
-            await _run_assist(mock_task, conversation_id=5, contact_id=10)
+                await _run_assist(mock_task, conversation_id=5, contact_id=10)
 
-            mock_pipeline.assert_called_once()
-            call_args = mock_pipeline.call_args
-            # Signature: run_assist_pipeline(redis_client, session, conversation_id, contact_id)
-            positional = call_args.args
-            kw = call_args.kwargs
-            conv_id = positional[2] if len(positional) > 2 else kw.get("conversation_id")
-            cont_id = positional[3] if len(positional) > 3 else kw.get("contact_id")
-            assert conv_id == 5
-            assert cont_id == 10
+                mock_pipeline.assert_called_once()
+                call_args = mock_pipeline.call_args
+                # New signature: run_assist_pipeline(session, conversation_id, contact_id)
+                # redis_client is NOT in the signature
+                positional = call_args.args
+                kw = call_args.kwargs
+                # session is first arg, conversation_id second, contact_id third
+                conv_id = positional[1] if len(positional) > 1 else kw.get("conversation_id")
+                cont_id = positional[2] if len(positional) > 2 else kw.get("contact_id")
+                assert conv_id == 5
+                assert cont_id == 10
 
     await redis.aclose()
 
@@ -79,8 +97,9 @@ async def test_generate_assist_calls_pipeline():
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_generate_assist_publishes_to_redis():
+async def test_generate_assist_publishes_to_redis(task_db):
     """Task publishes result JSON to assist:{conversation_id} pub/sub channel."""
+    session_factory, _ = task_db
     # Use a shared server so two clients can communicate
     server = fakeredis.FakeServer()
     redis_task = fakeredis.aioredis.FakeRedis(server=server)
@@ -97,12 +116,13 @@ async def test_generate_assist_publishes_to_redis():
         mock_aioredis.from_url = MagicMock(return_value=redis_task)
 
         with patch("tasks.assist.run_assist_pipeline", new=AsyncMock(return_value=response)):
-            from tasks.assist import _run_assist
-            mock_task = MagicMock()
-            mock_task.request.retries = 0
-            mock_task.max_retries = 1
+            with patch("tasks.assist.async_session", return_value=session_factory()):
+                from tasks.assist import _run_assist
+                mock_task = MagicMock()
+                mock_task.request.retries = 0
+                mock_task.max_retries = 1
 
-            await _run_assist(mock_task, conversation_id=5, contact_id=10)
+                await _run_assist(mock_task, conversation_id=5, contact_id=10)
 
     # Read the published message
     msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
@@ -121,8 +141,12 @@ async def test_generate_assist_publishes_to_redis():
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_generate_assist_caches_last_response():
-    """Task stores result at assist:last:{conversation_id} with 300s TTL."""
+async def test_generate_assist_caches_last_response(task_db):
+    """Task stores result in kv_cache at assist:last:{conversation_id} with 300s TTL."""
+    from db.models import KvCache
+    from sqlalchemy import select
+
+    session_factory, _ = task_db
     redis = fakeredis.aioredis.FakeRedis()
     response = _make_assist_response()
 
@@ -130,21 +154,34 @@ async def test_generate_assist_caches_last_response():
         mock_aioredis.from_url = MagicMock(return_value=redis)
 
         with patch("tasks.assist.run_assist_pipeline", new=AsyncMock(return_value=response)):
-            from tasks.assist import _run_assist
-            mock_task = MagicMock()
-            mock_task.request.retries = 0
-            mock_task.max_retries = 1
+            with patch("tasks.assist.async_session", return_value=session_factory()):
+                from tasks.assist import _run_assist
+                mock_task = MagicMock()
+                mock_task.request.retries = 0
+                mock_task.max_retries = 1
 
-            await _run_assist(mock_task, conversation_id=7, contact_id=20)
+                await _run_assist(mock_task, conversation_id=7, contact_id=20)
 
-    cached = await redis.get("assist:last:7")
-    assert cached is not None
-    data = json.loads(cached)
+    # Verify the result is cached in kv_cache (not Redis SET)
+    async with session_factory() as verify_session:
+        result = await verify_session.execute(
+            select(KvCache).where(KvCache.key == "assist:last:7")
+        )
+        cached_row = result.scalar_one_or_none()
+
+    assert cached_row is not None
+    data = json.loads(cached_row.value)
     assert data["sentiment"]["label"] == "positive"
 
-    # Verify TTL is set (fakeredis supports TTL inspection)
-    ttl = await redis.ttl("assist:last:7")
-    assert 290 <= ttl <= 300, f"Expected TTL ~300s, got {ttl}"
+    # Verify TTL is set (~300s from now)
+    from datetime import datetime, timezone
+    assert cached_row.expires_at is not None
+    expires_at = cached_row.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc)
+    delta = expires_at - now
+    assert 290 <= delta.total_seconds() <= 310, f"Expected TTL ~300s, got {delta.total_seconds()}s"
 
     await redis.aclose()
 
@@ -154,8 +191,9 @@ async def test_generate_assist_caches_last_response():
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_generate_assist_publishes_error_on_max_retries():
+async def test_generate_assist_publishes_error_on_max_retries(task_db):
     """After max retries exhausted, task publishes error event to assist:{id} channel."""
+    session_factory, _ = task_db
     server = fakeredis.FakeServer()
     redis_task = fakeredis.aioredis.FakeRedis(server=server)
     redis_sub = fakeredis.aioredis.FakeRedis(server=server)
@@ -172,14 +210,15 @@ async def test_generate_assist_publishes_error_on_max_retries():
             "tasks.assist.run_assist_pipeline",
             new=AsyncMock(side_effect=RuntimeError("Claude unavailable")),
         ):
-            from tasks.assist import _run_assist
+            with patch("tasks.assist.async_session", return_value=session_factory()):
+                from tasks.assist import _run_assist
 
-            mock_task = MagicMock()
-            mock_task.request.retries = 1  # already at max_retries (0-indexed), so no more retries
-            mock_task.max_retries = 1
+                mock_task = MagicMock()
+                mock_task.request.retries = 1  # already at max_retries (0-indexed), so no more retries
+                mock_task.max_retries = 1
 
-            # Should NOT raise — must handle gracefully and publish error
-            await _run_assist(mock_task, conversation_id=3, contact_id=15)
+                # Should NOT raise — must handle gracefully and publish error
+                await _run_assist(mock_task, conversation_id=3, contact_id=15)
 
     msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
     assert msg is not None
@@ -197,8 +236,9 @@ async def test_generate_assist_publishes_error_on_max_retries():
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_generate_assist_accepts_string_id():
+async def test_generate_assist_accepts_string_id(task_db):
     """_run_assist callable with conversation_id="twilio-abc123" without TypeError."""
+    session_factory, _ = task_db
     redis = fakeredis.aioredis.FakeRedis()
     response = _make_assist_response()
 
@@ -206,20 +246,21 @@ async def test_generate_assist_accepts_string_id():
         mock_aioredis.from_url = MagicMock(return_value=redis)
 
         with patch("tasks.assist.run_assist_pipeline", new=AsyncMock(return_value=response)) as mock_pipeline:
-            from tasks.assist import _run_assist
+            with patch("tasks.assist.async_session", return_value=session_factory()):
+                from tasks.assist import _run_assist
 
-            mock_task = MagicMock()
-            mock_task.request.retries = 0
-            mock_task.max_retries = 1
+                mock_task = MagicMock()
+                mock_task.request.retries = 0
+                mock_task.max_retries = 1
 
-            # Should not raise TypeError — string conversation_id must be accepted
-            await _run_assist(mock_task, conversation_id="twilio-abc123", contact_id=10)
+                # Should not raise TypeError — string conversation_id must be accepted
+                await _run_assist(mock_task, conversation_id="twilio-abc123", contact_id=10)
 
-            mock_pipeline.assert_called_once()
-            call_args = mock_pipeline.call_args
-            positional = call_args.args
-            kw = call_args.kwargs
-            conv_id = positional[2] if len(positional) > 2 else kw.get("conversation_id")
-            assert conv_id == "twilio-abc123"
+                mock_pipeline.assert_called_once()
+                call_args = mock_pipeline.call_args
+                positional = call_args.args
+                kw = call_args.kwargs
+                conv_id = positional[1] if len(positional) > 1 else kw.get("conversation_id")
+                assert conv_id == "twilio-abc123"
 
     await redis.aclose()

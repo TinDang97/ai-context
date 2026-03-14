@@ -3,7 +3,7 @@
 Tests verify:
 - Generator yields assist_update events from pub/sub messages
 - Cleanup (unsubscribe + aclose) on client disconnect (CancelledError)
-- Replay of last cached response when Last-Event-ID header is present
+- Replay of last cached response when Last-Event-ID header is present (reads from kv_cache)
 - No replay when Last-Event-ID present but no cached data
 - Generator exits cleanly on close event from pub/sub channel
 """
@@ -13,6 +13,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import fakeredis.aioredis
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.orm import sessionmaker
 
 from services.sse_hub import assist_event_generator
 
@@ -45,6 +47,22 @@ async def _drain_generator(gen, max_events: int = 10, timeout: float = 2.0) -> l
     except asyncio.TimeoutError:
         pass
     return events
+
+
+@pytest.fixture
+async def sse_db():
+    """In-memory SQLite DB for SSE hub tests."""
+    from db.models import Base
+
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    session_factory = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    async with session_factory() as session:
+        yield session
+
+    await engine.dispose()
 
 
 # ---------------------------------------------------------------------------
@@ -89,8 +107,6 @@ async def test_sse_cleanup_on_disconnect():
     """Cancel the generator — verify cleanup (unsubscribe, aclose) occurs."""
     redis = fakeredis.aioredis.FakeRedis()
 
-    cleanup_called = {"unsubscribe": False, "aclose": False}
-
     gen = assist_event_generator(1, None, "redis://localhost:6379", _redis_override=redis)
 
     # Start consuming then cancel immediately
@@ -112,12 +128,13 @@ async def test_sse_cleanup_on_disconnect():
 
 
 # ---------------------------------------------------------------------------
-# test_sse_replays_on_reconnect
+# test_sse_replays_on_reconnect (from kv_cache)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_sse_replays_on_reconnect():
-    """Set assist:last:{id} in Redis — reconnect with last_event_id yields replay event first."""
+async def test_sse_replays_on_reconnect(sse_db):
+    """kv_cache has assist:last:{id} — reconnect with last_event_id yields replay event first."""
+    from db.models import KvCache
     redis = fakeredis.aioredis.FakeRedis()
 
     cached_payload = json.dumps({
@@ -126,9 +143,17 @@ async def test_sse_replays_on_reconnect():
         "next_best_actions": [],
         "conversation_summary": ["Previous turn summary."],
     })
-    await redis.set("assist:last:42", cached_payload)
 
-    gen = assist_event_generator(42, "some-event-id", "redis://localhost:6379", _redis_override=redis)
+    # Seed kv_cache with last result
+    sse_db.add(KvCache(
+        key="assist:last:42",
+        value=cached_payload,
+        expires_at=None,
+    ))
+    await sse_db.commit()
+
+    gen = assist_event_generator(42, "some-event-id", "redis://localhost:6379",
+                                 session=sse_db, _redis_override=redis)
     # Get just the first event (the replay)
     events = await _drain_generator(gen, max_events=1)
 
@@ -145,14 +170,35 @@ async def test_sse_replays_on_reconnect():
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_sse_no_replay_without_cache():
+async def test_sse_no_replay_without_cache(sse_db):
     """Last-Event-ID present but no cached data — no replay event, generator waits for pub/sub."""
     redis = fakeredis.aioredis.FakeRedis()
-    # No data set at assist:last:99
+    # No data set at assist:last:99 in kv_cache
 
-    gen = assist_event_generator(99, "stale-event-id", "redis://localhost:6379", _redis_override=redis)
+    gen = assist_event_generator(99, "stale-event-id", "redis://localhost:6379",
+                                 session=sse_db, _redis_override=redis)
 
     # Drain with tiny timeout — should get no events since no cache and no publish
+    events = await _drain_generator(gen, max_events=1, timeout=0.15)
+
+    assert len(events) == 0
+
+    await redis.aclose()
+
+
+# ---------------------------------------------------------------------------
+# test_sse_no_replay_without_session (backward compatibility)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_sse_no_replay_without_session():
+    """When session=None and last_event_id set, no replay (session required for pg_cache)."""
+    redis = fakeredis.aioredis.FakeRedis()
+
+    gen = assist_event_generator(99, "stale-event-id", "redis://localhost:6379",
+                                 session=None, _redis_override=redis)
+
+    # Drain with tiny timeout — no replay without session
     events = await _drain_generator(gen, max_events=1, timeout=0.15)
 
     assert len(events) == 0

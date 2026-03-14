@@ -6,6 +6,7 @@ Provides:
 
 Key behaviors:
 - Replays last cached response when Last-Event-ID is present (reconnect support)
+  — reads from kv_cache (pg_cache) instead of Redis GET
 - Yields assist_update events for normal assistant messages
 - Yields a close event and terminates when {"type": "close"} message arrives
 - Cleans up pub/sub subscription and Redis connection on CancelledError (disconnect)
@@ -28,6 +29,7 @@ async def assist_event_generator(
     conversation_id: str,
     last_event_id: str | None,
     redis_url: str,
+    session: Any = None,
     *,
     _redis_override: Any = None,
 ) -> AsyncGenerator[ServerSentEvent, None]:
@@ -36,8 +38,10 @@ async def assist_event_generator(
     Args:
         conversation_id: Chatwoot conversation ID.
         last_event_id: Value of Last-Event-ID header from reconnecting client.
-                       When set and a cached response exists, replays it first.
+                       When set and a cached response exists in kv_cache, replays it first.
         redis_url: Redis connection URL (e.g. redis://localhost:6379).
+        session: Optional AsyncSession for reading reconnect cache from kv_cache.
+                 When None, reconnect replay is skipped (no pg_cache access).
         _redis_override: Inject a pre-configured Redis client (for testing).
                          When provided, redis_url is not used.
 
@@ -45,6 +49,8 @@ async def assist_event_generator(
         ServerSentEvent with event="assist_update" for normal messages.
         ServerSentEvent with event="close" for terminal close messages.
     """
+    from services.pg_cache import cache_get
+
     redis_client: Any
     if _redis_override is not None:
         redis_client = _redis_override
@@ -55,18 +61,17 @@ async def assist_event_generator(
     channel = f"assist:{conversation_id}"
 
     try:
-        # Replay last cached response if client is reconnecting
-        if last_event_id is not None:
+        # Replay last cached response if client is reconnecting — read from pg_cache
+        if last_event_id is not None and session is not None:
             cache_key = f"assist:last:{conversation_id}"
-            cached = await redis_client.get(cache_key)
+            cached = await cache_get(session, cache_key)
             if cached is not None:
-                cached_str = cached.decode() if isinstance(cached, bytes) else cached
                 event_id = str(int(time.time() * 1000))
                 logger.debug(
                     "assist_event_generator: replaying cached response for conversation %s",
                     conversation_id,
                 )
-                yield ServerSentEvent(data=cached_str, event="assist_update", id=event_id)
+                yield ServerSentEvent(data=cached, event="assist_update", id=event_id)
 
         # Subscribe to the pub/sub channel
         await pubsub.subscribe(channel)

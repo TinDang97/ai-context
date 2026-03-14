@@ -2,15 +2,16 @@
 
 Provides:
 - generate_assist: Celery task on the assist queue.
-  Calls run_assist_pipeline(), publishes result to Redis pub/sub, caches for reconnect.
+  Calls run_assist_pipeline(), publishes result to Redis pub/sub, caches for reconnect
+  via pg_cache (kv_cache table).
 
 Design decisions:
 - asyncio.run() bridges sync Celery → async pipeline (same pattern as extraction.py)
-- aioredis.from_url() per-invocation (no shared connection across workers)
+- aioredis.from_url() per-invocation (no shared connection across workers) — used for pub/sub only
 - max_retries=1: retry once with 2s countdown on failure
 - After max retries, publishes error event {"type": "error", "message": ...} to the channel
   so connected SSE clients see a graceful error instead of silence
-- Caches last response at assist:last:{conversation_id} with 300s TTL for SSE reconnect replay
+- Caches last response at assist:last:{conversation_id} via pg_cache with 300s TTL for SSE reconnect replay
 """
 import asyncio
 import json
@@ -20,7 +21,9 @@ import os
 import redis.asyncio as aioredis
 
 from celery_app import celery
+from db.engine import async_session
 from services.assist_service import run_assist_pipeline
+from services.pg_cache import cache_set
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +43,7 @@ def generate_assist(self, conversation_id: str, contact_id: int, trace_id: str |
 
     Calls run_assist_pipeline() asynchronously, publishes the result JSON
     to the Redis pub/sub channel assist:{conversation_id}, and caches the
-    result for SSE reconnect replay.
+    result in kv_cache for SSE reconnect replay.
 
     On failure: retries once with a 2s countdown. After max retries,
     publishes an error event to the pub/sub channel.
@@ -54,24 +57,22 @@ def generate_assist(self, conversation_id: str, contact_id: int, trace_id: str |
 
 
 async def _run_assist(task, conversation_id: str, contact_id: int, trace_id: str | None = None) -> None:
-    """Async inner function: run pipeline, publish, cache result."""
+    """Async inner function: run pipeline, publish, cache result via pg_cache."""
     redis_client = aioredis.from_url(_REDIS_URL)
     channel = f"assist:{conversation_id}"
     cache_key = f"assist:last:{conversation_id}"
 
     try:
-        # Import DB session here to avoid import-time DB connection
-        from db.engine import async_session
-
         async with async_session() as session:
-            result = await run_assist_pipeline(redis_client, session, conversation_id, contact_id, trace_id=trace_id)
+            result = await run_assist_pipeline(session, conversation_id, contact_id, trace_id=trace_id)
 
-        # Serialize and publish result to pub/sub channel
+            # Cache for SSE reconnect replay (Last-Event-ID support) via pg_cache
+            result_json = result.model_dump_json()
+            await cache_set(session, cache_key, result_json, ttl_seconds=_ASSIST_CACHE_TTL)
+
+        # Publish result to pub/sub channel (Redis — Phase 15 will replace with PostgreSQL NOTIFY)
         result_json = result.model_dump_json()
         await redis_client.publish(channel, result_json)
-
-        # Cache for SSE reconnect replay (Last-Event-ID support)
-        await redis_client.set(cache_key, result_json, ex=_ASSIST_CACHE_TTL)
 
         logger.info(
             "generate_assist: published result for conversation %s contact %d",
