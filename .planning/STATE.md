@@ -4,7 +4,7 @@ milestone: v1.2
 milestone_name: Redis Elimination
 status: planning
 stopped_at: Completed 15-02-PLAN.md
-last_updated: "2026-03-14T08:22:38.905Z"
+last_updated: "2026-03-14T08:26:21.148Z"
 last_activity: 2026-03-14 — Completed 14-04 (Assist pipeline cache, context card, SSE reconnect replay migrated from Redis to pg_cache)
 progress:
   total_phases: 4
