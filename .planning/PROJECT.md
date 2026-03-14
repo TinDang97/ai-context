@@ -48,7 +48,16 @@ An agent handling any conversation instantly knows who the customer is, what the
 
 ### Active
 
-(None — planning next milestone)
+## Current Milestone: v1.2 Redis Elimination
+
+**Goal:** Replace all Redis usage with PostgreSQL-only alternatives — UNLOGGED tables for caching, LISTEN/NOTIFY for pub/sub, Procrastinate for task queue — ending with zero Redis services.
+
+**Target features:**
+- PostgreSQL UNLOGGED tables replace Redis caching (conversation buffer, assist cache, dedup, correlation)
+- PostgreSQL LISTEN/NOTIFY replaces Redis pub/sub for SSE streaming
+- Procrastinate replaces Celery + Redis as task queue broker/backend
+- Redis service removed from docker-compose.yml entirely
+- End-to-end curl validation of all migrated paths
 
 ### Out of Scope
 
@@ -113,4 +122,4 @@ See MILESTONES.md for per-milestone breakdown.
 | 30s polling for analytics | Sufficient for self-hosted single-tenant; no WebSocket complexity | ✓ Good — simple and effective |
 
 ---
-*Last updated: 2026-03-14 after v1.1 milestone*
+*Last updated: 2026-03-14 after v1.2 milestone start*
