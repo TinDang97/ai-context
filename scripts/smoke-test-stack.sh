@@ -37,7 +37,7 @@ section() {
 # ─────────────────────────────────────────────────────────────────────────────
 section "Check 1: All services healthy"
 
-SERVICES=("chatwoot" "chatwoot-sidekiq" "aictx" "langflow" "nginx" "postgres" "redis")
+SERVICES=("chatwoot" "chatwoot-sidekiq" "aictx" "langflow" "nginx" "postgres" "redis" "dashboard")
 for svc in "${SERVICES[@]}"; do
     CONTAINER="ai-context-${svc}-1"
     HEALTH=$(docker inspect "$CONTAINER" --format='{{.State.Health.Status}}' 2>/dev/null || echo "missing")
