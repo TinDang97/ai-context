@@ -2,39 +2,36 @@
 
 Receives Langflow flow results posted back to aictx after a webhook trigger
 fire-and-forget cycle. Validates the Bearer token and matches by correlation_id
-stored in Redis by the trigger task.
+stored in PostgreSQL by the trigger task.
 
 NOTE: Actual profile upsert / downstream dispatch based on Langflow result is
 deferred — the exact Langflow response format is a known gap (documented in
-STATE.md). For now, the raw result is stored at langflow:result:{correlation_id}
+STATE.md). For now, the raw result is stored in the langflow_result table
 for downstream consumers. Dispatch logic will be added when the Langflow flow
 is configured and the response format is confirmed.
 """
-import json
 import logging
-import os
+from datetime import datetime, timezone, timedelta
 from typing import Any
 
-import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select, delete
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from db.engine import async_session as _async_session_factory
+from db.models import LangflowCorrelation, LangflowResult
 from services.callback_auth import verify_callback_token
 
 logger = logging.getLogger(__name__)
 
-_REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379")
-
 router = APIRouter(prefix="/api/v1/langflow", tags=["langflow"])
 
 
-async def get_redis():
-    """Yield a Redis client. Overridden in tests via app.dependency_overrides."""
-    client = aioredis.from_url(_REDIS_URL)
-    try:
-        yield client
-    finally:
-        await client.aclose()
+async def get_db_session() -> AsyncSession:
+    """FastAPI dependency yielding a database session for callback endpoint."""
+    async with _async_session_factory() as session:
+        yield session
 
 
 class LangflowCallbackPayload(BaseModel):
@@ -54,43 +51,56 @@ class LangflowCallbackPayload(BaseModel):
 async def langflow_callback(
     payload: LangflowCallbackPayload,
     _token: str = Depends(verify_callback_token),
-    redis_client=Depends(get_redis),
+    session: AsyncSession = Depends(get_db_session),
 ):
     """Receive Langflow flow result and store for downstream processing.
 
     Auth: Bearer token verified against LANGFLOW_CALLBACK_SECRET.
 
+    Flow:
+    1. Look up correlation_id in langflow_correlation table.
+    2. If not found, raise HTTPException(404).
+    3. Delete the row (one-time use — replays return 404).
+    4. Store result in langflow_result table.
+    5. Commit and return {"status": "ok"}.
+
     Returns:
         {"status": "ok"} on success.
 
     Raises:
-        HTTPException(404): correlation_id not found in Redis (unknown / expired).
+        HTTPException(404): correlation_id not found in DB (unknown / expired / replayed).
     """
-    cb_key = f"langflow:cb:{payload.correlation_id}"
-    raw = await redis_client.get(cb_key)
+    # Look up and delete in a transaction (one-time use)
+    result = await session.execute(
+        select(LangflowCorrelation).where(
+            LangflowCorrelation.correlation_id == payload.correlation_id
+        )
+    )
+    correlation = result.scalar_one_or_none()
 
-    if raw is None:
+    if correlation is None:
         raise HTTPException(status_code=404, detail="Unknown correlation ID")
 
-    stored_meta = json.loads(raw)
-    conversation_id = stored_meta.get("conversation_id")
-    contact_id = stored_meta.get("contact_id")
+    conversation_id = correlation.conversation_id
+    contact_id = correlation.contact_id
 
-    # One-time use — delete the key so a replayed callback is rejected
-    await redis_client.delete(cb_key)
-
-    # Store raw result for downstream consumers (format TBD once Langflow flow is configured)
-    result_key = f"langflow:result:{payload.correlation_id}"
-    await redis_client.set(
-        result_key,
-        json.dumps({
-            "correlation_id": payload.correlation_id,
-            "conversation_id": conversation_id,
-            "contact_id": contact_id,
-            "result": payload.result,
-        }),
-        ex=3600,
+    # Delete so replayed callbacks return 404
+    await session.execute(
+        delete(LangflowCorrelation).where(
+            LangflowCorrelation.correlation_id == payload.correlation_id
+        )
     )
+
+    # Store raw result for downstream consumers
+    session.add(LangflowResult(
+        correlation_id=payload.correlation_id,
+        conversation_id=conversation_id,
+        contact_id=contact_id,
+        result=payload.result,
+        expires_at=datetime.now(timezone.utc) + timedelta(seconds=3600),
+    ))
+
+    await session.commit()
 
     logger.info(
         "langflow_callback: received result for correlation_id=%s conversation=%s contact=%s",

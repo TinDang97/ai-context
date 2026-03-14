@@ -1,12 +1,14 @@
-"""Tests for Langflow callback endpoint and auth dependency."""
+"""Tests for Langflow callback endpoint — PostgreSQL-backed correlation lookup."""
 import asyncio
-import json
-import os
+from datetime import datetime, timezone, timedelta
 
-import fakeredis.aioredis
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.orm import sessionmaker
 
+from db.models import Base, LangflowCorrelation, LangflowResult
 from main import app
 
 
@@ -20,36 +22,59 @@ TEST_CONV_ID = "conv-555"
 TEST_CONTACT_ID = "contact-888"
 
 
-def _seed_redis(fake_redis, correlation_id: str = TEST_CORRELATION_ID) -> None:
-    """Pre-populate Redis with a correlation_id entry (sync helper)."""
-    async def _do():
-        await fake_redis.set(
-            f"langflow:cb:{correlation_id}",
-            json.dumps({"conversation_id": TEST_CONV_ID, "contact_id": TEST_CONTACT_ID}),
-            ex=3600,
-        )
-    asyncio.run(_do())
+@pytest.fixture
+async def db_engine():
+    """In-memory SQLite engine with all tables."""
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    yield engine
+    await engine.dispose()
 
 
-def _get_from_redis(fake_redis, key: str):
-    """Read a Redis key synchronously."""
-    async def _do():
-        return await fake_redis.get(key)
-    return asyncio.run(_do())
+@pytest.fixture
+async def db_session(db_engine):
+    """Session tied to the in-memory engine."""
+    session_factory = sessionmaker(db_engine, class_=AsyncSession, expire_on_commit=False)
+    async with session_factory() as session:
+        yield session
 
 
-def _setup_client(monkeypatch, fake_redis):
-    """Set env vars, override Redis dependency, return TestClient."""
+@pytest.fixture
+async def db_session_factory(db_engine):
+    """Session factory for dependency override."""
+    session_factory = sessionmaker(db_engine, class_=AsyncSession, expire_on_commit=False)
+    yield session_factory
+
+
+def _make_client(monkeypatch, db_session_factory) -> TestClient:
+    """Override DB dependency, set env vars, return sync TestClient."""
     from routers import langflow_callback
+
     monkeypatch.setenv("LANGFLOW_CALLBACK_SECRET", TEST_SECRET)
-    app.dependency_overrides[langflow_callback.get_redis] = lambda: fake_redis
+
+    async def _override():
+        async with db_session_factory() as session:
+            yield session
+
+    app.dependency_overrides[langflow_callback.get_db_session] = _override
     return TestClient(app, raise_server_exceptions=False)
 
 
-def _teardown(fake_redis):
-    """Close fake_redis and clear dependency overrides."""
+def _teardown():
     app.dependency_overrides.clear()
-    asyncio.run(fake_redis.aclose())
+
+
+async def _seed_correlation(session: AsyncSession, correlation_id: str = TEST_CORRELATION_ID) -> None:
+    """Insert a LangflowCorrelation row."""
+    row = LangflowCorrelation(
+        correlation_id=correlation_id,
+        conversation_id=TEST_CONV_ID,
+        contact_id=TEST_CONTACT_ID,
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+    )
+    session.add(row)
+    await session.commit()
 
 
 # ---------------------------------------------------------------------------
@@ -57,46 +82,40 @@ def _teardown(fake_redis):
 # ---------------------------------------------------------------------------
 
 
-def test_callback_missing_auth_header_returns_401(monkeypatch):
-    """POST /callback without Authorization header returns 401.
-
-    Note: FastAPI >= 0.100 changed HTTPBearer to return 401 (not 403) when
-    the Authorization header is absent. The plan spec said 403 but the actual
-    framework behavior for this project's FastAPI version (0.135.1) is 401.
-    """
-    fake_redis = fakeredis.aioredis.FakeRedis()
-    client = _setup_client(monkeypatch, fake_redis)
-
+def test_callback_missing_auth_header_returns_401(monkeypatch, db_session_factory):
+    """POST /callback without Authorization header returns 401."""
+    client = _make_client(monkeypatch, db_session_factory)
     resp = client.post(
         "/api/v1/langflow/callback",
         json={"correlation_id": TEST_CORRELATION_ID, "result": {}},
     )
     assert resp.status_code == 401
-    _teardown(fake_redis)
+    _teardown()
 
 
-def test_callback_wrong_token_returns_401(monkeypatch):
+def test_callback_wrong_token_returns_401(monkeypatch, db_session_factory):
     """POST /callback with wrong Bearer token returns 401."""
-    fake_redis = fakeredis.aioredis.FakeRedis()
-    client = _setup_client(monkeypatch, fake_redis)
-
+    client = _make_client(monkeypatch, db_session_factory)
     resp = client.post(
         "/api/v1/langflow/callback",
         json={"correlation_id": TEST_CORRELATION_ID, "result": {}},
         headers={"Authorization": "Bearer wrong-secret"},
     )
     assert resp.status_code == 401
-    _teardown(fake_redis)
+    _teardown()
 
 
-def test_callback_secret_not_configured_returns_500(monkeypatch):
+def test_callback_secret_not_configured_returns_500(monkeypatch, db_session_factory):
     """POST /callback with valid Bearer token but no LANGFLOW_CALLBACK_SECRET returns 500."""
-    fake_redis = fakeredis.aioredis.FakeRedis()
-
     from routers import langflow_callback
-    monkeypatch.delenv("LANGFLOW_CALLBACK_SECRET", raising=False)
-    app.dependency_overrides[langflow_callback.get_redis] = lambda: fake_redis
 
+    monkeypatch.delenv("LANGFLOW_CALLBACK_SECRET", raising=False)
+
+    async def _override():
+        async with db_session_factory() as session:
+            yield session
+
+    app.dependency_overrides[langflow_callback.get_db_session] = _override
     client = TestClient(app, raise_server_exceptions=False)
     resp = client.post(
         "/api/v1/langflow/callback",
@@ -104,7 +123,7 @@ def test_callback_secret_not_configured_returns_500(monkeypatch):
         headers={"Authorization": "Bearer some-token"},
     )
     assert resp.status_code == 500
-    _teardown(fake_redis)
+    _teardown()
 
 
 # ---------------------------------------------------------------------------
@@ -112,26 +131,28 @@ def test_callback_secret_not_configured_returns_500(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_callback_unknown_correlation_id_returns_404(monkeypatch):
+def test_callback_unknown_correlation_id_returns_404(monkeypatch, db_session_factory):
     """POST /callback with valid token but unknown correlation_id returns 404."""
-    fake_redis = fakeredis.aioredis.FakeRedis()
-    # Do NOT pre-populate Redis — correlation_id is unknown
-    client = _setup_client(monkeypatch, fake_redis)
-
+    client = _make_client(monkeypatch, db_session_factory)
+    # No correlation row seeded — correlation_id is unknown
     resp = client.post(
         "/api/v1/langflow/callback",
         json={"correlation_id": "unknown-corr-id", "result": {}},
         headers={"Authorization": f"Bearer {TEST_SECRET}"},
     )
     assert resp.status_code == 404
-    _teardown(fake_redis)
+    _teardown()
 
 
-def test_callback_valid_token_and_known_correlation_returns_200(monkeypatch):
+def test_callback_valid_token_and_known_correlation_returns_200(monkeypatch, db_session_factory):
     """POST /callback with valid token and known correlation_id returns 200."""
-    fake_redis = fakeredis.aioredis.FakeRedis()
-    _seed_redis(fake_redis)
-    client = _setup_client(monkeypatch, fake_redis)
+
+    async def run():
+        async with db_session_factory() as session:
+            await _seed_correlation(session)
+
+    asyncio.run(run())
+    client = _make_client(monkeypatch, db_session_factory)
 
     resp = client.post(
         "/api/v1/langflow/callback",
@@ -140,20 +161,19 @@ def test_callback_valid_token_and_known_correlation_returns_200(monkeypatch):
     )
     assert resp.status_code == 200
     assert resp.json() == {"status": "ok"}
-    _teardown(fake_redis)
+    _teardown()
 
 
-# ---------------------------------------------------------------------------
-# Idempotency / side-effect tests
-# ---------------------------------------------------------------------------
+def test_callback_deletes_correlation_key_after_success(monkeypatch, db_session_factory, db_engine):
+    """After a valid callback, the LangflowCorrelation row is deleted (one-time use)."""
 
+    async def run():
+        async with db_session_factory() as session:
+            await _seed_correlation(session)
 
-def test_callback_deletes_correlation_key_after_success(monkeypatch):
-    """After a valid callback, the langflow:cb:{correlation_id} key is deleted (one-time use)."""
-    fake_redis = fakeredis.aioredis.FakeRedis()
-    _seed_redis(fake_redis)
-    client = _setup_client(monkeypatch, fake_redis)
+    asyncio.run(run())
 
+    client = _make_client(monkeypatch, db_session_factory)
     resp = client.post(
         "/api/v1/langflow/callback",
         json={"correlation_id": TEST_CORRELATION_ID, "result": {}},
@@ -161,19 +181,61 @@ def test_callback_deletes_correlation_key_after_success(monkeypatch):
     )
     assert resp.status_code == 200
 
-    # Key must be gone
-    remaining = _get_from_redis(fake_redis, f"langflow:cb:{TEST_CORRELATION_ID}")
-    assert remaining is None
-    _teardown(fake_redis)
+    # Row must be gone
+    async def check():
+        async with db_session_factory() as session:
+            result = await session.execute(
+                select(LangflowCorrelation).where(
+                    LangflowCorrelation.correlation_id == TEST_CORRELATION_ID
+                )
+            )
+            return result.scalar_one_or_none()
+
+    remaining = asyncio.run(check())
+    assert remaining is None, "LangflowCorrelation row must be deleted after callback"
+    _teardown()
 
 
-def test_callback_stores_result_in_redis(monkeypatch):
-    """Callback stores raw result in langflow:result:{correlation_id} with 3600s TTL."""
-    fake_redis = fakeredis.aioredis.FakeRedis()
+def test_callback_replayed_correlation_returns_404(monkeypatch, db_session_factory):
+    """Second POST with same correlation_id returns 404 (one-time use)."""
+
+    async def run():
+        async with db_session_factory() as session:
+            await _seed_correlation(session)
+
+    asyncio.run(run())
+
+    client = _make_client(monkeypatch, db_session_factory)
+
+    # First call succeeds
+    resp1 = client.post(
+        "/api/v1/langflow/callback",
+        json={"correlation_id": TEST_CORRELATION_ID, "result": {}},
+        headers={"Authorization": f"Bearer {TEST_SECRET}"},
+    )
+    assert resp1.status_code == 200
+
+    # Second call (replay) should 404
+    resp2 = client.post(
+        "/api/v1/langflow/callback",
+        json={"correlation_id": TEST_CORRELATION_ID, "result": {}},
+        headers={"Authorization": f"Bearer {TEST_SECRET}"},
+    )
+    assert resp2.status_code == 404
+    _teardown()
+
+
+def test_callback_stores_result_in_db(monkeypatch, db_session_factory):
+    """Callback stores raw result in langflow_result table with correct fields."""
+
+    async def run():
+        async with db_session_factory() as session:
+            await _seed_correlation(session)
+
+    asyncio.run(run())
+
     result_payload = {"output": "processed-data", "score": 0.95}
-    _seed_redis(fake_redis)
-    client = _setup_client(monkeypatch, fake_redis)
-
+    client = _make_client(monkeypatch, db_session_factory)
     resp = client.post(
         "/api/v1/langflow/callback",
         json={"correlation_id": TEST_CORRELATION_ID, "result": result_payload},
@@ -181,12 +243,22 @@ def test_callback_stores_result_in_redis(monkeypatch):
     )
     assert resp.status_code == 200
 
-    # Result must be stored
-    stored_raw = _get_from_redis(fake_redis, f"langflow:result:{TEST_CORRELATION_ID}")
-    assert stored_raw is not None
-    stored = json.loads(stored_raw)
-    assert stored["result"] == result_payload
-    _teardown(fake_redis)
+    # Verify result row in DB
+    async def check():
+        async with db_session_factory() as session:
+            result = await session.execute(
+                select(LangflowResult).where(
+                    LangflowResult.correlation_id == TEST_CORRELATION_ID
+                )
+            )
+            return result.scalar_one_or_none()
+
+    row = asyncio.run(check())
+    assert row is not None, "LangflowResult row must exist after callback"
+    assert row.conversation_id == TEST_CONV_ID
+    assert row.contact_id == TEST_CONTACT_ID
+    assert row.result == result_payload
+    _teardown()
 
 
 # ---------------------------------------------------------------------------
@@ -194,12 +266,16 @@ def test_callback_stores_result_in_redis(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_callback_accepts_extra_fields_in_payload(monkeypatch):
+def test_callback_accepts_extra_fields_in_payload(monkeypatch, db_session_factory):
     """Callback payload with unknown extra fields is accepted (extra='allow')."""
-    fake_redis = fakeredis.aioredis.FakeRedis()
-    _seed_redis(fake_redis)
-    client = _setup_client(monkeypatch, fake_redis)
 
+    async def run():
+        async with db_session_factory() as session:
+            await _seed_correlation(session)
+
+    asyncio.run(run())
+
+    client = _make_client(monkeypatch, db_session_factory)
     resp = client.post(
         "/api/v1/langflow/callback",
         json={
@@ -211,4 +287,4 @@ def test_callback_accepts_extra_fields_in_payload(monkeypatch):
         headers={"Authorization": f"Bearer {TEST_SECRET}"},
     )
     assert resp.status_code == 200
-    _teardown(fake_redis)
+    _teardown()
