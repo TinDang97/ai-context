@@ -32,5 +32,6 @@ app = procrastinate.App(
         "tasks.assist",
         "tasks.crm",
         "tasks.langflow",
+        "tasks.ttl_cleanup",
     ],
 )
