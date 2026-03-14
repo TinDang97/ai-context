@@ -106,7 +106,7 @@ Plans:
   2. `conversation_id` parameters in `tasks/assist.py`, `routers/assist.py`, and `services/sse_hub.py` accept `str` type
   3. `scripts/smoke-test-stack.sh` includes `dashboard` in SERVICES array
   4. `fastapi.env` no longer exists on disk
-**Plans:** 0/1 plans
+**Plans:** 1 plan
 
 Plans:
 - [ ] 13-01-PLAN.md — Nginx analytics proxy, conversation_id type fixes, smoke test and orphan cleanup
