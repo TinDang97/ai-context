@@ -31,7 +31,7 @@ Full details: `milestones/v1.0-ROADMAP.md`
 - [x] **Phase 10: Generic Webhook + Langflow Integration** — Platform-agnostic webhook ingestion schema, Chatwoot adapter, and atomic Langflow trigger+callback (completed 2026-03-13)
 - [x] **Phase 11: Agent Workspace Dashboard** — Standalone Next.js dashboard with conversation list, assist panel, role navigation, and graceful degradation (completed 2026-03-13)
 - [x] **Phase 12: Manager Analytics** — Volume and sentiment trend views backed by aggregated SQL queries on existing customer profiles (completed 2026-03-13)
-- [ ] **Phase 13: Nginx & Integration Fixes** — Close audit gaps: nginx analytics proxy, conversation_id type annotations, smoke test and orphan cleanup
+- [x] **Phase 13: Nginx & Integration Fixes** — Close audit gaps: nginx analytics proxy, conversation_id type annotations, smoke test and orphan cleanup (completed 2026-03-14)
 
 ## Phase Details
 
@@ -106,7 +106,7 @@ Plans:
   2. `conversation_id` parameters in `tasks/assist.py`, `routers/assist.py`, and `services/sse_hub.py` accept `str` type
   3. `scripts/smoke-test-stack.sh` includes `dashboard` in SERVICES array
   4. `fastapi.env` no longer exists on disk
-**Plans:** 1 plan
+**Plans:** 1/1 plans complete
 
 Plans:
 - [ ] 13-01-PLAN.md — Nginx analytics proxy, conversation_id type fixes, smoke test and orphan cleanup
@@ -127,4 +127,4 @@ Plans:
 | 10. Generic Webhook + Langflow Integration | 3/3 | Complete    | 2026-03-13 | - |
 | 11. Agent Workspace Dashboard | 3/3 | Complete    | 2026-03-13 | - |
 | 12. Manager Analytics | 2/2 | Complete    | 2026-03-13 | - |
-| 13. Nginx & Integration Fixes | v1.1 | 0/1 | Pending | - |
+| 13. Nginx & Integration Fixes | 1/1 | Complete   | 2026-03-14 | - |
