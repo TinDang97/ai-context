@@ -1,58 +1,53 @@
-"""Celery extraction task with retry and dead-letter handling.
+"""Procrastinate extraction tasks with manual retry and dead-letter handling.
 
-Bridges the async extraction/upsert pipeline from synchronous Celery workers
-using asyncio.run() per call.
+Tasks are async-native — no asyncio.run() wrappers needed.
 
 Tasks:
 - extract_conversation: text channel extraction (chat, email)
 - extract_voice_conversation: voice channel — downloads audio, transcribes,
   then feeds transcript through the same extraction pipeline
 """
-import asyncio
 import logging
 
 import httpx
 
-from celery_app import celery
+from procrastinate_app import app
 
 logger = logging.getLogger(__name__)
 
+_MAX_RETRIES = 3
 
-@celery.task(
-    name="tasks.extraction.extract_conversation",
-    queue="extraction",
-    bind=True,
-    max_retries=3,
-    acks_late=True,
-)
-def extract_conversation(
-    self,
+
+@app.task(name="tasks.extraction.extract_conversation", queue="extraction")
+async def extract_conversation(
     conversation_id: str,
     messages: list[dict],
     contact_meta: dict | None,
+    retry_count: int = 0,
 ) -> None:
     """Extract a customer profile from buffered conversation messages and upsert.
 
     Concatenates all message contents, calls the extraction service (Langflow or
     direct Gemini based on EXTRACTION_MODE), then upserts the result into PostgreSQL.
 
-    On failure: exponential backoff (10s, 30s, 90s). After max retries, stores
-    the raw conversation in failed_extractions and lets the task complete.
+    On failure: exponential backoff via manual defer_async (10s, 30s, 90s).
+    After max retries, stores the raw conversation in failed_extractions.
 
     Args:
         conversation_id: Chatwoot conversation ID.
         messages: List of message dicts from the conversation buffer.
                   Each dict has at minimum a "content" key.
         contact_meta: Dict with contact info (contact_id, channel, email, name).
+        retry_count: Number of previous attempts (incremented on each retry).
     """
-    asyncio.run(_run_extraction(self, conversation_id, messages, contact_meta or {}))
+    await _run_extraction(conversation_id, messages, contact_meta or {}, retry_count)
 
 
 async def _run_extraction(
-    task,
     conversation_id: str,
     messages: list[dict],
     contact_meta: dict,
+    retry_count: int = 0,
 ) -> None:
     """Async inner function performing extraction and upsert."""
     from db.engine import async_session
@@ -73,15 +68,22 @@ async def _run_extraction(
         logger.warning(
             "extract_conversation: extraction failed for conversation %s (attempt %d/%d): %s",
             conversation_id,
-            task.request.retries + 1,
-            task.max_retries + 1,
+            retry_count + 1,
+            _MAX_RETRIES + 1,
             exc,
         )
 
-        if task.request.retries < task.max_retries:
+        if retry_count < _MAX_RETRIES:
             # Exponential backoff: 10s, 30s, 90s
-            countdown = 10 * (3 ** task.request.retries)
-            raise task.retry(exc=exc, countdown=countdown)
+            countdown = 10 * (3 ** retry_count)
+            await extract_conversation.defer_async(
+                conversation_id=conversation_id,
+                messages=messages,
+                contact_meta=contact_meta,
+                retry_count=retry_count + 1,
+                schedule_in={"seconds": countdown},
+            )
+            return
 
         # Max retries exceeded — store in dead-letter table and complete
         logger.error(
@@ -120,31 +122,26 @@ async def _run_extraction(
 
     # Dispatch CRM enrichment — failure must never cause extraction to fail
     try:
-        celery.send_task(
-            "tasks.crm.enrich_crm_contact",
-            args=[conversation_id, contact_id, channel],
-            queue="crm",
+        from tasks.crm import enrich_crm_contact
+        await enrich_crm_contact.defer_async(
+            conversation_id=conversation_id,
+            contact_id=contact_id,
+            channel=channel,
         )
     except Exception as exc:
         logger.warning(
-            "extract_conversation: CRM dispatch failed for conversation %d: %s",
+            "extract_conversation: CRM dispatch failed for conversation %s: %s",
             conversation_id,
             exc,
         )
 
 
-@celery.task(
-    name="tasks.extraction.extract_voice_conversation",
-    queue="extraction",
-    bind=True,
-    max_retries=3,
-    acks_late=True,
-)
-def extract_voice_conversation(
-    self,
+@app.task(name="tasks.extraction.extract_voice_conversation", queue="extraction")
+async def extract_voice_conversation(
     conversation_id: str,
     audio_url: str,
     contact_meta: dict | None,
+    retry_count: int = 0,
 ) -> None:
     """Download a voice recording, transcribe it, and run through the extraction pipeline.
 
@@ -153,8 +150,7 @@ def extract_voice_conversation(
     pipeline used by text channels. Produces an identical CustomerProfile schema.
 
     On transcription failure: stores in failed_extractions table and returns (no retry
-    for transient transcription errors — audio artifact is immutable, retry logic
-    applies only to extraction phase).
+    for transient transcription errors — audio artifact is immutable).
     On extraction failure: exponential backoff (10s, 30s, 90s). After max retries,
     stores in failed_extractions.
 
@@ -162,17 +158,16 @@ def extract_voice_conversation(
         conversation_id: Chatwoot conversation ID.
         audio_url: URL to download the audio recording (e.g. Chatwoot data_url).
         contact_meta: Dict with contact info (contact_id, channel, email, name).
+        retry_count: Number of previous attempts (incremented on each retry).
     """
-    asyncio.run(
-        _run_voice_extraction(self, conversation_id, audio_url, contact_meta or {})
-    )
+    await _run_voice_extraction(conversation_id, audio_url, contact_meta or {}, retry_count)
 
 
 async def _run_voice_extraction(
-    task,
     conversation_id: str,
     audio_url: str,
     contact_meta: dict,
+    retry_count: int = 0,
 ) -> None:
     """Async inner function for voice extraction: download → transcribe → extract → upsert."""
     from db.engine import async_session
@@ -236,14 +231,21 @@ async def _run_voice_extraction(
         logger.warning(
             "extract_voice_conversation: extraction failed for conversation %s (attempt %d/%d): %s",
             conversation_id,
-            task.request.retries + 1,
-            task.max_retries + 1,
+            retry_count + 1,
+            _MAX_RETRIES + 1,
             exc,
         )
 
-        if task.request.retries < task.max_retries:
-            countdown = 10 * (3 ** task.request.retries)
-            raise task.retry(exc=exc, countdown=countdown)
+        if retry_count < _MAX_RETRIES:
+            countdown = 10 * (3 ** retry_count)
+            await extract_voice_conversation.defer_async(
+                conversation_id=conversation_id,
+                audio_url=audio_url,
+                contact_meta=contact_meta,
+                retry_count=retry_count + 1,
+                schedule_in={"seconds": countdown},
+            )
+            return
 
         logger.error(
             "extract_voice_conversation: max retries exceeded for conversation %s — storing failure",
@@ -281,14 +283,15 @@ async def _run_voice_extraction(
 
     # Dispatch CRM enrichment — failure must never cause extraction to fail
     try:
-        celery.send_task(
-            "tasks.crm.enrich_crm_contact",
-            args=[conversation_id, contact_id, channel],
-            queue="crm",
+        from tasks.crm import enrich_crm_contact
+        await enrich_crm_contact.defer_async(
+            conversation_id=conversation_id,
+            contact_id=contact_id,
+            channel=channel,
         )
     except Exception as exc:
         logger.warning(
-            "extract_voice_conversation: CRM dispatch failed for conversation %d: %s",
+            "extract_voice_conversation: CRM dispatch failed for conversation %s: %s",
             conversation_id,
             exc,
         )

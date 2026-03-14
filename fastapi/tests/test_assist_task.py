@@ -1,4 +1,4 @@
-"""Tests for Celery assist task: generate_assist (Phase 15 — PostgreSQL pub/sub).
+"""Tests for Procrastinate assist task: generate_assist (Phase 16 — Procrastinate migration).
 
 Tests verify:
 - Task inserts AssistNotification row with correct conversation_id and payload
@@ -72,11 +72,7 @@ async def test_generate_assist_inserts_notification(task_db):
             with patch("tasks.assist.async_session", return_value=session_factory()):
                 from tasks.assist import _run_assist
 
-                mock_task = MagicMock()
-                mock_task.request.retries = 0
-                mock_task.max_retries = 1
-
-                await _run_assist(mock_task, conversation_id="42", contact_id=10)
+                await _run_assist(None, conversation_id="42", contact_id=10)
 
     # Verify AssistNotification row was inserted
     async with session_factory() as verify_session:
@@ -107,11 +103,7 @@ async def test_generate_assist_calls_pg_notify(task_db):
             with patch("tasks.assist.async_session", return_value=session_factory()):
                 from tasks.assist import _run_assist
 
-                mock_task = MagicMock()
-                mock_task.request.retries = 0
-                mock_task.max_retries = 1
-
-                await _run_assist(mock_task, conversation_id="5", contact_id=10)
+                await _run_assist(None, conversation_id="5", contact_id=10)
 
     # conn.execute should have been called with pg_notify
     assert mock_conn.execute.called
@@ -188,11 +180,7 @@ async def test_generate_assist_notifies_after_commit(task_db):
             with patch("tasks.assist.async_session", return_value=tracking_session):
                 from tasks.assist import _run_assist
 
-                mock_task = MagicMock()
-                mock_task.request.retries = 0
-                mock_task.max_retries = 1
-
-                await _run_assist(mock_task, conversation_id="7", contact_id=10)
+                await _run_assist(None, conversation_id="7", contact_id=10)
 
     assert "commit" in call_order
     assert "pg_notify" in call_order
@@ -220,11 +208,7 @@ async def test_generate_assist_caches_last_response(task_db):
             with patch("tasks.assist.async_session", return_value=session_factory()):
                 from tasks.assist import _run_assist
 
-                mock_task = MagicMock()
-                mock_task.request.retries = 0
-                mock_task.max_retries = 1
-
-                await _run_assist(mock_task, conversation_id="7", contact_id=20)
+                await _run_assist(None, conversation_id="7", contact_id=20)
 
     # Verify the result is cached in kv_cache
     async with session_factory() as verify_session:
@@ -269,12 +253,9 @@ async def test_generate_assist_publishes_error_on_max_retries(task_db):
             with patch("tasks.assist.async_session", return_value=session_factory()):
                 from tasks.assist import _run_assist
 
-                mock_task = MagicMock()
-                mock_task.request.retries = 1  # at max_retries — no more retries
-                mock_task.max_retries = 1
-
+                # retry_count=1 means we are at _MAX_RETRIES (1) — no more retries
                 # Should NOT raise — must handle gracefully and notify error
-                await _run_assist(mock_task, conversation_id="3", contact_id=15)
+                await _run_assist(None, conversation_id="3", contact_id=15, retry_count=1)
 
     # pg_notify should have been called with an error channel
     pg_notify_calls = [
@@ -313,12 +294,8 @@ async def test_generate_assist_accepts_string_id(task_db):
             with patch("tasks.assist.async_session", return_value=session_factory()):
                 from tasks.assist import _run_assist
 
-                mock_task = MagicMock()
-                mock_task.request.retries = 0
-                mock_task.max_retries = 1
-
                 # Should not raise TypeError — string conversation_id must be accepted
-                await _run_assist(mock_task, conversation_id="twilio-abc123", contact_id=10)
+                await _run_assist(None, conversation_id="twilio-abc123", contact_id=10)
 
                 mock_pipeline.assert_called_once()
                 call_args = mock_pipeline.call_args

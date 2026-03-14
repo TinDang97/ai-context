@@ -80,12 +80,15 @@ async def _dispatch_event(event: GenericWebhookEvent, db_session: AsyncSession, 
                     "email": event.contact.email or "",
                     "name": event.contact.name or "",
                 }
-                extract_voice_conversation.delay(
-                    event.conversation_id,
-                    audio_url,
-                    contact_meta,
+                await extract_voice_conversation.defer_async(
+                    conversation_id=event.conversation_id,
+                    audio_url=audio_url,
+                    contact_meta=contact_meta,
                 )
-                generate_assist.delay(event.conversation_id, event.contact.id)
+                await generate_assist.defer_async(
+                    conversation_id=event.conversation_id,
+                    contact_id=event.contact.id,
+                )
                 return Response(content='{"status":"ok"}', media_type="application/json")
             # No audio URL extractable — fall through to text path
             logger.warning(
@@ -94,19 +97,25 @@ async def _dispatch_event(event: GenericWebhookEvent, db_session: AsyncSession, 
             )
 
         # Text path: buffer message for idle-timer extraction
-        buffer_message_task.delay(
-            event.conversation_id,
-            event.content or "",
-            event.contact.id,
-            event.channel,
-            event.contact.email or "",
-            event.contact.name or "",
+        await buffer_message_task.defer_async(
+            conversation_id=event.conversation_id,
+            content=event.content or "",
+            contact_id=event.contact.id,
+            channel=event.channel,
+            email=event.contact.email or "",
+            name=event.contact.name or "",
         )
-        generate_assist.delay(event.conversation_id, event.contact.id)
+        await generate_assist.defer_async(
+            conversation_id=event.conversation_id,
+            contact_id=event.contact.id,
+        )
         return Response(content='{"status":"ok"}', media_type="application/json")
 
     elif event.event_type == "conversation_resolved":
-        trigger_extraction_task.delay(event.conversation_id, event.contact.id)
+        await trigger_extraction_task.defer_async(
+            conversation_id=event.conversation_id,
+            contact_id=event.contact.id,
+        )
 
         # INSERT AssistNotification row, then pg_notify so SSE connections terminate cleanly.
         # Commit BEFORE notify — row must be visible to SSE reader before NOTIFY is sent.

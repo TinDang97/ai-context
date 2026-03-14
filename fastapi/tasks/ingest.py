@@ -1,26 +1,40 @@
-"""Celery tasks for conversation message buffering and extraction dispatch.
+"""Procrastinate tasks for conversation message buffering and extraction dispatch.
 
-Tasks are synchronous (Celery requirement). Async I/O runs in a fresh event loop
-via asyncio.run() since Celery workers do not maintain an event loop.
+Tasks are async-native (Procrastinate requirement). No asyncio.run() wrappers needed.
 
 Buffer operations use AsyncSession (PostgreSQL via conversation_buffer table).
 Timer operations use kv_cache (PostgreSQL via pg_cache service).
 Zero Redis imports — all data store operations use PostgreSQL.
 """
-import asyncio
 import logging
 import os
 
-from celery_app import celery
+from sqlalchemy import text
+
+from procrastinate_app import app
 
 logger = logging.getLogger(__name__)
 
 _IDLE_TIMEOUT_SECONDS = int(os.environ.get("CONVERSATION_IDLE_TIMEOUT", "300"))
 
 
-@celery.task(name="tasks.ingest.buffer_message_task", queue="ingest", bind=True)
-def buffer_message_task(
-    self,
+async def cancel_job(session, job_id: int) -> None:
+    """Cancel a pending Procrastinate job by ID via raw SQL DELETE.
+
+    Only removes jobs in 'todo' status — running or completed jobs are untouched.
+
+    Args:
+        session: SQLAlchemy AsyncSession.
+        job_id: Procrastinate job ID (integer stored in kv_cache as string).
+    """
+    await session.execute(
+        text("DELETE FROM procrastinate_jobs WHERE id = :job_id AND status = 'todo'"),
+        {"job_id": job_id},
+    )
+
+
+@app.task(name="tasks.ingest.buffer_message_task", queue="ingest")
+async def buffer_message_task(
     conversation_id: str,
     content: str,
     contact_id: str,
@@ -44,18 +58,14 @@ def buffer_message_task(
         email: Contact email (optional).
         name: Contact display name (optional).
     """
-    from db.engine import async_session
-
-    asyncio.run(
-        _run_buffer(
-            None,
-            conversation_id=conversation_id,
-            content=content,
-            contact_id=contact_id,
-            channel=channel,
-            email=email,
-            name=name,
-        )
+    await _run_buffer(
+        None,
+        conversation_id=conversation_id,
+        content=content,
+        contact_id=contact_id,
+        channel=channel,
+        email=email,
+        name=name,
     )
 
 
@@ -83,34 +93,48 @@ async def _run_buffer(
         await buffer_message(session, conversation_id, content, contact_id, channel, email, name)
 
         timer_key = f"conv:timer:{conversation_id}"
-        existing_task_id = await cache_get(session, timer_key)
-        if existing_task_id:
-            celery.control.revoke(existing_task_id, terminate=False)
+        existing_job_id_str = await cache_get(session, timer_key)
+        if existing_job_id_str:
+            try:
+                await cancel_job(session, int(existing_job_id_str))
+            except (ValueError, TypeError):
+                logger.warning(
+                    "_run_buffer: invalid job_id in kv_cache for %s: %s",
+                    conversation_id,
+                    existing_job_id_str,
+                )
 
-        new_task = trigger_extraction_task.apply_async(
-            args=[conversation_id],
-            countdown=_IDLE_TIMEOUT_SECONDS,
+        new_job_id = await trigger_extraction_task.defer_async(
+            conversation_id=conversation_id,
+            schedule_in={"seconds": _IDLE_TIMEOUT_SECONDS},
         )
-        await cache_set(session, timer_key, new_task.id, ttl_seconds=_IDLE_TIMEOUT_SECONDS + 60)
+        await cache_set(session, timer_key, str(new_job_id), ttl_seconds=_IDLE_TIMEOUT_SECONDS + 60)
     else:
         # Production path: open a new session
         async with async_session() as session:
             await buffer_message(session, conversation_id, content, contact_id, channel, email, name)
 
             timer_key = f"conv:timer:{conversation_id}"
-            existing_task_id = await cache_get(session, timer_key)
-            if existing_task_id:
-                celery.control.revoke(existing_task_id, terminate=False)
+            existing_job_id_str = await cache_get(session, timer_key)
+            if existing_job_id_str:
+                try:
+                    await cancel_job(session, int(existing_job_id_str))
+                except (ValueError, TypeError):
+                    logger.warning(
+                        "_run_buffer: invalid job_id in kv_cache for %s: %s",
+                        conversation_id,
+                        existing_job_id_str,
+                    )
 
-            new_task = trigger_extraction_task.apply_async(
-                args=[conversation_id],
-                countdown=_IDLE_TIMEOUT_SECONDS,
+            new_job_id = await trigger_extraction_task.defer_async(
+                conversation_id=conversation_id,
+                schedule_in={"seconds": _IDLE_TIMEOUT_SECONDS},
             )
-            await cache_set(session, timer_key, new_task.id, ttl_seconds=_IDLE_TIMEOUT_SECONDS + 60)
+            await cache_set(session, timer_key, str(new_job_id), ttl_seconds=_IDLE_TIMEOUT_SECONDS + 60)
 
 
-@celery.task(name="tasks.ingest.trigger_extraction_task", queue="ingest", bind=True)
-def trigger_extraction_task(self, conversation_id: str, contact_id: str = "") -> None:
+@app.task(name="tasks.ingest.trigger_extraction_task", queue="ingest")
+async def trigger_extraction_task(conversation_id: str, contact_id: str = "") -> None:
     """Drain the conversation buffer and dispatch an extraction task.
 
     Called either by the idle timer (after CONVERSATION_IDLE_TIMEOUT seconds of
@@ -121,7 +145,7 @@ def trigger_extraction_task(self, conversation_id: str, contact_id: str = "") ->
         conversation_id: Chatwoot conversation ID.
         contact_id: Chatwoot contact ID (optional, used when called on resolution).
     """
-    asyncio.run(_run_trigger(None, conversation_id=conversation_id))
+    await _run_trigger(None, conversation_id=conversation_id)
 
 
 async def _run_trigger(
@@ -161,9 +185,9 @@ async def _run_trigger(
         len(messages),
     )
 
-    # Dispatch the extraction task (Celery dispatch remains in Phase 14; Procrastinate in Phase 16)
-    celery.send_task(
-        "tasks.extraction.extract_conversation",
-        args=[conversation_id, messages, contact_meta],
-        queue="extraction",
+    from tasks.extraction import extract_conversation
+    await extract_conversation.defer_async(
+        conversation_id=conversation_id,
+        messages=messages,
+        contact_meta=contact_meta,
     )

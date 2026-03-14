@@ -235,22 +235,13 @@ async def test_run_extraction_flow_raises_on_non_200():
 # --- CRM dispatch tests ---
 
 
-def _make_task_mock() -> MagicMock:
-    """Build a minimal Celery task self-mock with request.retries = 0."""
-    task = MagicMock()
-    task.request.retries = 0
-    task.max_retries = 3
-    return task
-
-
 def _make_extraction_result() -> ExtractionResult:
     return ExtractionResult(**VALID_EXTRACTION_DICT)
 
 
 @pytest.mark.asyncio
 async def test_extract_conversation_dispatches_crm_task():
-    """After successful extraction + upsert, celery.send_task is called for enrich_crm_contact."""
-    task = _make_task_mock()
+    """After successful extraction + upsert, enrich_crm_contact.defer_async is called."""
     extraction = _make_extraction_result()
     contact_meta = {"contact_id": "42", "channel": "chat"}
 
@@ -263,22 +254,22 @@ async def test_extract_conversation_dispatches_crm_task():
         patch("services.langflow_client.run_extraction_flow", new_callable=AsyncMock, return_value=extraction),
         patch("services.profile_upsert.upsert_customer_profile", new_callable=AsyncMock),
         patch("db.engine.async_session", return_value=mock_session),
-        patch("tasks.extraction.celery") as mock_celery,
+        patch("tasks.crm.enrich_crm_contact") as mock_crm,
     ):
+        mock_crm.defer_async = AsyncMock()
         from tasks.extraction import _run_extraction
-        await _run_extraction(task, conversation_id=7, messages=[{"content": "hello"}], contact_meta=contact_meta)
+        await _run_extraction(conversation_id="7", messages=[{"content": "hello"}], contact_meta=contact_meta)
 
-    mock_celery.send_task.assert_called_once_with(
-        "tasks.crm.enrich_crm_contact",
-        args=[7, "42", "chat"],
-        queue="crm",
+    mock_crm.defer_async.assert_called_once_with(
+        conversation_id="7",
+        contact_id="42",
+        channel="chat",
     )
 
 
 @pytest.mark.asyncio
 async def test_extract_conversation_crm_dispatch_failure_does_not_fail_extraction():
-    """If celery.send_task raises, extraction still completes successfully."""
-    task = _make_task_mock()
+    """If enrich_crm_contact.defer_async raises, extraction still completes successfully."""
     extraction = _make_extraction_result()
     contact_meta = {"contact_id": "42", "channel": "chat"}
 
@@ -291,19 +282,18 @@ async def test_extract_conversation_crm_dispatch_failure_does_not_fail_extractio
         patch("services.langflow_client.run_extraction_flow", new_callable=AsyncMock, return_value=extraction),
         patch("services.profile_upsert.upsert_customer_profile", new_callable=AsyncMock),
         patch("db.engine.async_session", return_value=mock_session),
-        patch("tasks.extraction.celery") as mock_celery,
+        patch("tasks.crm.enrich_crm_contact") as mock_crm,
     ):
-        mock_celery.send_task.side_effect = Exception("broker unreachable")
+        mock_crm.defer_async = AsyncMock(side_effect=Exception("broker unreachable"))
 
         from tasks.extraction import _run_extraction
         # Should NOT raise — CRM dispatch failure is swallowed
-        await _run_extraction(task, conversation_id=7, messages=[{"content": "hello"}], contact_meta=contact_meta)
+        await _run_extraction(conversation_id="7", messages=[{"content": "hello"}], contact_meta=contact_meta)
 
 
 @pytest.mark.asyncio
 async def test_extract_voice_dispatches_crm_task():
     """Voice extraction also dispatches enrich_crm_contact after successful upsert."""
-    task = _make_task_mock()
     extraction = _make_extraction_result()
     contact_meta = {"contact_id": "99", "channel": "voice"}
     audio_bytes = b"fake-audio"
@@ -319,8 +309,9 @@ async def test_extract_voice_dispatches_crm_task():
         patch("services.langflow_client.run_extraction_flow", new_callable=AsyncMock, return_value=extraction),
         patch("services.profile_upsert.upsert_customer_profile", new_callable=AsyncMock),
         patch("db.engine.async_session", return_value=mock_session),
-        patch("tasks.extraction.celery") as mock_celery,
+        patch("tasks.crm.enrich_crm_contact") as mock_crm,
     ):
+        mock_crm.defer_async = AsyncMock()
         # Mock httpx download
         mock_response = MagicMock()
         mock_response.content = audio_bytes
@@ -332,10 +323,10 @@ async def test_extract_voice_dispatches_crm_task():
         mock_http_cls.return_value = mock_http
 
         from tasks.extraction import _run_voice_extraction
-        await _run_voice_extraction(task, conversation_id=11, audio_url="http://example.com/audio.mp3", contact_meta=contact_meta)
+        await _run_voice_extraction(conversation_id="11", audio_url="http://example.com/audio.mp3", contact_meta=contact_meta)
 
-    mock_celery.send_task.assert_called_once_with(
-        "tasks.crm.enrich_crm_contact",
-        args=[11, "99", "voice"],
-        queue="crm",
+    mock_crm.defer_async.assert_called_once_with(
+        conversation_id="11",
+        contact_id="99",
+        channel="voice",
     )

@@ -1,4 +1,4 @@
-"""Celery task for triggering a Langflow webhook flow.
+"""Procrastinate task for triggering a Langflow webhook flow.
 
 Sends a fire-and-forget POST to the configured Langflow webhook endpoint,
 embedding a correlation_id so Langflow can POST the result back to aictx's
@@ -8,33 +8,27 @@ Race condition prevention: the correlation_id is stored in PostgreSQL BEFORE
 the HTTP POST fires so the callback endpoint can always find it even if Langflow
 responds faster than the task can store it after the POST.
 """
-import asyncio
 import logging
 import os
 import uuid
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta, timezone
 
-from celery_app import celery
 from db.engine import async_session
 from db.models import LangflowCorrelation
+from procrastinate_app import app
 
 logger = logging.getLogger(__name__)
 
 _DEFAULT_CALLBACK_URL = "http://aictx:8000/api/v1/langflow/callback"
+_MAX_RETRIES = 2
 
 
-@celery.task(
-    name="tasks.langflow.trigger_flow",
-    queue="extraction",
-    bind=True,
-    max_retries=2,
-    acks_late=True,
-)
-def trigger_langflow_flow(
-    self,
+@app.task(name="tasks.langflow.trigger_flow", queue="extraction")
+async def trigger_langflow_flow(
     conversation_id: str,
     contact_id: str,
     context: dict,
+    retry_count: int = 0,
 ) -> None:
     """Trigger a Langflow webhook flow for a conversation.
 
@@ -47,12 +41,23 @@ def trigger_langflow_flow(
         contact_id: aictx contact ID.
         context: Arbitrary extra fields merged into the Langflow payload
                  (e.g. extraction summary, channel info).
+        retry_count: Number of previous attempts (incremented on each retry).
     """
-    asyncio.run(_run_trigger(self, conversation_id, contact_id, context))
+    await _run_trigger(None, conversation_id, contact_id, context, retry_count)
 
 
-async def _run_trigger(task, conversation_id: str, contact_id: str, context: dict) -> None:
-    """Async inner function: store correlation_id in DB, then POST to Langflow."""
+async def _run_trigger(
+    _task_unused,
+    conversation_id: str,
+    contact_id: str,
+    context: dict,
+    retry_count: int = 0,
+) -> None:
+    """Async inner function: store correlation_id in DB, then POST to Langflow.
+
+    The _task_unused parameter is kept for backward compatibility with existing tests
+    that call _run_trigger(mock_task, conversation_id, contact_id, context).
+    """
     from services.langflow_trigger import post_to_langflow
 
     flow_id = os.environ.get("LANGFLOW_WEBHOOK_FLOW_ID", "")
@@ -96,12 +101,19 @@ async def _run_trigger(task, conversation_id: str, contact_id: str, context: dic
             "trigger_langflow_flow: POST to Langflow failed for conversation %s "
             "(attempt %d/%d): %s",
             conversation_id,
-            task.request.retries + 1,
-            task.max_retries + 1,
+            retry_count + 1,
+            _MAX_RETRIES + 1,
             exc,
         )
-        if task.request.retries < task.max_retries:
-            raise task.retry(exc=exc, countdown=10 * (2 ** task.request.retries))
+        if retry_count < _MAX_RETRIES:
+            await trigger_langflow_flow.defer_async(
+                conversation_id=conversation_id,
+                contact_id=contact_id,
+                context=context,
+                retry_count=retry_count + 1,
+                schedule_in={"seconds": 10 * (2 ** retry_count)},
+            )
+            return
         logger.error(
             "trigger_langflow_flow: max retries exceeded for conversation %s — giving up",
             conversation_id,
@@ -109,16 +121,8 @@ async def _run_trigger(task, conversation_id: str, contact_id: str, context: dic
 
 
 async def _do_trigger(conversation_id: str, contact_id: str, context: dict) -> None:
-    """Public testable async function — delegates to _run_trigger with a dummy task mock.
+    """Public testable async function — delegates to _run_trigger with no task mock.
 
-    Used directly in unit tests to avoid Celery task machinery.
+    Used directly in unit tests to avoid Procrastinate task machinery.
     """
-    class _DummyTask:
-        class request:
-            retries = 0
-        max_retries = 2
-
-        def retry(self, exc, countdown=0):
-            raise exc
-
-    await _run_trigger(_DummyTask(), conversation_id, contact_id, context)
+    await _run_trigger(None, conversation_id, contact_id, context)

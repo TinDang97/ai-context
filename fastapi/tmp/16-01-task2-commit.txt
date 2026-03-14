@@ -1,0 +1,13 @@
+feat(16-01): migrate all 5 task files from Celery to Procrastinate and delete celery_app.py
+
+- Migrate tasks/ingest.py: async buffer_message_task + trigger_extraction_task, cancel_job helper via SQL DELETE, defer_async with schedule_in for timer scheduling
+- Migrate tasks/extraction.py: async extract_conversation + extract_voice_conversation, manual retry via retry_count param + defer_async, CRM dispatch via enrich_crm_contact.defer_async
+- Migrate tasks/assist.py: async generate_assist + _run_assist, manual retry_count, keep asyncpg per-invocation for pg_notify
+- Migrate tasks/crm.py: async enrich_crm_contact + _run_crm_enrich, manual retry_count + defer_async, backward-compat _task_unused first param
+- Migrate tasks/langflow.py: async trigger_langflow_flow + _run_trigger, manual retry_count, keep _do_trigger for tests
+- Update routers/webhooks.py: replace .delay() calls with await .defer_async() with keyword args
+- Delete celery_app.py (Redis broker no longer needed for task queue)
+- Update tests: conftest.py removes fakeredis fixture, test_webhook_ingest.py, test_webhook_receiver.py, test_extraction.py, test_assist_task.py, test_langflow_trigger.py, test_models.py updated for Procrastinate APIs
+- All 304 tests pass (2 skipped), zero celery/redis imports in task files
+
+author: Tin Dang

@@ -117,8 +117,8 @@ class TestWebhookEndpoint:
 
         with patch("routers.webhooks.buffer_message_task") as mock_task, \
              patch("routers.webhooks.generate_assist") as mock_assist:
-            mock_task.delay = MagicMock()
-            mock_assist.delay = MagicMock()
+            mock_task.defer_async = AsyncMock()
+            mock_assist.defer_async = AsyncMock()
 
             # Patch is_duplicate to return False (not a duplicate)
             with patch("routers.webhooks.is_duplicate", return_value=False):
@@ -127,7 +127,7 @@ class TestWebhookEndpoint:
                 )
 
         assert response.status_code == 200
-        mock_task.delay.assert_called_once()
+        mock_task.defer_async.assert_called_once()
 
     async def test_invalid_hmac_returns_401(
         self, client, webhook_secret, incoming_message_payload
@@ -154,7 +154,7 @@ class TestWebhookEndpoint:
         headers = _make_headers(webhook_secret, body)
 
         with patch("routers.webhooks.buffer_message_task") as mock_task:
-            mock_task.delay = MagicMock()
+            mock_task.defer_async = AsyncMock()
 
             # Patch is_duplicate to return True (this IS a duplicate)
             with patch("routers.webhooks.is_duplicate", return_value=True):
@@ -163,7 +163,7 @@ class TestWebhookEndpoint:
                 )
 
         assert response.status_code == 200
-        mock_task.delay.assert_not_called()
+        mock_task.defer_async.assert_not_called()
 
     async def test_outgoing_message_returns_200_no_task(
         self, client, webhook_secret, outgoing_message_payload
@@ -173,7 +173,7 @@ class TestWebhookEndpoint:
         headers = _make_headers(webhook_secret, body)
 
         with patch("routers.webhooks.buffer_message_task") as mock_task:
-            mock_task.delay = MagicMock()
+            mock_task.defer_async = AsyncMock()
 
             with patch("routers.webhooks.is_duplicate", return_value=False):
                 response = await client.post(
@@ -181,7 +181,7 @@ class TestWebhookEndpoint:
                 )
 
         assert response.status_code == 200
-        mock_task.delay.assert_not_called()
+        mock_task.defer_async.assert_not_called()
 
     async def test_resolution_event_triggers_extraction(
         self, client, webhook_secret, resolution_payload
@@ -199,7 +199,7 @@ class TestWebhookEndpoint:
         try:
             with patch("routers.webhooks.trigger_extraction_task") as mock_trigger, \
                  patch("routers.webhooks.is_duplicate", return_value=False):
-                mock_trigger.delay = MagicMock()
+                mock_trigger.defer_async = AsyncMock()
                 response = await client.post(
                     "/api/v1/webhooks/chatwoot", content=body, headers=headers
                 )
@@ -207,7 +207,7 @@ class TestWebhookEndpoint:
             app.dependency_overrides.pop(_get_db_session, None)
 
         assert response.status_code == 200
-        mock_trigger.delay.assert_called_once()
+        mock_trigger.defer_async.assert_called_once()
 
     async def test_conversation_created_event_returns_200_ignored(
         self, client, webhook_secret, conversation_created_payload
@@ -218,8 +218,8 @@ class TestWebhookEndpoint:
 
         with patch("routers.webhooks.buffer_message_task") as mock_buffer, \
              patch("routers.webhooks.trigger_extraction_task") as mock_trigger:
-            mock_buffer.delay = MagicMock()
-            mock_trigger.delay = MagicMock()
+            mock_buffer.defer_async = AsyncMock()
+            mock_trigger.defer_async = AsyncMock()
 
             with patch("routers.webhooks.is_duplicate", return_value=False):
                 response = await client.post(
@@ -228,8 +228,8 @@ class TestWebhookEndpoint:
 
         assert response.status_code == 200
         assert response.json()["status"] == "ignored"
-        mock_buffer.delay.assert_not_called()
-        mock_trigger.delay.assert_not_called()
+        mock_buffer.defer_async.assert_not_called()
+        mock_trigger.defer_async.assert_not_called()
 
     async def test_message_type_zero_treated_as_incoming(
         self, client, webhook_secret
@@ -251,8 +251,8 @@ class TestWebhookEndpoint:
 
         with patch("routers.webhooks.buffer_message_task") as mock_task, \
              patch("routers.webhooks.generate_assist") as mock_assist:
-            mock_task.delay = MagicMock()
-            mock_assist.delay = MagicMock()
+            mock_task.defer_async = AsyncMock()
+            mock_assist.defer_async = AsyncMock()
 
             with patch("routers.webhooks.is_duplicate", return_value=False):
                 response = await client.post(
@@ -260,7 +260,7 @@ class TestWebhookEndpoint:
                 )
 
         assert response.status_code == 200
-        mock_task.delay.assert_called_once()
+        mock_task.defer_async.assert_called_once()
 
     async def test_non_resolved_status_change_is_ignored(
         self, client, webhook_secret
@@ -276,7 +276,7 @@ class TestWebhookEndpoint:
         headers = _make_headers(webhook_secret, body)
 
         with patch("routers.webhooks.trigger_extraction_task") as mock_trigger:
-            mock_trigger.delay = MagicMock()
+            mock_trigger.defer_async = AsyncMock()
 
             with patch("routers.webhooks.is_duplicate", return_value=False):
                 response = await client.post(
@@ -284,7 +284,7 @@ class TestWebhookEndpoint:
                 )
 
         assert response.status_code == 200
-        mock_trigger.delay.assert_not_called()
+        mock_trigger.defer_async.assert_not_called()
 
     async def test_webhook_uses_db_session_for_dedup(
         self, client, webhook_secret, incoming_message_payload
@@ -302,8 +302,8 @@ class TestWebhookEndpoint:
         with patch("routers.webhooks.buffer_message_task") as mock_task, \
              patch("routers.webhooks.generate_assist") as mock_assist, \
              patch("routers.webhooks.is_duplicate", side_effect=capture_is_duplicate):
-            mock_task.delay = MagicMock()
-            mock_assist.delay = MagicMock()
+            mock_task.defer_async = AsyncMock()
+            mock_assist.defer_async = AsyncMock()
 
             response = await client.post(
                 "/api/v1/webhooks/chatwoot", content=body, headers=headers
@@ -335,7 +335,7 @@ class TestWebhookEndpoint:
         try:
             with patch("routers.webhooks.trigger_extraction_task") as mock_trigger, \
                  patch("routers.webhooks.is_duplicate", return_value=False):
-                mock_trigger.delay = MagicMock()
+                mock_trigger.defer_async = AsyncMock()
                 response = await client.post(
                     "/api/v1/webhooks/chatwoot", content=body, headers=headers
                 )
@@ -369,7 +369,7 @@ class TestWebhookEndpoint:
         try:
             with patch("routers.webhooks.trigger_extraction_task") as mock_trigger, \
                  patch("routers.webhooks.is_duplicate", return_value=False):
-                mock_trigger.delay = MagicMock()
+                mock_trigger.defer_async = AsyncMock()
                 response = await client.post(
                     "/api/v1/webhooks/chatwoot", content=body, headers=headers
                 )

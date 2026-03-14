@@ -1,6 +1,5 @@
 import os
 
-import fakeredis.aioredis
 import pytest
 from httpx import AsyncClient, ASGITransport
 from main import app
@@ -12,14 +11,6 @@ from sqlalchemy.orm import sessionmaker
 async def client():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         yield ac
-
-
-@pytest.fixture
-async def redis_client():
-    """Fake async Redis client — no real Redis needed for unit tests."""
-    client = fakeredis.aioredis.FakeRedis()
-    yield client
-    await client.aclose()
 
 
 @pytest.fixture

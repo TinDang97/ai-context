@@ -228,35 +228,36 @@ class TestAsyncEngine:
         assert async_session is not None
 
 
-class TestCeleryApp:
-    """Celery app must be correctly configured."""
+class TestProcrastinateApp:
+    """Procrastinate app must be correctly configured."""
 
-    def test_celery_importable(self):
-        from celery_app import celery
-        assert celery is not None
+    def test_procrastinate_app_importable(self):
+        from procrastinate_app import app
+        assert app is not None
 
-    def test_celery_has_broker_configured(self):
-        from celery_app import celery
-        assert celery.conf.broker_url is not None
-        assert "redis" in celery.conf.broker_url
+    def test_procrastinate_app_has_five_import_paths(self):
+        from procrastinate_app import app
+        assert len(app.import_paths) == 5
 
-    def test_celery_has_ingest_queue_route(self):
-        from celery_app import celery
-        routes = celery.conf.task_routes
-        assert any("ingest" in str(k) for k in routes)
+    def test_procrastinate_app_has_ingest_import_path(self):
+        from procrastinate_app import app
+        assert "tasks.ingest" in app.import_paths
 
-    def test_celery_has_extraction_queue_route(self):
-        from celery_app import celery
-        routes = celery.conf.task_routes
-        assert any("extraction" in str(k) for k in routes)
+    def test_procrastinate_app_has_extraction_import_path(self):
+        from procrastinate_app import app
+        assert "tasks.extraction" in app.import_paths
 
-    def test_celery_task_serializer_is_json(self):
-        from celery_app import celery
-        assert celery.conf.task_serializer == "json"
+    def test_procrastinate_app_has_assist_import_path(self):
+        from procrastinate_app import app
+        assert "tasks.assist" in app.import_paths
 
-    def test_celery_acks_late(self):
-        from celery_app import celery
-        assert celery.conf.task_acks_late is True
+    def test_procrastinate_app_has_crm_import_path(self):
+        from procrastinate_app import app
+        assert "tasks.crm" in app.import_paths
+
+    def test_procrastinate_app_has_langflow_import_path(self):
+        from procrastinate_app import app
+        assert "tasks.langflow" in app.import_paths
 
 
 class TestNewRedisReplacementModels:

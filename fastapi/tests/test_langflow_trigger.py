@@ -299,7 +299,7 @@ async def test_trigger_graceful_skip_when_flow_id_not_set(db_session_factory):
 
 @pytest.mark.asyncio
 async def test_trigger_retries_on_httpx_error(db_session_factory):
-    """trigger_langflow_flow task retries on httpx.RequestError."""
+    """trigger_langflow_flow task schedules a retry via defer_async on failure."""
     mock_response = MagicMock(spec=httpx.Response)
     mock_response.status_code = 500
     mock_response.raise_for_status.side_effect = httpx.HTTPStatusError(
@@ -310,12 +310,6 @@ async def test_trigger_retries_on_httpx_error(db_session_factory):
     mock_client.__aenter__ = AsyncMock(return_value=mock_client)
     mock_client.__aexit__ = AsyncMock(return_value=False)
     mock_client.post = AsyncMock(return_value=mock_response)
-
-    task_mock = MagicMock()
-    task_mock.request.retries = 0
-    task_mock.max_retries = 2
-    retry_exc = Exception("retry")
-    task_mock.retry.side_effect = retry_exc
 
     with (
         patch("services.langflow_trigger.httpx.AsyncClient", return_value=mock_client),
@@ -328,7 +322,15 @@ async def test_trigger_retries_on_httpx_error(db_session_factory):
             },
         ),
         patch("tasks.langflow.async_session", db_session_factory),
+        patch("tasks.langflow.trigger_langflow_flow") as mock_task,
     ):
-        with pytest.raises(Exception, match="retry"):
-            from tasks.langflow import _run_trigger
-            await _run_trigger(task_mock, "conv-1", "contact-1", {})
+        mock_task.defer_async = AsyncMock()
+        from tasks.langflow import _run_trigger
+        # retry_count=0 → should schedule a retry, not raise
+        await _run_trigger(None, "conv-1", "contact-1", {})
+
+    # Verify defer_async was called with retry_count=1 (incremented)
+    mock_task.defer_async.assert_called_once()
+    call_kwargs = mock_task.defer_async.call_args.kwargs
+    assert call_kwargs["retry_count"] == 1
+    assert call_kwargs["conversation_id"] == "conv-1"

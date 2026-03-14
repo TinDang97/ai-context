@@ -1,16 +1,15 @@
-"""Celery assist task: runs the assist pipeline and publishes to PostgreSQL LISTEN/NOTIFY.
+"""Procrastinate assist task: runs the assist pipeline and publishes to PostgreSQL LISTEN/NOTIFY.
 
 Provides:
-- generate_assist: Celery task on the assist queue.
+- generate_assist: Procrastinate task on the assist queue.
   Calls run_assist_pipeline(), INSERTs AssistNotification row, calls pg_notify,
   and caches for reconnect via pg_cache (kv_cache table).
 
 Design decisions:
-- asyncio.run() bridges sync Celery -> async pipeline (same pattern as extraction.py)
+- Procrastinate is async-native — no asyncio.run() wrapper needed
 - asyncpg.connect() per-invocation for pg_notify (no shared connection across workers)
-  — Celery workers don't share FastAPI's app.state.pg_listener singleton
-  — Phase 16 (Procrastinate) will provide a proper long-lived listener per worker
-- max_retries=1: retry once with 2s countdown on failure
+  — Procrastinate workers don't share FastAPI's app.state.pg_listener singleton
+- Manual retry via retry_count param: retry once with 2s countdown on failure
 - After max retries, INSERTs error event AssistNotification + pg_notify so SSE clients
   see a graceful error instead of silence
 - Caches last response at assist:last:{conversation_id} via pg_cache with 300s TTL
@@ -19,16 +18,15 @@ Design decisions:
 - INSERT-before-NOTIFY pattern: full JSON stored in AssistNotification; NOTIFY carries row ID
   to stay within PostgreSQL's 8KB NOTIFY payload limit
 """
-import asyncio
 import json
 import logging
 import os
 
 import asyncpg
 
-from celery_app import celery
 from db.engine import async_session
 from db.models import AssistNotification
+from procrastinate_app import app
 from services.assist_service import run_assist_pipeline
 from services.pg_cache import cache_set
 
@@ -36,6 +34,7 @@ logger = logging.getLogger(__name__)
 
 _DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://localhost/aicontext")
 _ASSIST_CACHE_TTL = 300  # seconds — used for SSE reconnect replay
+_MAX_RETRIES = 1
 
 
 def _get_asyncpg_dsn() -> str:
@@ -50,33 +49,44 @@ def _get_asyncpg_dsn() -> str:
     return dsn
 
 
-@celery.task(
-    name="tasks.assist.generate_assist",
-    queue="assist",
-    bind=True,
-    max_retries=1,
-    acks_late=True,
-)
-def generate_assist(self, conversation_id: str, contact_id: int, trace_id: str | None = None) -> None:
-    """Celery entry point: dispatched on every incoming customer message.
+@app.task(name="tasks.assist.generate_assist", queue="assist")
+async def generate_assist(
+    conversation_id: str,
+    contact_id: int,
+    trace_id: str | None = None,
+    retry_count: int = 0,
+) -> None:
+    """Procrastinate entry point: dispatched on every incoming customer message.
 
     Calls run_assist_pipeline() asynchronously, INSERTs AssistNotification row,
     sends pg_notify with the row ID, and caches the result in kv_cache for
     SSE reconnect replay.
 
-    On failure: retries once with a 2s countdown. After max retries,
-    inserts an error notification and calls pg_notify so SSE clients don't hang silently.
+    On failure: retries once with a 2s countdown via manual defer_async.
+    After max retries, inserts an error notification and calls pg_notify so SSE
+    clients don't hang silently.
 
     Args:
         conversation_id: Chatwoot conversation ID.
         contact_id: Chatwoot contact ID.
         trace_id: Optional Langfuse trace ID from the webhook handler for end-to-end tracing.
+        retry_count: Number of previous attempts (incremented on each retry).
     """
-    asyncio.run(_run_assist(self, conversation_id, contact_id, trace_id))
+    await _run_assist(None, conversation_id, contact_id, trace_id, retry_count)
 
 
-async def _run_assist(task, conversation_id: str, contact_id: int, trace_id: str | None = None) -> None:
-    """Async inner function: run pipeline, INSERT AssistNotification, pg_notify, cache result."""
+async def _run_assist(
+    _task_unused,
+    conversation_id: str,
+    contact_id: int,
+    trace_id: str | None = None,
+    retry_count: int = 0,
+) -> None:
+    """Async inner function: run pipeline, INSERT AssistNotification, pg_notify, cache result.
+
+    The _task_unused parameter is kept for backward compatibility with existing tests
+    that call _run_assist(mock_task, conversation_id, contact_id).
+    """
     dsn = _get_asyncpg_dsn()
     conn = await asyncpg.connect(dsn)
     channel = f"assist_{conversation_id}"
@@ -114,14 +124,21 @@ async def _run_assist(task, conversation_id: str, contact_id: int, trace_id: str
         logger.warning(
             "generate_assist: failed for conversation %s (attempt %d/%d): %s",
             conversation_id,
-            task.request.retries + 1,
-            task.max_retries + 1,
+            retry_count + 1,
+            _MAX_RETRIES + 1,
             exc,
         )
 
-        if task.request.retries < task.max_retries:
-            # Retry with 2s backoff
-            raise task.retry(exc=exc, countdown=2)
+        if retry_count < _MAX_RETRIES:
+            # Retry with 2s backoff via manual defer_async
+            await generate_assist.defer_async(
+                conversation_id=conversation_id,
+                contact_id=contact_id,
+                trace_id=trace_id,
+                retry_count=retry_count + 1,
+                schedule_in={"seconds": 2},
+            )
+            return
 
         # Max retries exhausted — insert error notification and pg_notify so SSE clients don't hang
         logger.error(
