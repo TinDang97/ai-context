@@ -1,15 +1,20 @@
-"""Redis-backed conversation message accumulator.
+"""PostgreSQL-backed conversation message accumulator.
 
-Buffers incoming Chatwoot messages per conversation until resolution or idle timeout.
-Uses a Redis list for messages (conv:buffer:{conversation_id}) and a Redis hash for
-contact metadata (conv:meta:{conversation_id}).
+Buffers incoming messages per conversation until resolution or idle timeout.
+Uses the conversation_buffer table (replaces Redis LIST conv:buffer:*) and
+the conversation_meta table (replaces Redis HASH conv:meta:*).
 """
-import json
 from datetime import datetime, timezone
+
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from db.models import ConversationBuffer, ConversationMeta
 
 
 async def buffer_message(
-    redis_client,
+    session: AsyncSession,
     conversation_id: str,
     content: str,
     contact_id: str,
@@ -19,78 +24,130 @@ async def buffer_message(
 ) -> None:
     """Append a message to the conversation buffer.
 
-    Stores the message as a JSON string in a Redis list.
-    Stores contact metadata in a Redis hash using SET NX — only the first
-    message sets metadata to preserve the original contact info.
+    Inserts a row into conversation_buffer and upserts conversation_meta
+    using first-message-wins semantics (INSERT OR IGNORE / ON CONFLICT DO NOTHING).
 
     Args:
-        redis_client: Async Redis client.
+        session: Async SQLAlchemy session.
         conversation_id: Chatwoot conversation ID.
         content: Message text content.
         contact_id: Chatwoot contact ID of the sender.
         channel: Chatwoot channel type (e.g., "Channel::Email").
-        email: Contact email address (optional, only used on first message).
-        name: Contact display name (optional, only used on first message).
+        email: Contact email address (optional, only stored on first message).
+        name: Contact display name (optional, only stored on first message).
     """
-    buffer_key = f"conv:buffer:{conversation_id}"
-    meta_key = f"conv:meta:{conversation_id}"
-
     message = {
         "content": content,
         "contact_id": contact_id,
         "channel": channel,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
-    await redis_client.rpush(buffer_key, json.dumps(message))
+    session.add(ConversationBuffer(conversation_id=conversation_id, message=message))
 
-    # Store contact metadata only if not already set (first message wins)
-    # HSETNX sets each field only if it does not exist — safe to call repeatedly
-    pipe = redis_client.pipeline()
-    pipe.hsetnx(meta_key, "contact_id", str(contact_id))
-    pipe.hsetnx(meta_key, "channel", channel)
-    pipe.hsetnx(meta_key, "email", email)
-    pipe.hsetnx(meta_key, "name", name)
-    await pipe.execute()
+    # First-message-wins: INSERT OR IGNORE (SQLite) / ON CONFLICT DO NOTHING (PostgreSQL)
+    # Using SQLite-compatible dialect insert which maps to the correct SQL for each engine.
+    dialect_name = session.bind.dialect.name if session.bind else _get_dialect(session)
+
+    if dialect_name == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert as pg_insert
+        stmt = (
+            pg_insert(ConversationMeta)
+            .values(
+                conversation_id=conversation_id,
+                contact_id=str(contact_id),
+                channel=channel,
+                email=email,
+                name=name,
+            )
+            .on_conflict_do_nothing(index_elements=["conversation_id"])
+        )
+        await session.execute(stmt)
+    else:
+        # SQLite: use INSERT OR IGNORE via the sqlite dialect insert
+        stmt = (
+            sqlite_insert(ConversationMeta)
+            .values(
+                conversation_id=conversation_id,
+                contact_id=str(contact_id),
+                channel=channel,
+                email=email,
+                name=name,
+            )
+            .prefix_with("OR IGNORE")
+        )
+        await session.execute(stmt)
+
+    await session.commit()
+
+
+def _get_dialect(session: AsyncSession) -> str:
+    """Extract dialect name from session when session.bind is None (typical for async)."""
+    # For async sessions, access the dialect through the sync engine
+    try:
+        return session.get_bind().dialect.name  # type: ignore[return-value]
+    except Exception:
+        return "unknown"
 
 
 async def drain_buffer(
-    redis_client,
+    session: AsyncSession,
     conversation_id: str,
 ) -> tuple[list[dict], dict | None]:
     """Atomically read and delete all buffered messages for a conversation.
 
-    Uses a Redis pipeline to LRANGE + DEL the buffer key and HGETALL + DEL
-    the meta key in a single round-trip.
+    Selects all buffer rows in insertion order, then deletes them.
+    Also reads and deletes the conversation_meta row.
+
+    Cross-dialect note: PostgreSQL supports DELETE ... RETURNING which allows
+    atomic read+delete in one statement. SQLite does not. We use a two-step
+    SELECT then DELETE within the same session for portability.
 
     Args:
-        redis_client: Async Redis client.
+        session: Async SQLAlchemy session.
         conversation_id: Chatwoot conversation ID.
 
     Returns:
         A tuple of (messages, contact_meta):
-        - messages: List of message dicts (empty list if no messages).
-        - contact_meta: Dict of contact metadata or None if no metadata found.
+        - messages: List of message dicts ordered by insertion (id ASC).
+        - contact_meta: Dict with contact fields, or None if no meta found.
     """
-    buffer_key = f"conv:buffer:{conversation_id}"
-    meta_key = f"conv:meta:{conversation_id}"
+    # Read buffer rows ordered by id (insertion order)
+    buf_result = await session.execute(
+        select(ConversationBuffer)
+        .where(ConversationBuffer.conversation_id == conversation_id)
+        .order_by(ConversationBuffer.id)
+    )
+    buf_rows = buf_result.scalars().all()
 
-    pipe = redis_client.pipeline()
-    pipe.lrange(buffer_key, 0, -1)
-    pipe.delete(buffer_key)
-    pipe.hgetall(meta_key)
-    pipe.delete(meta_key)
-    results = await pipe.execute()
+    # Read meta row
+    meta_result = await session.execute(
+        select(ConversationMeta).where(ConversationMeta.conversation_id == conversation_id)
+    )
+    meta_row = meta_result.scalar_one_or_none()
 
-    raw_messages = results[0]  # list of bytes
-    raw_meta = results[2]       # dict of bytes -> bytes
+    if not buf_rows and meta_row is None:
+        return [], None
 
-    messages = [json.loads(item) for item in raw_messages]
+    messages = [row.message for row in buf_rows]
 
     contact_meta: dict | None = None
-    if raw_meta:
+    if meta_row is not None:
         contact_meta = {
-            k.decode() if isinstance(k, bytes) else k: v.decode() if isinstance(v, bytes) else v
-            for k, v in raw_meta.items()
+            "contact_id": meta_row.contact_id,
+            "channel": meta_row.channel,
+            "email": meta_row.email,
+            "name": meta_row.name,
         }
+
+    # Delete buffer rows
+    await session.execute(
+        delete(ConversationBuffer).where(ConversationBuffer.conversation_id == conversation_id)
+    )
+    # Delete meta row
+    await session.execute(
+        delete(ConversationMeta).where(ConversationMeta.conversation_id == conversation_id)
+    )
+
+    await session.commit()
 
     return messages, contact_meta

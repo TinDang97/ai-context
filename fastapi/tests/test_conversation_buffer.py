@@ -1,163 +1,171 @@
-"""Tests for conversation buffer service."""
-import json
-
+"""Tests for conversation buffer service using PostgreSQL (db_session fixture)."""
 import pytest
 
 
 class TestBufferMessage:
-    """Tests for buffer_message function."""
+    """Tests for buffer_message with AsyncSession."""
 
-    async def test_buffer_message_appends_to_redis_list(self, redis_client):
-        """buffer_message appends content to Redis list at key conv:buffer:{id}."""
+    async def test_buffer_message_inserts_buffer_row(self, db_session):
+        """buffer_message inserts a row into conversation_buffer."""
         from services.conversation_buffer import buffer_message
+        from sqlalchemy import select
+        from db.models import ConversationBuffer
 
         await buffer_message(
-            redis_client,
-            conversation_id=789,
+            db_session,
+            conversation_id="789",
             content="Hello, I need help",
-            contact_id=456,
+            contact_id="456",
             channel="Channel::Email",
         )
 
-        key = "conv:buffer:789"
-        items = await redis_client.lrange(key, 0, -1)
-        assert len(items) == 1
-        msg = json.loads(items[0])
+        result = await db_session.execute(
+            select(ConversationBuffer).where(ConversationBuffer.conversation_id == "789")
+        )
+        rows = result.scalars().all()
+        assert len(rows) == 1
+        msg = rows[0].message
         assert msg["content"] == "Hello, I need help"
-        assert msg["contact_id"] == 456
+        assert msg["contact_id"] == "456"
         assert msg["channel"] == "Channel::Email"
         assert "timestamp" in msg
 
-    async def test_buffer_message_multiple_appends(self, redis_client):
-        """Multiple buffer_message calls append in order."""
+    async def test_buffer_message_upserts_conversation_meta(self, db_session):
+        """buffer_message upserts a row into conversation_meta (one per conversation)."""
         from services.conversation_buffer import buffer_message
-
-        await buffer_message(redis_client, 789, "First message", 456, "Channel::Email")
-        await buffer_message(redis_client, 789, "Second message", 456, "Channel::Email")
-        await buffer_message(redis_client, 789, "Third message", 456, "Channel::Email")
-
-        key = "conv:buffer:789"
-        items = await redis_client.lrange(key, 0, -1)
-        assert len(items) == 3
-        assert json.loads(items[0])["content"] == "First message"
-        assert json.loads(items[2])["content"] == "Third message"
-
-    async def test_buffer_message_stores_metadata_on_first_message(self, redis_client):
-        """First message stores contact metadata at conv:meta:{id}."""
-        from services.conversation_buffer import buffer_message
+        from sqlalchemy import select
+        from db.models import ConversationMeta
 
         await buffer_message(
-            redis_client,
-            conversation_id=789,
+            db_session,
+            conversation_id="789",
             content="Hello",
-            contact_id=456,
+            contact_id="456",
             channel="Channel::Email",
             email="jane@example.com",
             name="Jane",
         )
 
-        meta_key = "conv:meta:789"
-        meta = await redis_client.hgetall(meta_key)
-        assert meta[b"contact_id"] == b"456"
-        assert meta[b"channel"] == b"Channel::Email"
-        assert meta[b"email"] == b"jane@example.com"
-        assert meta[b"name"] == b"Jane"
+        result = await db_session.execute(
+            select(ConversationMeta).where(ConversationMeta.conversation_id == "789")
+        )
+        rows = result.scalars().all()
+        assert len(rows) == 1
+        meta = rows[0]
+        assert meta.contact_id == "456"
+        assert meta.channel == "Channel::Email"
+        assert meta.email == "jane@example.com"
+        assert meta.name == "Jane"
 
-    async def test_buffer_message_metadata_preserved_on_subsequent_messages(
-        self, redis_client
-    ):
-        """Subsequent messages do not overwrite existing contact metadata."""
+    async def test_buffer_message_two_calls_two_buffer_rows_one_meta_row(self, db_session):
+        """Two buffer_message calls for same conversation → 2 buffer rows, 1 meta row."""
         from services.conversation_buffer import buffer_message
+        from sqlalchemy import select
+        from db.models import ConversationBuffer, ConversationMeta
 
-        # First message sets metadata
         await buffer_message(
-            redis_client, 789, "First", 456, "Channel::Email", "jane@example.com", "Jane"
+            db_session, "789", "First message", "456", "Channel::Email",
+            "jane@example.com", "Jane"
         )
-        # Second message with different (wrong) metadata — should not overwrite
         await buffer_message(
-            redis_client, 789, "Second", 999, "Channel::Api", "other@example.com", "Other"
+            db_session, "789", "Second message", "456", "Channel::Email",
+            "other@example.com", "Other"
         )
 
-        meta_key = "conv:meta:789"
-        meta = await redis_client.hgetall(meta_key)
-        # Original metadata preserved
-        assert meta[b"contact_id"] == b"456"
-        assert meta[b"name"] == b"Jane"
+        buf_result = await db_session.execute(
+            select(ConversationBuffer).where(ConversationBuffer.conversation_id == "789")
+        )
+        buf_rows = buf_result.scalars().all()
+        assert len(buf_rows) == 2
+
+        meta_result = await db_session.execute(
+            select(ConversationMeta).where(ConversationMeta.conversation_id == "789")
+        )
+        meta_rows = meta_result.scalars().all()
+        assert len(meta_rows) == 1
+        # First-message-wins: original metadata preserved
+        assert meta_rows[0].name == "Jane"
+        assert meta_rows[0].email == "jane@example.com"
 
 
 class TestDrainBuffer:
-    """Tests for drain_buffer function."""
+    """Tests for drain_buffer with AsyncSession."""
 
-    async def test_drain_buffer_returns_all_messages_and_clears_key(self, redis_client):
-        """drain_buffer returns all messages and deletes the buffer key."""
+    async def test_drain_buffer_returns_all_messages_and_meta(self, db_session):
+        """drain_buffer returns all messages and meta, then deletes them."""
         from services.conversation_buffer import buffer_message, drain_buffer
+        from sqlalchemy import select
+        from db.models import ConversationBuffer, ConversationMeta
 
-        await buffer_message(redis_client, 789, "First", 456, "Channel::Email")
-        await buffer_message(redis_client, 789, "Second", 456, "Channel::Email")
+        await buffer_message(
+            db_session, "789", "First", "456", "Channel::Email", "jane@example.com", "Jane"
+        )
+        await buffer_message(
+            db_session, "789", "Second", "456", "Channel::Email"
+        )
 
-        messages, _ = await drain_buffer(redis_client, 789)
+        messages, meta = await drain_buffer(db_session, "789")
 
         assert len(messages) == 2
         assert messages[0]["content"] == "First"
         assert messages[1]["content"] == "Second"
 
-        # Key should be deleted
-        key = "conv:buffer:789"
-        length = await redis_client.llen(key)
-        assert length == 0
+        assert meta is not None
+        assert meta["contact_id"] == "456"
+        assert meta["name"] == "Jane"
+        assert meta["email"] == "jane@example.com"
 
-    async def test_drain_buffer_on_empty_key_returns_empty_list(self, redis_client):
-        """drain_buffer on missing key returns empty list."""
+        # Buffer should be empty after drain
+        buf_result = await db_session.execute(
+            select(ConversationBuffer).where(ConversationBuffer.conversation_id == "789")
+        )
+        assert buf_result.scalars().all() == []
+
+        # Meta should be gone after drain
+        meta_result = await db_session.execute(
+            select(ConversationMeta).where(ConversationMeta.conversation_id == "789")
+        )
+        assert meta_result.scalars().all() == []
+
+    async def test_drain_buffer_empty_returns_empty_list_and_none(self, db_session):
+        """drain_buffer on empty conversation returns ([], None)."""
         from services.conversation_buffer import drain_buffer
 
-        messages, meta = await drain_buffer(redis_client, 999)
+        messages, meta = await drain_buffer(db_session, "nonexistent-conv")
 
         assert messages == []
         assert meta is None
 
-    async def test_drain_buffer_returns_contact_metadata(self, redis_client):
-        """drain_buffer returns contact metadata dict."""
+    async def test_drain_buffer_second_call_is_empty(self, db_session):
+        """drain_buffer on same conversation twice: second call returns ([], None)."""
         from services.conversation_buffer import buffer_message, drain_buffer
 
-        await buffer_message(
-            redis_client, 789, "Hello", 456, "Channel::Email", "jane@example.com", "Jane"
-        )
+        await buffer_message(db_session, "789", "Hello", "456", "Channel::Email")
 
-        messages, meta = await drain_buffer(redis_client, 789)
+        messages1, meta1 = await drain_buffer(db_session, "789")
+        assert len(messages1) == 1
 
-        assert meta is not None
-        assert meta["contact_id"] == "456"
-        assert meta["channel"] == "Channel::Email"
-        assert meta["email"] == "jane@example.com"
-        assert meta["name"] == "Jane"
+        messages2, meta2 = await drain_buffer(db_session, "789")
+        assert messages2 == []
+        assert meta2 is None
 
-    async def test_drain_buffer_deletes_meta_key(self, redis_client):
-        """drain_buffer deletes the meta key after reading."""
-        from services.conversation_buffer import buffer_message, drain_buffer
-
-        await buffer_message(
-            redis_client, 789, "Hello", 456, "Channel::Email", "jane@example.com", "Jane"
-        )
-
-        await drain_buffer(redis_client, 789)
-
-        meta_key = "conv:meta:789"
-        exists = await redis_client.exists(meta_key)
-        assert exists == 0
-
-    async def test_drain_buffer_isolation_between_conversations(self, redis_client):
+    async def test_drain_buffer_does_not_affect_other_conversations(self, db_session):
         """Draining one conversation does not affect another."""
         from services.conversation_buffer import buffer_message, drain_buffer
+        from sqlalchemy import select
+        from db.models import ConversationBuffer
 
-        await buffer_message(redis_client, 100, "Conv 100 msg", 1, "Channel::Email")
-        await buffer_message(redis_client, 200, "Conv 200 msg", 2, "Channel::Api")
+        await buffer_message(db_session, "100", "Conv 100 msg", "1", "Channel::Email")
+        await buffer_message(db_session, "200", "Conv 200 msg", "2", "Channel::Api")
 
-        messages_100, _ = await drain_buffer(redis_client, 100)
+        messages_100, _ = await drain_buffer(db_session, "100")
 
         assert len(messages_100) == 1
         assert messages_100[0]["content"] == "Conv 100 msg"
 
         # Conv 200 still intact
-        key_200 = "conv:buffer:200"
-        items_200 = await redis_client.lrange(key_200, 0, -1)
-        assert len(items_200) == 1
+        result = await db_session.execute(
+            select(ConversationBuffer).where(ConversationBuffer.conversation_id == "200")
+        )
+        rows = result.scalars().all()
+        assert len(rows) == 1

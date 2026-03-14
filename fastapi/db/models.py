@@ -119,7 +119,13 @@ class ConversationBuffer(Base):
     __tablename__ = "conversation_buffer"
     __table_args__ = {"prefixes": ["UNLOGGED"]}
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    # BigInteger for PostgreSQL; Integer for SQLite (BigInteger doesn't auto-increment
+    # in SQLite because SQLite only supports INTEGER rowid, not BIGINT).
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer(), "sqlite"),
+        primary_key=True,
+        autoincrement=True,
+    )
     conversation_id: Mapped[str] = mapped_column(Text, nullable=False, index=True)
     # Use JSON (not JSONB) so the ORM model works with both PostgreSQL and aiosqlite.
     # The Alembic migration uses JSONB explicitly for PostgreSQL.
@@ -236,7 +242,11 @@ class AssistNotification(Base):
     __tablename__ = "assist_notification"
     __table_args__ = {"prefixes": ["UNLOGGED"]}
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer(), "sqlite"),
+        primary_key=True,
+        autoincrement=True,
+    )
     conversation_id: Mapped[str] = mapped_column(Text, nullable=False, index=True)
     payload: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[object] = mapped_column(

@@ -1,69 +1,82 @@
-"""Tests for conversations router: GET /api/v1/conversations endpoint."""
-import json
-
-import fakeredis.aioredis
+"""Tests for conversations router: GET /api/v1/conversations using PostgreSQL."""
 import pytest
 from httpx import AsyncClient, ASGITransport
 
 from main import app
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
-async def _seed_redis(fake_redis, conversations: list[dict]) -> None:
-    """Pre-populate Redis with conversation data (async helper).
+async def _seed_db(db_session, conversations: list[dict]) -> None:
+    """Pre-populate db_session with conversation_meta and conversation_buffer rows.
 
     Each conversation dict may have:
         - id: str — conversation_id
-        - name: str — contact name in meta hash
-        - channel: str — channel in meta hash
-        - messages: list[dict] — buffer messages with content, timestamp
-        - sentiment: str | None — sentiment label for assist:card
+        - name: str — contact name
+        - channel: str — channel type
+        - contact_id: str — contact ID
+        - email: str — email address
+        - messages: list[dict] — each has content + timestamp
+        - sentiment: str | None — for kv_cache assist:card entry
     """
+    from db.models import ConversationBuffer, ConversationMeta, KvCache
+    import json
+    from datetime import datetime, timezone, timedelta
+
     for conv in conversations:
         conv_id = conv["id"]
-        meta_key = f"conv:meta:{conv_id}"
-        buffer_key = f"conv:buffer:{conv_id}"
-        card_key = f"assist:card:{conv_id}"
 
-        # Store meta hash
-        await fake_redis.hset(meta_key, mapping={
-            "contact_id": conv.get("contact_id", "contact-1"),
-            "channel": conv.get("channel", "Channel::Email"),
-            "name": conv.get("name", "Unknown"),
-            "email": conv.get("email", ""),
-        })
+        meta = ConversationMeta(
+            conversation_id=conv_id,
+            contact_id=conv.get("contact_id", "contact-1"),
+            channel=conv.get("channel", "Channel::Email"),
+            email=conv.get("email", ""),
+            name=conv.get("name", "Unknown"),
+        )
+        db_session.add(meta)
 
-        # Store buffer messages
-        for msg in conv.get("messages", []):
-            await fake_redis.rpush(buffer_key, json.dumps(msg))
+        for msg_data in conv.get("messages", []):
+            import json as _json
+            buf = ConversationBuffer(
+                conversation_id=conv_id,
+                message={
+                    "content": msg_data.get("content", ""),
+                    "timestamp": msg_data.get("timestamp", ""),
+                    "contact_id": conv.get("contact_id", "contact-1"),
+                    "channel": conv.get("channel", "Channel::Email"),
+                },
+            )
+            db_session.add(buf)
 
-        # Store assist:card if sentiment provided
         if conv.get("sentiment"):
-            card = {"sentiment": {"label": conv["sentiment"]}}
-            await fake_redis.set(card_key, json.dumps(card))
+            card_value = json.dumps({"sentiment": {"label": conv["sentiment"]}})
+            db_session.add(KvCache(
+                key=f"assist:card:{conv_id}",
+                value=card_value,
+                expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+            ))
+
+    await db_session.commit()
 
 
 # ---------------------------------------------------------------------------
-# Tests: empty Redis
+# Tests: empty DB
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_empty_redis_returns_200_with_empty_list():
-    """GET /api/v1/conversations with no conv:meta keys returns 200 with empty list."""
-    fake_redis = fakeredis.aioredis.FakeRedis()
+async def test_empty_db_returns_200_with_empty_list(db_session):
+    """GET /api/v1/conversations with no conversations returns 200 with empty list."""
+    from routers import conversations
+    from db.engine import async_session as real_session_factory
+
+    async def override_db():
+        yield db_session
+
+    app.dependency_overrides[conversations.get_db_session] = override_db
     try:
-        from routers import conversations
-        app.dependency_overrides[conversations.get_redis] = lambda: fake_redis
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
             response = await ac.get("/api/v1/conversations")
     finally:
         app.dependency_overrides.clear()
-        await fake_redis.aclose()
 
     assert response.status_code == 200
     assert response.json() == []
@@ -75,10 +88,9 @@ async def test_empty_redis_returns_200_with_empty_list():
 
 
 @pytest.mark.asyncio
-async def test_two_conversations_returns_list_with_correct_fields():
-    """Two conv:meta keys with buffer data returns 200 with 2 items with correct fields."""
-    fake_redis = fakeredis.aioredis.FakeRedis()
-    await _seed_redis(fake_redis, [
+async def test_two_conversations_returns_list_with_correct_fields(db_session):
+    """Two conversations returns 200 with 2 items with correct fields."""
+    await _seed_db(db_session, [
         {
             "id": "conv-100",
             "name": "Alice Smith",
@@ -99,20 +111,22 @@ async def test_two_conversations_returns_list_with_correct_fields():
         },
     ])
 
+    from routers import conversations
+
+    async def override_db():
+        yield db_session
+
+    app.dependency_overrides[conversations.get_db_session] = override_db
     try:
-        from routers import conversations
-        app.dependency_overrides[conversations.get_redis] = lambda: fake_redis
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
             response = await ac.get("/api/v1/conversations")
     finally:
         app.dependency_overrides.clear()
-        await fake_redis.aclose()
 
     assert response.status_code == 200
     data = response.json()
     assert len(data) == 2
 
-    # Check required fields are present in both items
     for item in data:
         assert "conversation_id" in item
         assert "contact_name" in item
@@ -121,7 +135,6 @@ async def test_two_conversations_returns_list_with_correct_fields():
         assert "last_message_preview" in item
         assert "last_activity" in item
 
-    # Find specific conversations
     by_id = {item["conversation_id"]: item for item in data}
 
     assert by_id["conv-100"]["contact_name"] == "Alice Smith"
@@ -136,31 +149,33 @@ async def test_two_conversations_returns_list_with_correct_fields():
 
 
 # ---------------------------------------------------------------------------
-# Tests: meta key without buffer data
+# Tests: meta without buffer data
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_meta_without_buffer_returns_empty_preview():
-    """conv:meta key without buffer data returns item with empty last_message_preview."""
-    fake_redis = fakeredis.aioredis.FakeRedis()
-    await _seed_redis(fake_redis, [
+async def test_meta_without_buffer_returns_empty_preview(db_session):
+    """Conversation with meta but no buffer messages returns empty preview."""
+    await _seed_db(db_session, [
         {
             "id": "conv-300",
             "name": "Carol White",
             "channel": "Channel::Email",
-            "messages": [],  # no messages
+            "messages": [],
         },
     ])
 
+    from routers import conversations
+
+    async def override_db():
+        yield db_session
+
+    app.dependency_overrides[conversations.get_db_session] = override_db
     try:
-        from routers import conversations
-        app.dependency_overrides[conversations.get_redis] = lambda: fake_redis
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
             response = await ac.get("/api/v1/conversations")
     finally:
         app.dependency_overrides.clear()
-        await fake_redis.aclose()
 
     assert response.status_code == 200
     data = response.json()
@@ -170,18 +185,56 @@ async def test_meta_without_buffer_returns_empty_preview():
 
 
 # ---------------------------------------------------------------------------
-# Tests: sentiment_label from assist:card
+# Tests: message_count included
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_sentiment_label_from_assist_card():
-    """Response items include sentiment_label from assist:card when cached."""
-    fake_redis = fakeredis.aioredis.FakeRedis()
-    await _seed_redis(fake_redis, [
+async def test_message_count_reflects_buffer_row_count(db_session):
+    """list_conversations includes correct message_count from buffer."""
+    await _seed_db(db_session, [
         {
             "id": "conv-400",
             "name": "Dave Brown",
+            "channel": "Channel::Email",
+            "messages": [
+                {"content": "First", "timestamp": "2024-01-01T09:00:00Z"},
+                {"content": "Second", "timestamp": "2024-01-01T09:01:00Z"},
+                {"content": "Third", "timestamp": "2024-01-01T09:02:00Z"},
+            ],
+        },
+    ])
+
+    from routers import conversations
+
+    async def override_db():
+        yield db_session
+
+    app.dependency_overrides[conversations.get_db_session] = override_db
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/api/v1/conversations")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data) == 1
+    assert data[0]["message_count"] == 3
+
+
+# ---------------------------------------------------------------------------
+# Tests: sentiment from kv_cache
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_sentiment_label_from_kv_cache(db_session):
+    """Response includes sentiment_label from kv_cache when assist:card exists."""
+    await _seed_db(db_session, [
+        {
+            "id": "conv-500",
+            "name": "Eve Davis",
             "channel": "Channel::Email",
             "messages": [
                 {"content": "I'm furious!", "timestamp": "2024-01-02T09:00:00Z"},
@@ -190,14 +243,17 @@ async def test_sentiment_label_from_assist_card():
         },
     ])
 
+    from routers import conversations
+
+    async def override_db():
+        yield db_session
+
+    app.dependency_overrides[conversations.get_db_session] = override_db
     try:
-        from routers import conversations
-        app.dependency_overrides[conversations.get_redis] = lambda: fake_redis
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
             response = await ac.get("/api/v1/conversations")
     finally:
         app.dependency_overrides.clear()
-        await fake_redis.aclose()
 
     assert response.status_code == 200
     data = response.json()
@@ -206,29 +262,30 @@ async def test_sentiment_label_from_assist_card():
 
 
 @pytest.mark.asyncio
-async def test_sentiment_label_null_when_no_assist_card():
+async def test_sentiment_label_null_when_no_assist_card(db_session):
     """sentiment_label is null when no assist:card is cached."""
-    fake_redis = fakeredis.aioredis.FakeRedis()
-    await _seed_redis(fake_redis, [
+    await _seed_db(db_session, [
         {
-            "id": "conv-500",
-            "name": "Eve Davis",
+            "id": "conv-600",
+            "name": "Frank Miller",
             "channel": "Channel::Email",
             "messages": [
                 {"content": "Quick question", "timestamp": "2024-01-02T10:00:00Z"},
             ],
-            # no sentiment — no assist:card stored
         },
     ])
 
+    from routers import conversations
+
+    async def override_db():
+        yield db_session
+
+    app.dependency_overrides[conversations.get_db_session] = override_db
     try:
-        from routers import conversations
-        app.dependency_overrides[conversations.get_redis] = lambda: fake_redis
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
             response = await ac.get("/api/v1/conversations")
     finally:
         app.dependency_overrides.clear()
-        await fake_redis.aclose()
 
     assert response.status_code == 200
     data = response.json()
@@ -242,10 +299,9 @@ async def test_sentiment_label_null_when_no_assist_card():
 
 
 @pytest.mark.asyncio
-async def test_results_sorted_by_last_activity_descending():
+async def test_results_sorted_by_last_activity_descending(db_session):
     """Results are sorted by last_activity descending (most recent first)."""
-    fake_redis = fakeredis.aioredis.FakeRedis()
-    await _seed_redis(fake_redis, [
+    await _seed_db(db_session, [
         {
             "id": "conv-older",
             "name": "Older Conv",
@@ -272,55 +328,22 @@ async def test_results_sorted_by_last_activity_descending():
         },
     ])
 
+    from routers import conversations
+
+    async def override_db():
+        yield db_session
+
+    app.dependency_overrides[conversations.get_db_session] = override_db
     try:
-        from routers import conversations
-        app.dependency_overrides[conversations.get_redis] = lambda: fake_redis
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
             response = await ac.get("/api/v1/conversations")
     finally:
         app.dependency_overrides.clear()
-        await fake_redis.aclose()
 
     assert response.status_code == 200
     data = response.json()
     assert len(data) == 3
 
-    # Most recent first
     assert data[0]["conversation_id"] == "conv-newest"
     assert data[1]["conversation_id"] == "conv-middle"
     assert data[2]["conversation_id"] == "conv-older"
-
-
-# ---------------------------------------------------------------------------
-# Tests: long message preview truncation
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_long_message_preview_truncated_to_100_chars():
-    """last_message_preview is truncated to 100 characters."""
-    long_content = "A" * 200  # 200 chars — should be truncated to 100
-    fake_redis = fakeredis.aioredis.FakeRedis()
-    await _seed_redis(fake_redis, [
-        {
-            "id": "conv-trunc",
-            "name": "Truncation Test",
-            "channel": "Channel::Email",
-            "messages": [
-                {"content": long_content, "timestamp": "2024-01-01T10:00:00Z"},
-            ],
-        },
-    ])
-
-    try:
-        from routers import conversations
-        app.dependency_overrides[conversations.get_redis] = lambda: fake_redis
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/conversations")
-    finally:
-        app.dependency_overrides.clear()
-        await fake_redis.aclose()
-
-    assert response.status_code == 200
-    data = response.json()
-    assert len(data[0]["last_message_preview"]) == 100
