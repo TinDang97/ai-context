@@ -127,4 +127,4 @@ Plans:
 | 10. Generic Webhook + Langflow Integration | 3/3 | Complete    | 2026-03-13 | - |
 | 11. Agent Workspace Dashboard | 3/3 | Complete    | 2026-03-13 | - |
 | 12. Manager Analytics | 2/2 | Complete    | 2026-03-13 | - |
-| 13. Nginx & Integration Fixes | 1/1 | Complete   | 2026-03-14 | - |
+| 13. Nginx & Integration Fixes | 1/1 | Complete    | 2026-03-14 | - |
