@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.2
 milestone_name: Redis Elimination
 status: executing
-stopped_at: Completed 14-02-PLAN.md
-last_updated: "2026-03-14T06:31:00Z"
-last_activity: "2026-03-14 — Completed 14-02 (Conversation buffer + ingest migration: zero Redis imports in buffer + ingest)"
+stopped_at: Completed 14-03-PLAN.md
+last_updated: "2026-03-14T06:32:15Z"
+last_activity: "2026-03-14 — Completed 14-03 (Webhook dedup, CRM dedup, Langflow correlation migrated to PostgreSQL; 4 files have zero Redis imports)"
 progress:
   total_phases: 4
   completed_phases: 0
   total_plans: 4
-  completed_plans: 2
-  percent: 63
+  completed_plans: 3
+  percent: 75
 ---
 
 # Project State
@@ -26,12 +26,12 @@ See: .planning/PROJECT.md (updated 2026-03-14)
 ## Current Position
 
 Milestone: v1.2 Redis Elimination
-Phase: 14 (in progress — 2/4 plans complete)
+Phase: 14 (in progress — 3/4 plans complete)
 Status: Executing Phase 14 plans
-Last activity: 2026-03-14 — Completed 14-02 (Conversation buffer + ingest migration: zero Redis imports)
+Last activity: 2026-03-14 — Completed 14-03 (Webhook dedup, CRM dedup, Langflow correlation migrated to PostgreSQL)
 
 ```
-Progress: [████████░░] 75% (6/8 plans across all phases)
+Progress: [█████████░] 88% (7/8 plans across all phases)
 ```
 
 ## Phase Map
@@ -53,6 +53,7 @@ Progress: [████████░░] 75% (6/8 plans across all phases)
 | Plans completed | 0 |
 | Phase 14-postgresql-data-stores P14-01 | 4 | 2 tasks | 6 files |
 | Phase 14-postgresql-data-stores P02 | 7 | 2 tasks | 7 files |
+| Phase 14-postgresql-data-stores P03 | 8 | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -71,6 +72,10 @@ Progress: [████████░░] 75% (6/8 plans across all phases)
 - [14-02] Two-step SELECT + DELETE for drain_buffer: SQLite lacks DELETE RETURNING; portable cross-dialect
 - [14-02] BigInteger().with_variant(Integer(), "sqlite") for autoincrement BigInt PKs — SQLite BIGINT doesn't support rowid autoincrement
 - [14-02] _run_buffer/_run_trigger accept optional session for testability; None triggers production async_session factory (Celery task pattern)
+- [14-03] SELECT+INSERT over INSERT ON CONFLICT for is_duplicate — avoids session-level rollback invalidating subsequent operations in same session
+- [14-03] CRM dedup reuses WebhookDedup table with 'crm:enriched:' prefix — no dedicated table needed (YAGNI)
+- [14-03] Langflow callback uses SELECT then DELETE (not DELETE RETURNING) for SQLite test compatibility
+- [14-03] Redis retained in webhooks.py only for conversation_resolved pub/sub publish — Phase 15 scope
 
 ### Migration Step to Phase Mapping
 
@@ -102,9 +107,9 @@ Progress: [████████░░] 75% (6/8 plans across all phases)
 
 ## Session Continuity
 
-Last session: 2026-03-14T06:31:00Z
-Stopped at: Completed 14-02-PLAN.md
-Resume: Execute 14-03-PLAN.md (webhook dedup migration)
+Last session: 2026-03-14T06:32:15Z
+Stopped at: Completed 14-03-PLAN.md
+Resume: Execute 14-04-PLAN.md (remaining Phase 14 plans)
 
 ### Quick Tasks Completed
 

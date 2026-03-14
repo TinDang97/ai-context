@@ -62,7 +62,7 @@ Full details: `milestones/v1.1-ROADMAP.md`
 Plans:
 - [ ] 14-01-PLAN.md — Foundation: Alembic migration, ORM models, pg_cache service, test fixtures
 - [ ] 14-02-PLAN.md — Conversation buffer + idle timer migration to PostgreSQL
-- [ ] 14-03-PLAN.md — Webhook/CRM dedup + Langflow correlation migration to PostgreSQL
+- [x] 14-03-PLAN.md — Webhook/CRM dedup + Langflow correlation migration to PostgreSQL
 - [ ] 14-04-PLAN.md — Assist cache migration to pg_cache
 
 ### Phase 15: Pub/Sub Migration
@@ -117,7 +117,7 @@ Plans:
 | 11. Agent Workspace Dashboard | v1.1 | 3/3 | Complete | 2026-03-13 |
 | 12. Manager Analytics | v1.1 | 2/2 | Complete | 2026-03-13 |
 | 13. Nginx & Integration Fixes | v1.1 | 1/1 | Complete | 2026-03-14 |
-| 14. PostgreSQL Data Stores | 2/4 | In Progress|  | - |
+| 14. PostgreSQL Data Stores | 3/4 | In Progress|  | - |
 | 15. Pub/Sub Migration | v1.2 | 0/? | Not started | - |
 | 16. Task Queue Migration | v1.2 | 0/? | Not started | - |
 | 17. Cleanup + Validation | v1.2 | 0/? | Not started | - |
