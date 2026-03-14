@@ -1,4 +1,4 @@
-"""Tests for Langflow webhook trigger service and Celery task."""
+"""Tests for Langflow webhook trigger service and Procrastinate task."""
 import asyncio
 from datetime import datetime, timezone, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch

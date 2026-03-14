@@ -1,4 +1,4 @@
-"""Unit tests for the CRM Celery task (tasks/crm.py).
+"""Unit tests for the CRM Procrastinate task (tasks/crm.py).
 
 Tests verify:
 - enrich_crm_contact is on the 'crm' queue

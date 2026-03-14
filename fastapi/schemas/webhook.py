@@ -29,7 +29,7 @@ class GenericWebhookEvent(BaseModel):
     """Platform-agnostic normalized webhook event envelope.
 
     All platform-specific adapters (e.g. chatwoot_to_generic) must produce
-    this model before dispatching to the Celery task pipeline.
+    this model before dispatching to the Procrastinate task pipeline.
 
     Fields:
         event_id:        Platform-specific unique event ID (used for deduplication).

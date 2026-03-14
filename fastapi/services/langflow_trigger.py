@@ -1,8 +1,8 @@
 """Langflow webhook trigger service.
 
 Posts a fire-and-forget trigger payload to a Langflow webhook endpoint.
-The caller (Celery task) is responsible for storing correlation metadata
-in Redis BEFORE calling this function.
+The caller (Procrastinate task) is responsible for storing correlation metadata
+in the database BEFORE calling this function.
 """
 import os
 

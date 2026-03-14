@@ -1,6 +1,6 @@
 """Procrastinate application — PostgreSQL-native async task queue.
 
-Replaces celery_app.py. Uses PsycopgConnector for production (reads DATABASE_URL).
+Uses PsycopgConnector for production (reads DATABASE_URL).
 All task files are registered via import_paths and discovered at worker startup.
 """
 import os
