@@ -1,5 +1,42 @@
 # Milestones
 
+## v1.2 Redis Elimination (Shipped: 2026-03-14)
+
+**Phases:** 4 phases (14-17), 10 plans, 20 tasks
+**Commits:** 44
+**Files modified:** 86 (9,672 insertions, 2,187 deletions)
+**Lines of code:** ~11.8K Python (fastapi/)
+**Timeline:** 1 day (2026-03-14)
+**Git range:** docs(14) → docs(phase-17)
+**Requirements:** 18/18 satisfied
+
+**Key accomplishments:**
+1. PostgreSQL UNLOGGED tables replace all Redis data stores — conversation buffer, webhook dedup, assist cache, Langflow correlation, CRM dedup, idle timer all migrated with Alembic migrations
+2. PostgresListener singleton replaces Redis pub/sub — asyncpg LISTEN/NOTIFY with asyncio.Queue fan-out delivers real-time SSE events to dashboard clients
+3. Procrastinate replaces Celery as task queue — all 5 task files migrated to async Procrastinate tasks; single worker replaces 3 Celery workers in docker-compose
+4. Zero Redis dependency in application stack — AST-validated zero redis/celery imports in production code, no REDIS_URL in env files
+5. Periodic TTL cleanup Procrastinate task purges expired rows from all 5 UNLOGGED tables on hourly cron
+6. Live E2E validated — webhook ingestion and SSE streaming confirmed working via curl against Docker stack with Procrastinate job visible in procrastinate_jobs table
+
+**Delivered:** Complete Redis elimination from the aictx application stack — all caching, pub/sub, and task queue operations now use PostgreSQL exclusively, reducing infrastructure complexity from 2 data stores to 1.
+
+**Known Tech Debt (3 items carried from v1.1):**
+- trigger_langflow_flow task never dispatched from production code (migrated to Procrastinate, still not wired)
+- contact_id: int annotations in tasks/assist.py and assist_service.py
+- Langflow callback downstream dispatch deferred
+
+**Infrastructure fixes discovered during deployment:**
+- Dockerfile needed libpq5/libpq-dev for psycopg, celery_app.py COPY replaced with procrastinate_app.py
+- docker-compose worker command: `python -m procrastinate` (CLI entrypoint fails in container)
+- FastAPI lifespan must open Procrastinate app for defer_async() to work
+- Redis service retained in docker-compose for Chatwoot dependency (outside aictx scope)
+
+**Archives:**
+- `milestones/v1.2-ROADMAP.md`
+- `milestones/v1.2-REQUIREMENTS.md`
+
+---
+
 ## v1.1 Platform-Agnostic Dashboard (Shipped: 2026-03-14)
 
 **Phases:** 5 phases (9-13), 10 plans

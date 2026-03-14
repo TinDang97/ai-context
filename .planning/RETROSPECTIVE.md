@@ -100,6 +100,53 @@
 
 ---
 
+## Milestone: v1.2 — Redis Elimination
+
+**Shipped:** 2026-03-14
+**Phases:** 4 | **Plans:** 10 | **Commits:** 44
+
+### What Was Built
+- PostgreSQL UNLOGGED tables replacing all 6 Redis data stores (conversation buffer, webhook dedup, assist cache, Langflow correlation, CRM dedup, idle timer)
+- PostgresListener singleton with asyncpg LISTEN/NOTIFY and asyncio.Queue fan-out for SSE streaming
+- Procrastinate async task queue replacing Celery with single worker covering 4 queues
+- Periodic TTL cleanup task purging expired rows from all 5 UNLOGGED tables
+- AST-validated zero-import audit + live curl E2E validation
+
+### What Worked
+- Incremental migration strategy — Redis stayed functional through Phase 15 while PostgreSQL stores were added alongside; no downtime risk
+- SQLite/PostgreSQL portability pattern (JSON not JSONB in ORM, cross-dialect upsert, BigInteger variant) enabled fast test execution without Docker PostgreSQL
+- Phase dependency chain (14→15→16→17) enforced correct ordering — data stores before pub/sub before task queue before cleanup
+- Live Docker deployment testing (Phase 17 checkpoint) caught 4 infrastructure bugs that unit tests couldn't: Dockerfile missing libpq, docker-compose CLI entrypoint, Procrastinate app not opened in lifespan, missing DB schema
+- Single-day execution for entire 4-phase milestone — clear phase boundaries and well-scoped plans enabled rapid throughput
+
+### What Was Inefficient
+- 16-01 executor proactively completed work scoped for 16-02 (webhook dispatchers + test mocks) — reduced 16-02 to mostly docker-compose changes; plan boundaries weren't enforced
+- Procrastinate schema not applied automatically — required manual `python -m procrastinate schema --apply` during deployment; should be part of entrypoint
+- import_paths count test (5→6) broke when TTL cleanup task was added — hardcoded magic numbers in tests create coupling to task registration
+- No milestone audit was run before completing — relied on phase-level verifications instead
+
+### Patterns Established
+- UNLOGGED table pattern: `__table_args__ = {"prefixes": ["UNLOGGED"]}` with event listeners for non-PostgreSQL dialect portability
+- commit-before-notify pattern: INSERT must be visible before pg_notify fires (prevents race condition)
+- Per-invocation asyncpg.connect() in task workers — workers don't share FastAPI app.state
+- Manual retry via retry_count parameter + defer_async(schedule_in=...) — preserves dead-letter control
+- `python -m procrastinate` over CLI entrypoint in Docker containers
+- Procrastinate app opened in FastAPI lifespan via `async with procrastinate_app.open_async()`
+
+### Key Lessons
+1. Live Docker deployment testing is essential for infrastructure migrations — 4 bugs were invisible to unit tests (libpq, CLI entrypoint, app lifecycle, schema creation)
+2. Executor plan boundaries should be enforced — when 16-01 did 16-02's work, it made 16-02 artificially light and confused the wave dependency model
+3. Hardcoded counts in tests (e.g., `assert len(import_paths) == 5`) create brittle coupling — use `>=` or name-based assertions instead
+4. Database schema migration should be automated in container entrypoint — manual `schema --apply` is error-prone for Procrastinate adoption
+5. Incremental migration with parallel-running systems (old + new) is safer than big-bang cutover, even when it means temporarily maintaining two code paths
+
+### Cost Observations
+- Model mix: Opus for orchestration, sonnet for all sub-agents (executors, verifiers, planners, checkers)
+- Sessions: ~5 across 4 phases
+- Notable: Entire v1.2 milestone (4 phases, 10 plans, 44 commits, 9.7K insertions) completed in 1 day — fastest milestone yet
+
+---
+
 ## Cross-Milestone Trends
 
 ### Process Evolution
@@ -108,6 +155,7 @@
 |-----------|---------|--------|------------|
 | v1.0 | 109 | 8 | Initial process — GSD workflow with phase/plan/summary/verification cycle |
 | v1.1 | 43 | 5 | Gap-closure phase pattern; milestone audit before completion catches integration gaps |
+| v1.2 | 44 | 4 | Live Docker deployment checkpoint; infrastructure bugs caught by E2E curl testing |
 
 ### Cumulative Quality
 
@@ -115,11 +163,14 @@
 |-----------|-------------|-----------|-----------------|
 | v1.0 | 19 | 19 (100%) | 6 |
 | v1.1 | 14 | 14 (100%) | 7 |
+| v1.2 | 18 | 18 (100%) | 3 (carried from v1.1) |
 
 ### Top Lessons (Verified Across Milestones)
 
 1. Spike integration assumptions before building dependent phases
 2. Integration tests across service boundaries should run continuously, not only at audit time
-3. Run milestone audit before completion — both v1.0 and v1.1 found gaps that required additional phases
-4. STATE.md/ROADMAP.md automated tracking needs improvement — progress drift occurred in both milestones
+3. Run milestone audit before completion — v1.0 and v1.1 found gaps; v1.2 relied on phase verifications only
+4. STATE.md/ROADMAP.md automated tracking needs improvement — progress drift occurred in v1.0 and v1.1
 5. Type boundary conversions at system edges are cleaner than deep propagation
+6. Live Docker deployment testing is essential for infrastructure migrations — unit tests cannot catch container-level issues (missing libraries, CLI entrypoints, schema creation)
+7. Incremental migration with parallel systems is safer than big-bang cutover

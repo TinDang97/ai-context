@@ -45,19 +45,15 @@ An agent handling any conversation instantly knows who the customer is, what the
 - ✓ DASH-03: Manager analytics volume/sentiment views — v1.1
 - ✓ DASH-04: Role-based navigation toggle — v1.1
 - ✓ DASH-05: Graceful degradation indicator — v1.1
+- ✓ DSTORE-01..06: All Redis data stores migrated to PostgreSQL UNLOGGED tables — v1.2
+- ✓ PUBSUB-01..02: PostgreSQL LISTEN/NOTIFY replaces Redis pub/sub for SSE — v1.2
+- ✓ TQUEUE-01..03: Procrastinate replaces Celery as PostgreSQL-native task queue — v1.2
+- ✓ INFRA-01..04: Redis config removed, zero redis/celery imports, TTL cleanup task — v1.2
+- ✓ VALID-01..03: Full test suite + live curl validation confirms zero Redis dependency — v1.2
 
 ### Active
 
-## Current Milestone: v1.2 Redis Elimination
-
-**Goal:** Replace all Redis usage with PostgreSQL-only alternatives — UNLOGGED tables for caching, LISTEN/NOTIFY for pub/sub, Procrastinate for task queue — ending with zero Redis services.
-
-**Target features:**
-- PostgreSQL UNLOGGED tables replace Redis caching (conversation buffer, assist cache, dedup, correlation)
-- PostgreSQL LISTEN/NOTIFY replaces Redis pub/sub for SSE streaming
-- Procrastinate replaces Celery + Redis as task queue broker/backend
-- Redis service removed from docker-compose.yml entirely
-- End-to-end curl validation of all migrated paths
+(No active requirements — define next milestone with `/gsd:new-milestone`)
 
 ### Out of Scope
 
@@ -71,23 +67,27 @@ An agent handling any conversation instantly knows who the customer is, what the
 
 ## Context
 
-Shipped v1.1 Platform-Agnostic Dashboard with ~105K LOC across Python and TypeScript.
+Shipped v1.2 Redis Elimination with ~11.8K LOC Python (fastapi/) + Next.js dashboard.
 
 **Tech stack:**
-- **Backend (aictx):** FastAPI + Celery (4 worker types: ingest, extraction, assist, crm) + PostgreSQL + Redis
+- **Backend (aictx):** FastAPI + Procrastinate (async task queue, single worker) + PostgreSQL (sole data store)
 - **Frontend:** Next.js 15 (App Router, standalone Docker build) + shadcn/ui + Tailwind CSS + Recharts
 - **AI:** Gemini 2.5 Flash (extraction, voice transcription) + Claude Sonnet 4.6 (agent assist)
 - **Infrastructure:** Docker Compose, Nginx reverse proxy, Langflow (webhook-triggered analysis flows), Alembic (migrations)
+- **Pub/Sub:** PostgreSQL LISTEN/NOTIFY via asyncpg + PostgresListener singleton
+- **Caching:** PostgreSQL UNLOGGED tables (kv_cache, conversation_buffer, webhook_dedup, etc.)
 - **Observability:** Langfuse tracing (optional)
 - **CRM:** Twenty CRM (REST API integration)
 
-**v1.1 shipped:**
-- Platform-agnostic webhook ingestion (generic schema + Chatwoot adapter)
-- Langflow webhook trigger + callback (infrastructure ready, dispatch deferred)
-- Standalone Next.js dashboard with agent assist + manager analytics
-- conversation_id/contact_id migrated to TEXT for platform-agnostic IDs
+**v1.2 shipped:**
+- All Redis data stores replaced by PostgreSQL UNLOGGED tables
+- Redis pub/sub replaced by PostgreSQL LISTEN/NOTIFY for SSE streaming
+- Celery replaced by Procrastinate (PostgreSQL-native async task queue)
+- Single Procrastinate worker replaces 3 Celery workers
+- Periodic TTL cleanup for all UNLOGGED tables
+- Redis service retained only for Chatwoot (third-party dependency)
 
-**Known tech debt (13 items total across v1.0 + v1.1):**
+**Known tech debt (3 items carried from v1.1):**
 See MILESTONES.md for per-milestone breakdown.
 
 ## Constraints
@@ -120,6 +120,12 @@ See MILESTONES.md for per-milestone breakdown.
 | str() at webhook boundary | Single conversion point for Chatwoot int IDs at router level | ✓ Good — minimal blast radius |
 | Mock async_session in analytics tests | Avoid dead production code (no SQLite fallback) | ✓ Good — clean test isolation |
 | 30s polling for analytics | Sufficient for self-hosted single-tenant; no WebSocket complexity | ✓ Good — simple and effective |
+| UNLOGGED tables for caching | No WAL overhead for ephemeral data; acceptable loss on crash | ✓ Good — simpler than Redis, TTL cleanup handles expiry |
+| PostgreSQL LISTEN/NOTIFY for pub/sub | Single data store, asyncpg LISTEN, asyncio.Queue fan-out | ✓ Good — p95 < 3s maintained, zero Redis dependency |
+| Procrastinate over Celery | PostgreSQL-native, async-first, single worker covers all queues | ✓ Good — 3 workers → 1, no Redis broker needed |
+| Manual retry_count over RetryStrategy | Preserves dead-letter store control at exact retry boundary | ✓ Good — consistent error handling across all tasks |
+| psycopg (not asyncpg) for Procrastinate | Procrastinate 3.x requires psycopg3; asyncpg used separately for LISTEN/NOTIFY | ✓ Good — clean separation of concerns |
+| Redis retained for Chatwoot | Third-party dependency; outside aictx scope | — Pending — remove when Chatwoot migrates off Redis |
 
 ---
-*Last updated: 2026-03-14 after v1.2 milestone start*
+*Last updated: 2026-03-14 after v1.2 milestone*
