@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.2
 milestone_name: Redis Elimination
 status: planning
-stopped_at: Completed 16-02-PLAN.md
-last_updated: "2026-03-14T09:11:56.650Z"
+stopped_at: Completed 17-01-PLAN.md
+last_updated: "2026-03-14T09:32:53.589Z"
 last_activity: 2026-03-14 — Completed 16-02 (docker-compose Procrastinate worker, confirmed all test migrations)
 progress:
   total_phases: 4
   completed_phases: 3
-  total_plans: 8
-  completed_plans: 8
+  total_plans: 10
+  completed_plans: 9
   percent: 92
 ---
 
@@ -26,12 +26,12 @@ See: .planning/PROJECT.md (updated 2026-03-14)
 ## Current Position
 
 Milestone: v1.2 Redis Elimination
-Phase: 16 (2/2 plans complete — 16-01, 16-02 done)
-Status: Phase 16 complete; ready for Phase 17 planning (Cleanup + Validation — Redis removal, TTL cleanup, curl validation)
-Last activity: 2026-03-14 — Completed 16-02 (docker-compose Procrastinate worker, confirmed all test migrations)
+Phase: 17 (1/2 plans complete — 17-01 done)
+Status: Phase 17 in progress; 17-01 (INFRA cleanup) complete; ready for 17-02 (curl validation)
+Last activity: 2026-03-14 — Completed 17-01 (Redis/Celery cleanup + TTL cleanup Procrastinate task)
 
 ```
-Progress: [█████████░] 92% (7/8 plans complete — Phase 14: 4/4, Phase 15: 2/2, Phase 16: 1/1+, Phase 17: 0/1)
+Progress: [█████████░] 93% (9/10 plans complete — Phase 14: 4/4, Phase 15: 2/2, Phase 16: 2/2, Phase 17: 1/2)
 ```
 
 ## Phase Map
@@ -40,8 +40,8 @@ Progress: [█████████░] 92% (7/8 plans complete — Phase 14:
 |-------|------|--------------|--------|
 | 14 | PostgreSQL Data Stores | DSTORE-01..06 | Complete |
 | 15 | Pub/Sub Migration | PUBSUB-01..02 | Complete |
-| 16 | Task Queue Migration | TQUEUE-01..03 | In progress (1/1 plan done) |
-| 17 | Cleanup + Validation | INFRA-01..04, VALID-01..03 | Not started |
+| 16 | Task Queue Migration | TQUEUE-01..03 | Complete |
+| 17 | Cleanup + Validation | INFRA-01..04, VALID-01..03 | In progress (1/2 plans done) |
 
 ## Performance Metrics
 
@@ -59,6 +59,7 @@ Progress: [█████████░] 92% (7/8 plans complete — Phase 14:
 | Phase 15-pub-sub-migration P02 | 6 | 2 tasks | 8 files |
 | Phase 16-task-queue-migration P01 | 13 | 2 tasks | 15 files |
 | Phase 16-task-queue-migration P02 | 15 | 2 tasks | 1 files |
+| Phase 17-cleanup-validation P01 | 5 | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -98,6 +99,9 @@ Progress: [█████████░] 92% (7/8 plans complete — Phase 14:
 - [16-01] Per-invocation asyncpg.connect() retained in tasks/assist.py — Procrastinate workers still don't share FastAPI app.state.pg_listener
 - [16-02] Redis service retained in docker-compose — Chatwoot (chatwoot + chatwoot-sidekiq) still requires it; full removal is Phase 17 scope (INFRA-01)
 - [16-02] Single Procrastinate worker covers all 4 queues (ingest, extraction, assist, crm) — simpler operational model than 3 separate Celery workers
+- [17-01] Python datetime arithmetic for assist_notification age cutoff — avoids SQL interval type incompatibility with SQLite in tests
+- [17-01] Reuse existing 'ingest' queue for TTL cleanup — no new queue needed (YAGNI)
+- [17-01] NULL expires_at rows in kv_cache preserved — NULL means indefinite TTL, only explicit expiry triggers deletion
 
 ### Migration Step to Phase Mapping
 
@@ -129,8 +133,8 @@ Progress: [█████████░] 92% (7/8 plans complete — Phase 14:
 
 ## Session Continuity
 
-Last session: 2026-03-14T09:07:54.808Z
-Stopped at: Completed 16-02-PLAN.md
+Last session: 2026-03-14T09:32:53.587Z
+Stopped at: Completed 17-01-PLAN.md
 Resume: Plan Phase 17 (Cleanup + Validation — Redis removal, TTL cleanup, curl validation)
 
 ### Quick Tasks Completed

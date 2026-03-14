@@ -129,4 +129,4 @@ Plans:
 | 14. PostgreSQL Data Stores | v1.2 | 4/4 | Complete | 2026-03-14 |
 | 15. Pub/Sub Migration | v1.2 | 2/2 | Complete | 2026-03-14 |
 | 16. Task Queue Migration | v1.2 | 2/2 | Complete | 2026-03-14 |
-| 17. Cleanup + Validation | v1.2 | 0/2 | Not started | - |
+| 17. Cleanup + Validation | 1/2 | In Progress|  | - |

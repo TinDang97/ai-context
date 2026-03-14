@@ -29,10 +29,10 @@ Requirements for Redis elimination migration. Each maps to roadmap phases.
 
 ### Infrastructure Cleanup
 
-- [ ] **INFRA-01**: Redis service removed from docker-compose.yml
-- [ ] **INFRA-02**: All redis/celery Python dependencies removed from pyproject.toml
-- [ ] **INFRA-03**: Zero `import redis` or `import celery` statements in production code
-- [ ] **INFRA-04**: TTL cleanup periodic Procrastinate task purges expired rows from UNLOGGED tables
+- [x] **INFRA-01**: Redis service removed from docker-compose.yml
+- [x] **INFRA-02**: All redis/celery Python dependencies removed from pyproject.toml
+- [x] **INFRA-03**: Zero `import redis` or `import celery` statements in production code
+- [x] **INFRA-04**: TTL cleanup periodic Procrastinate task purges expired rows from UNLOGGED tables
 
 ### Validation
 
@@ -81,10 +81,10 @@ Which phases cover which requirements. Updated during roadmap creation.
 | TQUEUE-01 | Phase 16 | Complete |
 | TQUEUE-02 | Phase 16 | Complete |
 | TQUEUE-03 | Phase 16 | Complete |
-| INFRA-01 | Phase 17 | Pending |
-| INFRA-02 | Phase 17 | Pending |
-| INFRA-03 | Phase 17 | Pending |
-| INFRA-04 | Phase 17 | Pending |
+| INFRA-01 | Phase 17 | Complete |
+| INFRA-02 | Phase 17 | Complete |
+| INFRA-03 | Phase 17 | Complete |
+| INFRA-04 | Phase 17 | Complete |
 | VALID-01 | Phase 17 | Pending |
 | VALID-02 | Phase 17 | Pending |
 | VALID-03 | Phase 17 | Pending |
