@@ -35,7 +35,7 @@ _ASSIST_CACHE_TTL = 300  # seconds — used for SSE reconnect replay
     max_retries=1,
     acks_late=True,
 )
-def generate_assist(self, conversation_id: int, contact_id: int, trace_id: str | None = None) -> None:
+def generate_assist(self, conversation_id: str, contact_id: int, trace_id: str | None = None) -> None:
     """Celery entry point: dispatched on every incoming customer message.
 
     Calls run_assist_pipeline() asynchronously, publishes the result JSON
@@ -53,7 +53,7 @@ def generate_assist(self, conversation_id: int, contact_id: int, trace_id: str |
     asyncio.run(_run_assist(self, conversation_id, contact_id, trace_id))
 
 
-async def _run_assist(task, conversation_id: int, contact_id: int, trace_id: str | None = None) -> None:
+async def _run_assist(task, conversation_id: str, contact_id: int, trace_id: str | None = None) -> None:
     """Async inner function: run pipeline, publish, cache result."""
     redis_client = aioredis.from_url(_REDIS_URL)
     channel = f"assist:{conversation_id}"
@@ -74,14 +74,14 @@ async def _run_assist(task, conversation_id: int, contact_id: int, trace_id: str
         await redis_client.set(cache_key, result_json, ex=_ASSIST_CACHE_TTL)
 
         logger.info(
-            "generate_assist: published result for conversation %d contact %d",
+            "generate_assist: published result for conversation %s contact %d",
             conversation_id,
             contact_id,
         )
 
     except Exception as exc:
         logger.warning(
-            "generate_assist: failed for conversation %d (attempt %d/%d): %s",
+            "generate_assist: failed for conversation %s (attempt %d/%d): %s",
             conversation_id,
             task.request.retries + 1,
             task.max_retries + 1,
@@ -94,7 +94,7 @@ async def _run_assist(task, conversation_id: int, contact_id: int, trace_id: str
 
         # Max retries exhausted — publish error event so SSE clients don't hang silently
         logger.error(
-            "generate_assist: max retries exceeded for conversation %d — publishing error event",
+            "generate_assist: max retries exceeded for conversation %s — publishing error event",
             conversation_id,
         )
         error_event = json.dumps({"type": "error", "message": "Assist temporarily unavailable"})
@@ -102,7 +102,7 @@ async def _run_assist(task, conversation_id: int, contact_id: int, trace_id: str
             await redis_client.publish(channel, error_event)
         except Exception as pub_exc:
             logger.error(
-                "generate_assist: failed to publish error event for conversation %d: %s",
+                "generate_assist: failed to publish error event for conversation %s: %s",
                 conversation_id,
                 pub_exc,
             )

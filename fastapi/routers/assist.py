@@ -43,7 +43,7 @@ async def get_async_session():
 
 
 @router.get("/{conversation_id}/context", response_model=ContextCardResponse)
-async def get_context_card(conversation_id: int) -> ContextCardResponse:
+async def get_context_card(conversation_id: str) -> ContextCardResponse:
     """Return the context card for a conversation.
 
     First checks Redis cache at `assist:card:{conversation_id}` (60s TTL).
@@ -79,7 +79,7 @@ async def get_context_card(conversation_id: int) -> ContextCardResponse:
 
 @router.get("/{conversation_id}/stream")
 async def stream_assist(
-    conversation_id: int,
+    conversation_id: str,
     last_event_id: str | None = Header(None, alias="Last-Event-ID"),
 ) -> EventSourceResponse:
     """Stream assist_update events for a conversation via Server-Sent Events.

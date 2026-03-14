@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 
 async def assist_event_generator(
-    conversation_id: int,
+    conversation_id: str,
     last_event_id: str | None,
     redis_url: str,
     *,
@@ -63,7 +63,7 @@ async def assist_event_generator(
                 cached_str = cached.decode() if isinstance(cached, bytes) else cached
                 event_id = str(int(time.time() * 1000))
                 logger.debug(
-                    "assist_event_generator: replaying cached response for conversation %d",
+                    "assist_event_generator: replaying cached response for conversation %s",
                     conversation_id,
                 )
                 yield ServerSentEvent(data=cached_str, event="assist_update", id=event_id)
@@ -71,7 +71,7 @@ async def assist_event_generator(
         # Subscribe to the pub/sub channel
         await pubsub.subscribe(channel)
         logger.debug(
-            "assist_event_generator: subscribed to %s for conversation %d",
+            "assist_event_generator: subscribed to %s for conversation %s",
             channel,
             conversation_id,
         )
@@ -99,7 +99,7 @@ async def assist_event_generator(
             if msg_type == "close":
                 # Server-initiated close: yield a close event then stop
                 logger.info(
-                    "assist_event_generator: received close event for conversation %d — terminating",
+                    "assist_event_generator: received close event for conversation %s — terminating",
                     conversation_id,
                 )
                 yield ServerSentEvent(data=data_str, event="close")
@@ -111,7 +111,7 @@ async def assist_event_generator(
 
     except asyncio.CancelledError:
         logger.debug(
-            "assist_event_generator: client disconnected from conversation %d",
+            "assist_event_generator: client disconnected from conversation %s",
             conversation_id,
         )
         raise
@@ -132,6 +132,6 @@ async def assist_event_generator(
             except Exception:
                 pass
         logger.debug(
-            "assist_event_generator: cleanup complete for conversation %d",
+            "assist_event_generator: cleanup complete for conversation %s",
             conversation_id,
         )

@@ -186,10 +186,10 @@ async def test_context_card_fallback_no_meta(mock_card):
                     response = await ac.get("/api/v1/assist/7/context")
 
     assert response.status_code == 200
-    # build_context_card must receive conversation_id=7 as fallback
+    # build_context_card must receive conversation_id as fallback (str after annotation change)
     mock_build.assert_called_once()
     _, call_kwargs = mock_build.call_args
-    assert call_kwargs.get("contact_id") == 7
+    assert call_kwargs.get("contact_id") == "7"
 
 
 # ---------------------------------------------------------------------------
