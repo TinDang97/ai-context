@@ -269,3 +269,35 @@ class TestWebhookEndpoint:
 
         assert response.status_code == 200
         mock_trigger.delay.assert_not_called()
+
+    async def test_webhook_uses_db_session_for_dedup(
+        self, client, webhook_secret, incoming_message_payload
+    ):
+        """Webhook calls is_duplicate with a db_session argument (not redis_client)."""
+        body = json.dumps(incoming_message_payload).encode()
+        headers = _make_headers(webhook_secret, body)
+
+        dedup_calls = []
+
+        async def capture_is_duplicate(session, event_id, **kwargs):
+            dedup_calls.append({"session": session, "event_id": event_id})
+            return False  # not a duplicate
+
+        with patch("routers.webhooks.buffer_message_task") as mock_task, \
+             patch("routers.webhooks.generate_assist") as mock_assist, \
+             patch("routers.webhooks.get_redis_client") as mock_redis, \
+             patch("routers.webhooks.is_duplicate", side_effect=capture_is_duplicate):
+            mock_redis.return_value.__aenter__ = AsyncMock(return_value=AsyncMock())
+            mock_redis.return_value.__aexit__ = AsyncMock(return_value=None)
+            mock_task.delay = MagicMock()
+            mock_assist.delay = MagicMock()
+
+            response = await client.post(
+                "/api/v1/webhooks/chatwoot", content=body, headers=headers
+            )
+
+        assert response.status_code == 200
+        assert len(dedup_calls) == 1
+        # is_duplicate must be called with a session as first argument (not redis)
+        from sqlalchemy.ext.asyncio import AsyncSession
+        assert isinstance(dedup_calls[0]["session"], AsyncSession)

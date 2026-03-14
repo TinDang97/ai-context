@@ -5,23 +5,22 @@ Tests verify:
 - Success path: profile loaded from DB, person found, patch called
 - No person found: task completes without calling patch
 - No profile in DB: task completes with warning log (no crash)
-- Idempotent retry: Redis dedup key set => task skips CRM write
+- Idempotent retry: WebhookDedup row already set => task skips CRM write
 - No API key: TWENTY_API_KEY empty => task returns early without HTTP calls
 """
 import asyncio
+from datetime import datetime, timezone, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import fakeredis
-import fakeredis.aioredis
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 
-from db.models import Base, CustomerProfile
+from db.models import Base, CustomerProfile, WebhookDedup
 
 
 # ---------------------------------------------------------------------------
-# In-memory DB fixture (same pattern as test_profile_upsert.py)
+# In-memory DB fixture
 # ---------------------------------------------------------------------------
 
 
@@ -73,6 +72,16 @@ async def _insert_profile(session: AsyncSession, **kwargs) -> CustomerProfile:
     return profile
 
 
+async def _seed_dedup_row(session: AsyncSession, key: str) -> None:
+    """Pre-seed a WebhookDedup row to simulate already-enriched conversation."""
+    row = WebhookDedup(
+        event_id=key,
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
+    )
+    session.add(row)
+    await session.commit()
+
+
 # ---------------------------------------------------------------------------
 # test_crm_queue_name
 # ---------------------------------------------------------------------------
@@ -96,11 +105,8 @@ async def test_enrich_crm_contact_success(db_session_factory):
     async with db_session_factory() as session:
         await _insert_profile(session, chatwoot_contact_id=101)
 
-    redis = fakeredis.aioredis.FakeRedis()
-
     with (
         patch.dict("os.environ", {"TWENTY_API_KEY": "test-key"}, clear=False),
-        patch("tasks.crm.aioredis") as mock_aioredis,
         patch("tasks.crm.async_session", db_session_factory),
         patch(
             "tasks.crm.find_twenty_person_by_email",
@@ -111,8 +117,6 @@ async def test_enrich_crm_contact_success(db_session_factory):
             new=AsyncMock(),
         ) as mock_patch,
     ):
-        mock_aioredis.from_url = MagicMock(return_value=redis)
-
         from tasks.crm import _run_crm_enrich
 
         mock_task = MagicMock()
@@ -128,8 +132,6 @@ async def test_enrich_crm_contact_success(db_session_factory):
     assert patch_args["conversation_id"] == 1001
     assert patch_args["channel"] == "web"
 
-    await redis.aclose()
-
 
 # ---------------------------------------------------------------------------
 # test_enrich_crm_contact_no_person
@@ -142,11 +144,8 @@ async def test_enrich_crm_contact_no_person(db_session_factory):
     async with db_session_factory() as session:
         await _insert_profile(session, chatwoot_contact_id=202)
 
-    redis = fakeredis.aioredis.FakeRedis()
-
     with (
         patch.dict("os.environ", {"TWENTY_API_KEY": "test-key"}, clear=False),
-        patch("tasks.crm.aioredis") as mock_aioredis,
         patch("tasks.crm.async_session", db_session_factory),
         patch(
             "tasks.crm.find_twenty_person_by_email",
@@ -157,8 +156,6 @@ async def test_enrich_crm_contact_no_person(db_session_factory):
             new=AsyncMock(),
         ) as mock_patch,
     ):
-        mock_aioredis.from_url = MagicMock(return_value=redis)
-
         from tasks.crm import _run_crm_enrich
 
         mock_task = MagicMock()
@@ -168,7 +165,6 @@ async def test_enrich_crm_contact_no_person(db_session_factory):
         await _run_crm_enrich(mock_task, conversation_id=2002, contact_id=202, channel="web")
 
     mock_patch.assert_not_called()
-    await redis.aclose()
 
 
 # ---------------------------------------------------------------------------
@@ -179,11 +175,8 @@ async def test_enrich_crm_contact_no_person(db_session_factory):
 @pytest.mark.asyncio
 async def test_enrich_crm_contact_no_profile(db_session_factory):
     """No CustomerProfile in DB for contact_id => task completes without crash."""
-    redis = fakeredis.aioredis.FakeRedis()
-
     with (
         patch.dict("os.environ", {"TWENTY_API_KEY": "test-key"}, clear=False),
-        patch("tasks.crm.aioredis") as mock_aioredis,
         patch("tasks.crm.async_session", db_session_factory),
         patch(
             "tasks.crm.find_twenty_person_by_email",
@@ -194,8 +187,6 @@ async def test_enrich_crm_contact_no_profile(db_session_factory):
             new=AsyncMock(),
         ) as mock_patch,
     ):
-        mock_aioredis.from_url = MagicMock(return_value=redis)
-
         from tasks.crm import _run_crm_enrich
 
         mock_task = MagicMock()
@@ -206,7 +197,6 @@ async def test_enrich_crm_contact_no_profile(db_session_factory):
         await _run_crm_enrich(mock_task, conversation_id=3003, contact_id=999, channel="web")
 
     mock_patch.assert_not_called()
-    await redis.aclose()
 
 
 # ---------------------------------------------------------------------------
@@ -216,17 +206,14 @@ async def test_enrich_crm_contact_no_profile(db_session_factory):
 
 @pytest.mark.asyncio
 async def test_idempotent_on_retry(db_session_factory):
-    """Redis dedup key already set => task skips CRM write entirely."""
+    """WebhookDedup row (crm:enriched:* key) already present => task skips CRM write."""
     async with db_session_factory() as session:
         await _insert_profile(session, chatwoot_contact_id=303)
-
-    redis = fakeredis.aioredis.FakeRedis()
-    # Pre-set the dedup key as if this conversation was already enriched
-    await redis.set("crm:enriched:4004", "1", ex=86400)
+        # Pre-seed the dedup row to simulate a conversation that was already enriched
+        await _seed_dedup_row(session, "crm:enriched:4004")
 
     with (
         patch.dict("os.environ", {"TWENTY_API_KEY": "test-key"}, clear=False),
-        patch("tasks.crm.aioredis") as mock_aioredis,
         patch("tasks.crm.async_session", db_session_factory),
         patch(
             "tasks.crm.find_twenty_person_by_email",
@@ -237,8 +224,6 @@ async def test_idempotent_on_retry(db_session_factory):
             new=AsyncMock(),
         ) as mock_patch,
     ):
-        mock_aioredis.from_url = MagicMock(return_value=redis)
-
         from tasks.crm import _run_crm_enrich
 
         mock_task = MagicMock()
@@ -249,7 +234,6 @@ async def test_idempotent_on_retry(db_session_factory):
 
     mock_find.assert_not_called()
     mock_patch.assert_not_called()
-    await redis.aclose()
 
 
 # ---------------------------------------------------------------------------
@@ -260,11 +244,8 @@ async def test_idempotent_on_retry(db_session_factory):
 @pytest.mark.asyncio
 async def test_no_api_key_skips(db_session_factory):
     """TWENTY_API_KEY is empty string => task returns early without any HTTP calls."""
-    redis = fakeredis.aioredis.FakeRedis()
-
     with (
         patch.dict("os.environ", {"TWENTY_API_KEY": ""}, clear=False),
-        patch("tasks.crm.aioredis") as mock_aioredis,
         patch("tasks.crm.async_session", db_session_factory),
         patch(
             "tasks.crm.find_twenty_person_by_email",
@@ -275,8 +256,6 @@ async def test_no_api_key_skips(db_session_factory):
             new=AsyncMock(),
         ) as mock_patch,
     ):
-        mock_aioredis.from_url = MagicMock(return_value=redis)
-
         from tasks.crm import _run_crm_enrich
 
         mock_task = MagicMock()
@@ -287,4 +266,3 @@ async def test_no_api_key_skips(db_session_factory):
 
     mock_find.assert_not_called()
     mock_patch.assert_not_called()
-    await redis.aclose()

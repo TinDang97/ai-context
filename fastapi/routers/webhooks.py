@@ -13,7 +13,9 @@ from contextlib import asynccontextmanager
 
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, Request, Response
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from db.engine import async_session
 from schemas.webhook import GenericWebhookEvent
 from services.deduplication import is_duplicate
 from services.hmac_verifier import verify_chatwoot_signature
@@ -48,7 +50,11 @@ def _find_audio_attachment(attachments: list) -> dict | None:
 
 @asynccontextmanager
 async def get_redis_client():
-    """Yield a short-lived async Redis client for request-scoped deduplication checks."""
+    """Yield a short-lived async Redis client for pub/sub only (conversation_resolved close event).
+
+    Deduplication has been migrated to PostgreSQL (see services/deduplication.py).
+    Redis remains here only for the assist pub/sub publish until Phase 15.
+    """
     client = aioredis.from_url(_REDIS_URL)
     try:
         yield client
@@ -56,11 +62,11 @@ async def get_redis_client():
         await client.aclose()
 
 
-async def _dispatch_event(event: GenericWebhookEvent) -> Response:
+async def _dispatch_event(event: GenericWebhookEvent, db_session: AsyncSession) -> Response:
     """Shared dispatch function for normalized webhook events.
 
     Pipeline:
-    1. Deduplicate by event_id via Redis — drop silently on duplicate.
+    1. Deduplicate by event_id via PostgreSQL webhook_dedup table — drop silently on duplicate.
     2. Route by event_type:
        - message_created → buffer_message_task + generate_assist (voice path if audio)
        - conversation_resolved → trigger_extraction_task + Redis close event publish
@@ -69,78 +75,90 @@ async def _dispatch_event(event: GenericWebhookEvent) -> Response:
 
     Args:
         event: Normalized GenericWebhookEvent.
+        db_session: AsyncSession for PostgreSQL-backed deduplication.
 
     Returns:
         JSON Response with {"status": "ok"} or {"status": "ignored"}.
     """
-    async with get_redis_client() as redis_client:
-        if await is_duplicate(redis_client, event.event_id):
-            logger.debug("Duplicate webhook event %s — dropping silently", event.event_id)
-            return Response(content='{"status":"ok"}', media_type="application/json")
+    if await is_duplicate(db_session, event.event_id):
+        logger.debug("Duplicate webhook event %s — dropping silently", event.event_id)
+        return Response(content='{"status":"ok"}', media_type="application/json")
 
-        if event.event_type == "message_created":
-            audio_attachment = _find_audio_attachment(event.attachments)
+    if event.event_type == "message_created":
+        audio_attachment = _find_audio_attachment(event.attachments)
 
-            if audio_attachment is not None:
-                # Voice message: transcribe audio then extract
-                audio_url = audio_attachment.get("data_url", "")
-                if audio_url:
-                    contact_meta = {
-                        "contact_id": event.contact.id,
-                        "channel": event.channel or "voice",
-                        "email": event.contact.email or "",
-                        "name": event.contact.name or "",
-                    }
-                    extract_voice_conversation.delay(
-                        event.conversation_id,
-                        audio_url,
-                        contact_meta,
-                    )
-                    generate_assist.delay(event.conversation_id, event.contact.id)
-                    return Response(content='{"status":"ok"}', media_type="application/json")
-                # No audio URL extractable — fall through to text path
-                logger.warning(
-                    "Audio attachment found but no data_url for conversation %s",
+        if audio_attachment is not None:
+            # Voice message: transcribe audio then extract
+            audio_url = audio_attachment.get("data_url", "")
+            if audio_url:
+                contact_meta = {
+                    "contact_id": event.contact.id,
+                    "channel": event.channel or "voice",
+                    "email": event.contact.email or "",
+                    "name": event.contact.name or "",
+                }
+                extract_voice_conversation.delay(
                     event.conversation_id,
+                    audio_url,
+                    contact_meta,
                 )
-
-            # Text path: buffer message for idle-timer extraction
-            buffer_message_task.delay(
+                generate_assist.delay(event.conversation_id, event.contact.id)
+                return Response(content='{"status":"ok"}', media_type="application/json")
+            # No audio URL extractable — fall through to text path
+            logger.warning(
+                "Audio attachment found but no data_url for conversation %s",
                 event.conversation_id,
-                event.content or "",
-                event.contact.id,
-                event.channel,
-                event.contact.email or "",
-                event.contact.name or "",
             )
-            generate_assist.delay(event.conversation_id, event.contact.id)
-            return Response(content='{"status":"ok"}', media_type="application/json")
 
-        elif event.event_type == "conversation_resolved":
-            trigger_extraction_task.delay(event.conversation_id, event.contact.id)
-            # Publish close event to assist pub/sub so SSE connections terminate cleanly
-            close_event = json.dumps({"type": "close", "reason": "conversation_resolved"})
+        # Text path: buffer message for idle-timer extraction
+        buffer_message_task.delay(
+            event.conversation_id,
+            event.content or "",
+            event.contact.id,
+            event.channel,
+            event.contact.email or "",
+            event.contact.name or "",
+        )
+        generate_assist.delay(event.conversation_id, event.contact.id)
+        return Response(content='{"status":"ok"}', media_type="application/json")
+
+    elif event.event_type == "conversation_resolved":
+        trigger_extraction_task.delay(event.conversation_id, event.contact.id)
+        # Publish close event to assist pub/sub so SSE connections terminate cleanly
+        # NOTE: Redis pub/sub moves to Phase 15 (PostgreSQL LISTEN/NOTIFY)
+        close_event = json.dumps({"type": "close", "reason": "conversation_resolved"})
+        async with get_redis_client() as redis_client:
             await redis_client.publish(f"assist:{event.conversation_id}", close_event)
-            return Response(content='{"status":"ok"}', media_type="application/json")
+        return Response(content='{"status":"ok"}', media_type="application/json")
 
-        else:
-            return Response(content='{"status":"ignored"}', media_type="application/json")
+    else:
+        return Response(content='{"status":"ignored"}', media_type="application/json")
+
+
+async def _get_db_session() -> AsyncSession:
+    """FastAPI dependency yielding a database session."""
+    async with async_session() as session:
+        yield session
 
 
 @router.post("/ingest")
-async def receive_generic_webhook(event: GenericWebhookEvent) -> Response:
+async def receive_generic_webhook(
+    event: GenericWebhookEvent,
+    session: AsyncSession = Depends(_get_db_session),
+) -> Response:
     """Accept normalized GenericWebhookEvent from any platform.
 
     No HMAC verification — callers are responsible for producing the normalized
     envelope. Returns 200 always.
     """
-    return await _dispatch_event(event)
+    return await _dispatch_event(event, session)
 
 
 @router.post("/chatwoot")
 async def receive_chatwoot_webhook(
     request: Request,
     raw_body: bytes = Depends(verify_chatwoot_signature),
+    session: AsyncSession = Depends(_get_db_session),
 ) -> Response:
     """Accept Chatwoot webhook events.
 
@@ -162,4 +180,4 @@ async def receive_chatwoot_webhook(
     if event is None:
         return Response(content='{"status":"ignored"}', media_type="application/json")
 
-    return await _dispatch_event(event)
+    return await _dispatch_event(event, session)
