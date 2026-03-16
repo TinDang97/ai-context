@@ -61,8 +61,6 @@ export interface ConversationSummaryItem {
   last_activity: string;
 }
 
-export type ViewMode = "agent" | "manager";
-
 export interface VolumePoint {
   date: string;
   chat: number;
