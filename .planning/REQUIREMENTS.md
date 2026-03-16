@@ -75,28 +75,28 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| NAV-01 | — | Pending |
-| NAV-02 | — | Pending |
-| MKPI-01 | — | Pending |
-| MKPI-02 | — | Pending |
-| MKPI-03 | — | Pending |
-| MKPI-04 | — | Pending |
-| MCONV-01 | — | Pending |
-| MCONV-02 | — | Pending |
-| AGENT-01 | — | Pending |
-| AGENT-02 | — | Pending |
-| AGENT-03 | — | Pending |
-| AGENT-04 | — | Pending |
-| AGENT-05 | — | Pending |
-| AGENT-06 | — | Pending |
-| AGENT-07 | — | Pending |
-| AGENT-08 | — | Pending |
+| NAV-01 | Phase 18 | Pending |
+| NAV-02 | Phase 18 | Pending |
+| MKPI-01 | Phase 19 | Pending |
+| MKPI-02 | Phase 19 | Pending |
+| MKPI-03 | Phase 19 | Pending |
+| MKPI-04 | Phase 19 | Pending |
+| MCONV-01 | Phase 19 | Pending |
+| MCONV-02 | Phase 19 | Pending |
+| AGENT-01 | Phase 20 | Pending |
+| AGENT-02 | Phase 20 | Pending |
+| AGENT-03 | Phase 20 | Pending |
+| AGENT-04 | Phase 20 | Pending |
+| AGENT-05 | Phase 20 | Pending |
+| AGENT-06 | Phase 20 | Pending |
+| AGENT-07 | Phase 20 | Pending |
+| AGENT-08 | Phase 20 | Pending |
 
 **Coverage:**
 - v1.3 requirements: 16 total
-- Mapped to phases: 0
-- Unmapped: 16 ⚠️
+- Mapped to phases: 16
+- Unmapped: 0 ✓
 
 ---
 *Requirements defined: 2026-03-16*
-*Last updated: 2026-03-16 after initial definition*
+*Last updated: 2026-03-16 after roadmap creation*

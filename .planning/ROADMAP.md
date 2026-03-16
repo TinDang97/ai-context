@@ -5,6 +5,7 @@
 - ✅ **v1.0 MVP** — Phases 1-8 (shipped 2026-03-13)
 - ✅ **v1.1 Platform-Agnostic Dashboard** — Phases 9-13 (shipped 2026-03-14)
 - ✅ **v1.2 Redis Elimination** — Phases 14-17 (shipped 2026-03-14)
+- 🚧 **v1.3 UI/UX Redesign** — Phases 18-20 (in progress)
 
 ## Phases
 
@@ -49,6 +50,51 @@ Full details: `milestones/v1.2-ROADMAP.md`
 
 </details>
 
+### 🚧 v1.3 UI/UX Redesign (In Progress)
+
+**Milestone Goal:** Transform the dashboard from a basic functional UI into a professional Modern SaaS command center for agents and managers, with deep conversation intelligence and team oversight capabilities.
+
+- [ ] **Phase 18: Navigation + Design Foundation** - App Router route split and design token system; prerequisite for all v1.3 work
+- [ ] **Phase 19: Manager Analytics + Conversation Intelligence** - Backend API endpoints, manager KPI strip, charts, conversation drill-down, and escalation feed
+- [ ] **Phase 20: Agent Workspace Polish** - Visual redesign of all agent components using established design tokens
+
+## Phase Details
+
+### Phase 18: Navigation + Design Foundation
+**Goal**: Managers and agents navigate to dedicated routes; a consistent design token system governs all visual decisions across the dashboard
+**Depends on**: Phase 17 (v1.2 complete)
+**Requirements**: NAV-01, NAV-02
+**Success Criteria** (what must be TRUE):
+  1. Navigating to `/agent/*` loads the agent workspace and navigating to `/manager/*` loads the manager shell — no view-mode toggle exists anywhere
+  2. The manager shell renders a persistent sidebar with navigation links to all manager screens; the sidebar is present on every manager page without re-mounting
+  3. Design tokens (spacing, typography, color palette, border radius) are defined as CSS variables and applied consistently — no hard-coded color or size values remain in shared components
+  4. Switching between agent and manager routes does not leak state from one role into the other
+**Plans**: TBD
+
+### Phase 19: Manager Analytics + Conversation Intelligence
+**Goal**: Managers can monitor team health, review AI-analyzed conversations, and act on escalating frustration from a professional-quality dashboard backed by real PostgreSQL data
+**Depends on**: Phase 18
+**Requirements**: MKPI-01, MKPI-02, MKPI-03, MKPI-04, MCONV-01, MCONV-02
+**Success Criteria** (what must be TRUE):
+  1. The manager analytics page shows today's conversation volume, frustrated count, and negative+frustrated percentage in a KPI strip that updates on page load
+  2. The volume trend chart and sentiment distribution chart render at professional quality with consistent colors, responsive sizing, and tooltips — and do not re-animate on 30-second poll cycles
+  3. The top issues leaderboard displays AI-extracted issue categories ranked by frequency, sourced from `GET /api/v1/analytics/summary`
+  4. Clicking any conversation in the manager view opens a drill-down showing the emotion journey arc, intent, issue category, key facts, conversation summary, and message thread — all sourced from `GET /api/v1/conversations/{id}/detail`
+  5. The escalation feed lists conversations with frustrated sentiment or escalating trend sorted by intensity; clicking any row navigates to that conversation's drill-down
+**Plans**: TBD
+
+### Phase 20: Agent Workspace Polish
+**Goal**: Every agent workspace component uses the v1.3 design token system and surfaces AI-extracted data (sentiment intensity, tone, priority) in clear visual treatments — with no regressions to SSE streaming behavior
+**Depends on**: Phase 18
+**Requirements**: AGENT-01, AGENT-02, AGENT-03, AGENT-04, AGENT-05, AGENT-06, AGENT-07, AGENT-08
+**Success Criteria** (what must be TRUE):
+  1. All agent workspace components (context card, sentiment badge, suggested responses, next best actions, conversation list) use design tokens exclusively — spacing, typography, and colors are visually consistent with the manager shell
+  2. The sentiment badge displays a 0–1 intensity bar and a trend direction arrow (improving / stable / escalating) derived from live SSE data — and SSE streaming continues to function correctly after the visual redesign
+  3. Each suggested response shows a tone label (empathetic / professional / casual) and a copy-to-clipboard button that copies the response text to the clipboard
+  4. Next best actions render high-priority items prominently, medium items at standard weight, and low-priority items visually muted — priority sourced from `kv_cache.next_best_actions[].priority`
+  5. Every async-loaded section shows a skeleton loading state on first load; every view with no data shows a descriptive empty state with an icon and guidance text; the assist panel header always shows the current connection status (Live / Stale / Degraded)
+**Plans**: TBD
+
 ## Progress
 
 | Phase | Milestone | Plans Complete | Status | Completed |
@@ -70,3 +116,6 @@ Full details: `milestones/v1.2-ROADMAP.md`
 | 15. Pub/Sub Migration | v1.2 | 2/2 | Complete | 2026-03-14 |
 | 16. Task Queue Migration | v1.2 | 2/2 | Complete | 2026-03-14 |
 | 17. Cleanup + Validation | v1.2 | 2/2 | Complete | 2026-03-14 |
+| 18. Navigation + Design Foundation | v1.3 | 0/TBD | Not started | - |
+| 19. Manager Analytics + Conversation Intelligence | v1.3 | 0/TBD | Not started | - |
+| 20. Agent Workspace Polish | v1.3 | 0/TBD | Not started | - |
