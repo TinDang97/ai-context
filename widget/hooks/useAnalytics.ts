@@ -16,9 +16,11 @@ export function useAnalytics(range: "7d" | "30d" = "7d"): UseAnalyticsResult {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const cancelledRef = useRef(false);
+  const dataRef = useRef<string | null>(null);
 
   useEffect(() => {
     cancelledRef.current = false;
+    dataRef.current = null;
 
     const fetchAnalytics = async () => {
       try {
@@ -28,7 +30,11 @@ export function useAnalytics(range: "7d" | "30d" = "7d"): UseAnalyticsResult {
         }
         const json = (await response.json()) as AnalyticsData;
         if (!cancelledRef.current) {
-          setData(json);
+          const serialized = JSON.stringify(json);
+          if (serialized !== dataRef.current) {
+            dataRef.current = serialized;
+            setData(json);
+          }
           setError(null);
           setLoading(false);
         }

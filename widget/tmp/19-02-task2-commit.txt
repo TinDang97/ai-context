@@ -1,0 +1,12 @@
+feat(widget): build manager trends page with KPI strip, charts, and top issues
+
+- Add dataRef reset on range change in useAnalytics.ts to prevent stale equality
+  comparisons when switching between 7d/30d
+- Trends page at /dashboard/manager/trends composes TrendKpiRow + range toggle +
+  volume/sentiment two-column charts + TopIssuesChart
+- All 8 Bar components in volume/sentiment charts have isAnimationActive={false}
+- Range toggle (7d/30d) reuses segmented control pattern from ManagerAnalytics
+- Page builds under manager layout (SidebarProvider scoped to manager/layout.tsx)
+- Next.js build passes, /dashboard/manager/trends route confirmed
+
+author: Tin Dang
