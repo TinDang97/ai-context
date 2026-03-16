@@ -100,7 +100,11 @@ Plans:
   3. Each suggested response shows a tone label (empathetic / professional / casual) and a copy-to-clipboard button that copies the response text to the clipboard
   4. Next best actions render high-priority items prominently, medium items at standard weight, and low-priority items visually muted — priority sourced from `kv_cache.next_best_actions[].priority`
   5. Every async-loaded section shows a skeleton loading state on first load; every view with no data shows a descriptive empty state with an icon and guidance text; the assist panel header always shows the current connection status (Live / Stale / Degraded)
-**Plans**: TBD
+**Plans**: 3 plans
+Plans:
+- [ ] 20-01-PLAN.md — ConnectionStatus chip, EmptyState component, ConversationList skeleton + empty state (AGENT-06, AGENT-07, AGENT-08)
+- [ ] 20-02-PLAN.md — V2 parallel variants: SentimentBadgeV2, NextBestActionsV2, ConversationItemV2, SuggestedResponsesV2 + sentiment_trend API extension (AGENT-01, AGENT-02, AGENT-03, AGENT-04, AGENT-05)
+- [ ] 20-03-PLAN.md — Switch AssistPanel + ConversationList to V2 components, visual verification (all AGENT requirements)
 
 ## Progress
 
@@ -125,4 +129,4 @@ Plans:
 | 17. Cleanup + Validation | v1.2 | 2/2 | Complete | 2026-03-14 |
 | 18. Navigation + Design Foundation | v1.3 | 0/2 | In progress | - |
 | 19. Manager Analytics + Conversation Intelligence | v1.3 | 0/3 | Not started | - |
-| 20. Agent Workspace Polish | v1.3 | 0/TBD | Not started | - |
+| 20. Agent Workspace Polish | v1.3 | 0/3 | Not started | - |
