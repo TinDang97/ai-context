@@ -69,7 +69,10 @@ Full details: `milestones/v1.2-ROADMAP.md`
   2. The manager shell renders a persistent sidebar with navigation links to all manager screens; the sidebar is present on every manager page without re-mounting
   3. Design tokens (spacing, typography, color palette, border radius) are defined as CSS variables and applied consistently — no hard-coded color or size values remain in shared components
   4. Switching between agent and manager routes does not leak state from one role into the other
-**Plans**: TBD
+**Plans**: 2 plans
+Plans:
+- [ ] 18-01-PLAN.md — App Router route split, NavBar migration, ManagerSidebar, test migration (NAV-01)
+- [ ] 18-02-PLAN.md — Design token system: spacing, typography, surface, sentiment, priority tokens (NAV-02)
 
 ### Phase 19: Manager Analytics + Conversation Intelligence
 **Goal**: Managers can monitor team health, review AI-analyzed conversations, and act on escalating frustration from a professional-quality dashboard backed by real PostgreSQL data
@@ -81,7 +84,10 @@ Full details: `milestones/v1.2-ROADMAP.md`
   3. The top issues leaderboard displays AI-extracted issue categories ranked by frequency, sourced from `GET /api/v1/analytics/summary`
   4. Clicking any conversation in the manager view opens a drill-down showing the emotion journey arc, intent, issue category, key facts, conversation summary, and message thread — all sourced from `GET /api/v1/conversations/{id}/detail`
   5. The escalation feed lists conversations with frustrated sentiment or escalating trend sorted by intensity; clicking any row navigates to that conversation's drill-down
-**Plans**: TBD
+**Plans**: 2 plans
+Plans:
+- [ ] 18-01-PLAN.md — App Router route split, NavBar migration, ManagerSidebar, test migration (NAV-01)
+- [ ] 18-02-PLAN.md — Design token system: spacing, typography, surface, sentiment, priority tokens (NAV-02)
 
 ### Phase 20: Agent Workspace Polish
 **Goal**: Every agent workspace component uses the v1.3 design token system and surfaces AI-extracted data (sentiment intensity, tone, priority) in clear visual treatments — with no regressions to SSE streaming behavior
@@ -93,7 +99,10 @@ Full details: `milestones/v1.2-ROADMAP.md`
   3. Each suggested response shows a tone label (empathetic / professional / casual) and a copy-to-clipboard button that copies the response text to the clipboard
   4. Next best actions render high-priority items prominently, medium items at standard weight, and low-priority items visually muted — priority sourced from `kv_cache.next_best_actions[].priority`
   5. Every async-loaded section shows a skeleton loading state on first load; every view with no data shows a descriptive empty state with an icon and guidance text; the assist panel header always shows the current connection status (Live / Stale / Degraded)
-**Plans**: TBD
+**Plans**: 2 plans
+Plans:
+- [ ] 18-01-PLAN.md — App Router route split, NavBar migration, ManagerSidebar, test migration (NAV-01)
+- [ ] 18-02-PLAN.md — Design token system: spacing, typography, surface, sentiment, priority tokens (NAV-02)
 
 ## Progress
 
@@ -116,6 +125,6 @@ Full details: `milestones/v1.2-ROADMAP.md`
 | 15. Pub/Sub Migration | v1.2 | 2/2 | Complete | 2026-03-14 |
 | 16. Task Queue Migration | v1.2 | 2/2 | Complete | 2026-03-14 |
 | 17. Cleanup + Validation | v1.2 | 2/2 | Complete | 2026-03-14 |
-| 18. Navigation + Design Foundation | v1.3 | 0/TBD | Not started | - |
+| 18. Navigation + Design Foundation | v1.3 | 0/2 | In progress | - |
 | 19. Manager Analytics + Conversation Intelligence | v1.3 | 0/TBD | Not started | - |
 | 20. Agent Workspace Polish | v1.3 | 0/TBD | Not started | - |
