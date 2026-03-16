@@ -86,6 +86,25 @@ services:
       - internal
     restart: unless-stopped
 
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ./data/ollama:/root/.ollama
+    entrypoint: >
+      sh -c "ollama serve &
+             sleep 5 &&
+             ollama pull $${OLLAMA_EXTRACTION_MODEL:-phi4-mini:3.8b} &&
+             wait"
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list | grep -q phi4-mini || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 120s
+    networks:
+      - internal
+    restart: unless-stopped
+
   aictx:
     build: ./fastapi
     env_file: aictx.env
@@ -113,6 +132,8 @@ services:
       --queues=ingest,extraction,assist,crm
     depends_on:
       postgres:
+        condition: service_healthy
+      ollama:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "ps aux | grep procrastinate | grep -v grep"]
