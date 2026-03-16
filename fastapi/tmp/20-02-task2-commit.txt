@@ -1,0 +1,9 @@
+feat(20-02): add NextBestActionsV2 and SuggestedResponsesV2 with design token alignment
+
+- Create NextBestActionsV2: priority-differentiated cards (high: border-l-destructive + bg-destructive/5 + font-semibold, medium: border-l-amber-500, low: opacity-70 + muted border)
+- Create SuggestedResponsesV2: semantic token tone badges (violet/blue/emerald without dark: hardcoded classes), text-green-600 on copied indicator
+- Add NextBestActions.test.tsx with 9 tests covering all priority card styles and badge classes
+- Extend SuggestedResponses.test.tsx with SuggestedResponsesV2 coverage (clipboard, tone badge tokens, stale state)
+- All V2 components are new files — originals untouched
+
+author: Tin Dang
