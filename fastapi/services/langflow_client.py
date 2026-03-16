@@ -1,7 +1,10 @@
 """Langflow HTTP client for extraction and assist flow execution.
 
 Calls Langflow's /api/v1/run/{flow_id} endpoint to run extraction and assist flows.
-Falls back to direct Gemini extraction when LANGFLOW_EXTRACTION_FLOW_ID is unset.
+Three-way EXTRACTION_MODE dispatch:
+  - "langflow": LANGFLOW_EXTRACTION_FLOW_ID is set (highest priority)
+  - "local":    OLLAMA_EXTRACTION_URL is set and LANGFLOW_EXTRACTION_FLOW_ID is unset
+  - "gemini":   neither env var is set (default fallback)
 Falls back to direct Anthropic Claude when LANGFLOW_ASSIST_FLOW_ID is unset.
 """
 import json
@@ -13,10 +16,13 @@ import httpx
 
 from services.gemini_extractor import ExtractionResult, extract_customer_profile
 
-# EXTRACTION_MODE: "langflow" if flow ID is configured, otherwise "gemini"
-EXTRACTION_MODE: str = (
-    "langflow" if os.environ.get("LANGFLOW_EXTRACTION_FLOW_ID") else "gemini"
-)
+# EXTRACTION_MODE: three-way dispatch — langflow > local > gemini
+if os.environ.get("LANGFLOW_EXTRACTION_FLOW_ID"):
+    EXTRACTION_MODE: str = "langflow"
+elif os.environ.get("OLLAMA_EXTRACTION_URL"):
+    EXTRACTION_MODE = "local"
+else:
+    EXTRACTION_MODE = "gemini"
 
 # ASSIST_MODE: "langflow" if assist flow ID is configured, otherwise "anthropic"
 ASSIST_MODE: str = (
@@ -25,10 +31,12 @@ ASSIST_MODE: str = (
 
 
 async def run_extraction_flow(conversation_text: str) -> ExtractionResult:
-    """Run the extraction flow via Langflow or direct Gemini based on configuration.
+    """Run the extraction flow via Langflow, local Ollama, or direct Gemini.
 
-    If LANGFLOW_EXTRACTION_FLOW_ID is set, calls the Langflow API.
-    Otherwise falls back to direct Gemini extraction.
+    Dispatch priority (checked at call time via env vars):
+    1. LANGFLOW_EXTRACTION_FLOW_ID set → call Langflow API
+    2. OLLAMA_EXTRACTION_URL set → call local Ollama extractor
+    3. Neither set → direct Gemini fallback
 
     Args:
         conversation_text: Full conversation transcript as a single string.
@@ -38,28 +46,34 @@ async def run_extraction_flow(conversation_text: str) -> ExtractionResult:
 
     Raises:
         httpx.HTTPStatusError: If Langflow API returns non-200 response.
+        httpx.ConnectError: If Ollama is unreachable (propagates for retry).
     """
     flow_id = os.environ.get("LANGFLOW_EXTRACTION_FLOW_ID")
 
-    if not flow_id:
-        # Direct Gemini fallback — no Langflow required
-        return await extract_customer_profile(conversation_text)
+    if flow_id:
+        api_url = os.environ.get("LANGFLOW_API_URL", "http://langflow:7860")
+        api_key = os.environ.get("LANGFLOW_API_KEY", "")
 
-    api_url = os.environ.get("LANGFLOW_API_URL", "http://langflow:7860")
-    api_key = os.environ.get("LANGFLOW_API_KEY", "")
+        url = f"{api_url}/api/v1/run/{flow_id}"
+        headers = {"Authorization": f"Bearer {api_key}"}
+        payload = {"input_value": conversation_text}
 
-    url = f"{api_url}/api/v1/run/{flow_id}"
-    headers = {"Authorization": f"Bearer {api_key}"}
-    payload = {"input_value": conversation_text}
+        async with httpx.AsyncClient() as client:
+            response = await client.post(url, json=payload, headers=headers)
+            response.raise_for_status()
 
-    async with httpx.AsyncClient() as client:
-        response = await client.post(url, json=payload, headers=headers)
-        response.raise_for_status()
+        data = response.json()
+        output_text: str = data["outputs"][0]["outputs"][0]["results"]["message"]["text"]
 
-    data = response.json()
-    output_text: str = data["outputs"][0]["outputs"][0]["results"]["message"]["text"]
+        return ExtractionResult.model_validate_json(output_text)
 
-    return ExtractionResult.model_validate_json(output_text)
+    ollama_url = os.environ.get("OLLAMA_EXTRACTION_URL")
+    if ollama_url:
+        from services.local_extractor import extract_with_local_llm  # noqa: PLC0415
+        return await extract_with_local_llm(conversation_text, base_url=ollama_url)
+
+    # Default: direct Gemini fallback — no Langflow or local LLM configured
+    return await extract_customer_profile(conversation_text)
 
 
 async def run_assist_flow(

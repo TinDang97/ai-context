@@ -1,4 +1,5 @@
 """Tests for Gemini extractor service and Langflow client."""
+import importlib
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
@@ -330,3 +331,105 @@ async def test_extract_voice_dispatches_crm_task():
         contact_id="99",
         channel="voice",
     )
+
+
+# --- Local extraction dispatch tests ---
+
+
+@pytest.mark.asyncio
+async def test_run_extraction_flow_routes_to_local():
+    """run_extraction_flow calls extract_with_local_llm when OLLAMA_EXTRACTION_URL is set and LANGFLOW_EXTRACTION_FLOW_ID is unset."""
+    local_result = ExtractionResult(**VALID_EXTRACTION_DICT)
+
+    with (
+        patch(
+            "services.local_extractor.extract_with_local_llm",
+            new_callable=AsyncMock,
+            return_value=local_result,
+        ) as mock_local,
+        patch("services.gemini_extractor.extract_customer_profile", new_callable=AsyncMock) as mock_gemini,
+        patch.dict(
+            "os.environ",
+            {"OLLAMA_EXTRACTION_URL": "http://ollama:11434"},
+            clear=False,
+        ),
+    ):
+        # Ensure LANGFLOW_EXTRACTION_FLOW_ID is unset
+        import os
+        os.environ.pop("LANGFLOW_EXTRACTION_FLOW_ID", None)
+
+        result = await run_extraction_flow(CONVERSATION_TEXT)
+
+    mock_local.assert_called_once_with(CONVERSATION_TEXT, base_url="http://ollama:11434")
+    mock_gemini.assert_not_called()
+    assert isinstance(result, ExtractionResult)
+
+
+@pytest.mark.asyncio
+async def test_langflow_takes_priority_over_local():
+    """LANGFLOW_EXTRACTION_FLOW_ID takes priority over OLLAMA_EXTRACTION_URL (langflow > local > gemini)."""
+    nested_response = {
+        "outputs": [
+            {
+                "outputs": [
+                    {"results": {"message": {"text": VALID_EXTRACTION_JSON}}}
+                ]
+            }
+        ]
+    }
+
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    mock_response.json.return_value = nested_response
+    mock_response.raise_for_status = MagicMock()
+
+    mock_client = AsyncMock()
+    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = AsyncMock(return_value=False)
+    mock_client.post = AsyncMock(return_value=mock_response)
+
+    with (
+        patch("services.langflow_client.httpx.AsyncClient", return_value=mock_client),
+        patch(
+            "services.local_extractor.extract_with_local_llm",
+            new_callable=AsyncMock,
+        ) as mock_local,
+        patch.dict(
+            "os.environ",
+            {
+                "LANGFLOW_EXTRACTION_FLOW_ID": "flow-abc",
+                "OLLAMA_EXTRACTION_URL": "http://ollama:11434",
+                "LANGFLOW_API_URL": "http://langflow:7860",
+                "LANGFLOW_API_KEY": "test-key",
+            },
+        ),
+    ):
+        result = await run_extraction_flow(CONVERSATION_TEXT)
+
+    mock_client.post.assert_called_once()
+    mock_local.assert_not_called()
+    assert isinstance(result, ExtractionResult)
+
+
+def test_extraction_mode_resolves_to_local():
+    """EXTRACTION_MODE resolves to 'local' when OLLAMA_EXTRACTION_URL is set and LANGFLOW_EXTRACTION_FLOW_ID is unset."""
+    import os
+    import services.langflow_client as lfc
+
+    # Ensure LANGFLOW_EXTRACTION_FLOW_ID is unset before reloading
+    env_backup = {
+        k: os.environ.pop(k, None)
+        for k in ("LANGFLOW_EXTRACTION_FLOW_ID", "OLLAMA_EXTRACTION_URL")
+    }
+    try:
+        os.environ["OLLAMA_EXTRACTION_URL"] = "http://ollama:11434"
+        importlib.reload(lfc)
+        assert lfc.EXTRACTION_MODE == "local"
+    finally:
+        # Restore env
+        for k, v in env_backup.items():
+            if v is not None:
+                os.environ[k] = v
+            else:
+                os.environ.pop(k, None)
+        importlib.reload(lfc)
