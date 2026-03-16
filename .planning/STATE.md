@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.3
 milestone_name: UI/UX Redesign
 status: planning
-stopped_at: Completed 20-01-PLAN.md — foundational UI components (ConnectionStatus, EmptyState, ConversationList skeleton)
-last_updated: "2026-03-16T12:07:05.953Z"
+stopped_at: Completed 19-01-PLAN.md — backend analytics API endpoints
+last_updated: "2026-03-16T12:08:34.714Z"
 last_activity: 2026-03-16 — Roadmap created, 16 requirements mapped to 3 phases
 progress:
   total_phases: 3
   completed_phases: 1
   total_plans: 8
-  completed_plans: 3
+  completed_plans: 4
   percent: 0
 ---
 
@@ -55,6 +55,9 @@ Progress: [░░░░░░░░░░] 0%
 - [Phase 18]: SidebarProvider scoped to manager/layout.tsx not root — avoids global sidebar state leaking to agent workspace
 - [Phase 20-agent-workspace-polish]: statusConfig record pattern used for ConnectionStatus instead of switch/if-else — extensible, type-safe, no fallthrough
 - [Phase 20-agent-workspace-polish]: EmptyState icon prop typed as React.ComponentType for lucide-react icon compatibility without extra wrapping
+- [Phase 19]: Analytics endpoints use async_session() directly (no Depends) — consistent with existing get_analytics pattern
+- [Phase 19]: Conversation detail uses exactly 4 queries (meta/buffer/profile/kv_cache) — no N+1
+- [Phase 19]: KPI endpoint returns raw counts (not percentages) — avoids zero-division, client computes
 
 ### Pending Todos
 
@@ -69,8 +72,8 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-16T12:07:05.952Z
-Stopped at: Completed 20-01-PLAN.md — foundational UI components (ConnectionStatus, EmptyState, ConversationList skeleton)
+Last session: 2026-03-16T12:08:34.712Z
+Stopped at: Completed 19-01-PLAN.md — backend analytics API endpoints
 Resume: Run /gsd:plan-phase 18
 
 ### Quick Tasks Completed

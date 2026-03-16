@@ -14,15 +14,15 @@ Requirements for milestone v1.3. Each maps to roadmap phases.
 
 ### Manager KPI & Analytics
 
-- [ ] **MKPI-01**: Manager sees KPI summary strip showing today's conversation volume, frustrated count, and negative+frustrated percentage
+- [x] **MKPI-01**: Manager sees KPI summary strip showing today's conversation volume, frustrated count, and negative+frustrated percentage
 - [ ] **MKPI-02**: Volume trend chart upgraded to professional quality with consistent color system, tooltips, and responsive sizing
 - [ ] **MKPI-03**: Sentiment distribution chart upgraded to professional quality matching volume chart style
-- [ ] **MKPI-04**: AI-extracted top issues leaderboard shows most common issue categories ranked by frequency
+- [x] **MKPI-04**: AI-extracted top issues leaderboard shows most common issue categories ranked by frequency
 
 ### Manager Conversation Intelligence
 
-- [ ] **MCONV-01**: Manager can click any conversation to see full AI analysis: emotion journey arc, intent, issue category, key facts, conversation summary, and message thread
-- [ ] **MCONV-02**: Frustration escalation feed shows conversations with frustrated sentiment or escalating trend, sorted by intensity, with click-through to drill-down
+- [x] **MCONV-01**: Manager can click any conversation to see full AI analysis: emotion journey arc, intent, issue category, key facts, conversation summary, and message thread
+- [x] **MCONV-02**: Frustration escalation feed shows conversations with frustrated sentiment or escalating trend, sorted by intensity, with click-through to drill-down
 
 ### Agent Workspace
 
@@ -77,12 +77,12 @@ Which phases cover which requirements. Updated during roadmap creation.
 |-------------|-------|--------|
 | NAV-01 | Phase 18 | Complete |
 | NAV-02 | Phase 18 | Complete |
-| MKPI-01 | Phase 19 | Pending |
+| MKPI-01 | Phase 19 | Complete |
 | MKPI-02 | Phase 19 | Pending |
 | MKPI-03 | Phase 19 | Pending |
-| MKPI-04 | Phase 19 | Pending |
-| MCONV-01 | Phase 19 | Pending |
-| MCONV-02 | Phase 19 | Pending |
+| MKPI-04 | Phase 19 | Complete |
+| MCONV-01 | Phase 19 | Complete |
+| MCONV-02 | Phase 19 | Complete |
 | AGENT-01 | Phase 20 | Pending |
 | AGENT-02 | Phase 20 | Pending |
 | AGENT-03 | Phase 20 | Pending |
