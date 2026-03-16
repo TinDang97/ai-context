@@ -65,7 +65,7 @@ Full details: `milestones/v1.2-ROADMAP.md`
 **Depends on**: Phase 17 (v1.2 complete)
 **Requirements**: NAV-01, NAV-02
 **Success Criteria** (what must be TRUE):
-  1. Navigating to `/agent/*` loads the agent workspace and navigating to `/manager/*` loads the manager shell — no view-mode toggle exists anywhere
+  1. Navigating to `/dashboard` loads the agent workspace and navigating to `/dashboard/manager/*` loads the manager shell — no view-mode toggle exists anywhere
   2. The manager shell renders a persistent sidebar with navigation links to all manager screens; the sidebar is present on every manager page without re-mounting
   3. Design tokens (spacing, typography, color palette, border radius) are defined as CSS variables and applied consistently — no hard-coded color or size values remain in shared components
   4. Switching between agent and manager routes does not leak state from one role into the other
@@ -127,6 +127,6 @@ Plans:
 | 15. Pub/Sub Migration | v1.2 | 2/2 | Complete | 2026-03-14 |
 | 16. Task Queue Migration | v1.2 | 2/2 | Complete | 2026-03-14 |
 | 17. Cleanup + Validation | v1.2 | 2/2 | Complete | 2026-03-14 |
-| 18. Navigation + Design Foundation | 2/2 | Complete   | 2026-03-16 | - |
+| 18. Navigation + Design Foundation | 2/2 | Complete    | 2026-03-16 | - |
 | 19. Manager Analytics + Conversation Intelligence | v1.3 | 0/3 | Not started | - |
 | 20. Agent Workspace Polish | v1.3 | 0/3 | Not started | - |
