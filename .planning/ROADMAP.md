@@ -129,4 +129,4 @@ Plans:
 | 17. Cleanup + Validation | v1.2 | 2/2 | Complete | 2026-03-14 |
 | 18. Navigation + Design Foundation | 2/2 | Complete    | 2026-03-16 | - |
 | 19. Manager Analytics + Conversation Intelligence | v1.3 | 0/3 | Not started | - |
-| 20. Agent Workspace Polish | v1.3 | 0/3 | Not started | - |
+| 20. Agent Workspace Polish | 1/3 | In Progress|  | - |

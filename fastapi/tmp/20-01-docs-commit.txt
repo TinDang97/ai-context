@@ -1,0 +1,9 @@
+docs(20-01): complete plan — foundational UI components (ConnectionStatus, EmptyState, skeleton)
+
+- SUMMARY.md: ConnectionStatus 5-state chip, EmptyState reusable component,
+  ConversationList skeleton and empty-state upgrades
+- STATE.md: progress bar updated (77%), decisions added, session recorded
+- ROADMAP.md: Phase 20 progress updated (1/3 summaries, In Progress)
+- REQUIREMENTS.md: AGENT-06, AGENT-07, AGENT-08 marked complete
+
+author: Tin Dang

@@ -31,9 +31,9 @@ Requirements for milestone v1.3. Each maps to roadmap phases.
 - [ ] **AGENT-03**: Suggested responses show tone label (empathetic/professional/casual) and copy-to-clipboard button
 - [ ] **AGENT-04**: Next best actions display priority-based visual treatment (high=prominent, medium=standard, low=muted)
 - [ ] **AGENT-05**: Conversation list rows show sentiment trend chip (improving/stable/escalating arrow)
-- [ ] **AGENT-06**: Persistent connection status indicator in assist panel header (Live/Stale/Degraded)
-- [ ] **AGENT-07**: All views have descriptive empty states with icon and guidance text
-- [ ] **AGENT-08**: All async-loaded components have proper skeleton loading states (no spinners or blank spaces)
+- [x] **AGENT-06**: Persistent connection status indicator in assist panel header (Live/Stale/Degraded)
+- [x] **AGENT-07**: All views have descriptive empty states with icon and guidance text
+- [x] **AGENT-08**: All async-loaded components have proper skeleton loading states (no spinners or blank spaces)
 
 ## Future Requirements
 
@@ -88,9 +88,9 @@ Which phases cover which requirements. Updated during roadmap creation.
 | AGENT-03 | Phase 20 | Pending |
 | AGENT-04 | Phase 20 | Pending |
 | AGENT-05 | Phase 20 | Pending |
-| AGENT-06 | Phase 20 | Pending |
-| AGENT-07 | Phase 20 | Pending |
-| AGENT-08 | Phase 20 | Pending |
+| AGENT-06 | Phase 20 | Complete |
+| AGENT-07 | Phase 20 | Complete |
+| AGENT-08 | Phase 20 | Complete |
 
 **Coverage:**
 - v1.3 requirements: 16 total

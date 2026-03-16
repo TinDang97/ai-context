@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.3
 milestone_name: UI/UX Redesign
 status: planning
-stopped_at: Completed 18-01-PLAN.md — route-based navigation foundation
-last_updated: "2026-03-16T12:02:43.906Z"
+stopped_at: Completed 20-01-PLAN.md — foundational UI components (ConnectionStatus, EmptyState, ConversationList skeleton)
+last_updated: "2026-03-16T12:07:05.953Z"
 last_activity: 2026-03-16 — Roadmap created, 16 requirements mapped to 3 phases
 progress:
   total_phases: 3
   completed_phases: 1
   total_plans: 8
-  completed_plans: 2
+  completed_plans: 3
   percent: 0
 ---
 
@@ -53,6 +53,8 @@ Progress: [░░░░░░░░░░] 0%
 - [Phase 18]: NavBar zero-props: route detection via usePathname, navigation via router.push
 - [Phase 18]: SidebarMenuButton uses render prop (base-ui) not asChild (Radix) — installed shadcn version uses @base-ui/react
 - [Phase 18]: SidebarProvider scoped to manager/layout.tsx not root — avoids global sidebar state leaking to agent workspace
+- [Phase 20-agent-workspace-polish]: statusConfig record pattern used for ConnectionStatus instead of switch/if-else — extensible, type-safe, no fallthrough
+- [Phase 20-agent-workspace-polish]: EmptyState icon prop typed as React.ComponentType for lucide-react icon compatibility without extra wrapping
 
 ### Pending Todos
 
@@ -67,8 +69,8 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-16T11:58:08.321Z
-Stopped at: Completed 18-01-PLAN.md — route-based navigation foundation
+Last session: 2026-03-16T12:07:05.952Z
+Stopped at: Completed 20-01-PLAN.md — foundational UI components (ConnectionStatus, EmptyState, ConversationList skeleton)
 Resume: Run /gsd:plan-phase 18
 
 ### Quick Tasks Completed
