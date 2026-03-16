@@ -16,6 +16,7 @@ const mockConversations: ConversationSummaryItem[] = [
     contact_name: "Alice Smith",
     channel: "chat",
     sentiment_label: "positive",
+    sentiment_trend: null,
     last_message_preview: "Hello, I need help",
     last_activity: "2024-01-01T10:00:00Z",
   },
@@ -24,6 +25,7 @@ const mockConversations: ConversationSummaryItem[] = [
     contact_name: "Bob Jones",
     channel: "email",
     sentiment_label: "negative",
+    sentiment_trend: "escalating",
     last_message_preview: "This is unacceptable",
     last_activity: "2024-01-01T09:00:00Z",
   },
@@ -48,6 +50,18 @@ describe("ConversationList", () => {
     expect(screen.getByText("No active conversations")).toBeInTheDocument();
   });
 
+  it("renders guidance text in empty state", () => {
+    vi.mocked(useConversationList).mockReturnValue({
+      conversations: [],
+      loading: false,
+      error: null,
+    });
+    render(<ConversationList selectedId={null} onSelect={vi.fn()} />);
+    expect(
+      screen.getByText("Conversations will appear here when customers reach out")
+    ).toBeInTheDocument();
+  });
+
   it("renders ConversationItem for each conversation in the list", () => {
     render(<ConversationList selectedId={null} onSelect={vi.fn()} />);
     expect(screen.getByText("Alice Smith")).toBeInTheDocument();
@@ -68,5 +82,28 @@ describe("ConversationList", () => {
       el.getAttribute("aria-selected") === "true"
     );
     expect(selectedItem).toBeTruthy();
+  });
+
+  it("renders skeleton rows during loading instead of a spinner", () => {
+    vi.mocked(useConversationList).mockReturnValue({
+      conversations: [],
+      loading: true,
+      error: null,
+    });
+    const { container } = render(<ConversationList selectedId={null} onSelect={vi.fn()} />);
+    // Skeleton uses animate-pulse class
+    const skeletons = container.querySelectorAll(".animate-pulse");
+    expect(skeletons.length).toBeGreaterThan(0);
+  });
+
+  it("does not render a spinner when loading", () => {
+    vi.mocked(useConversationList).mockReturnValue({
+      conversations: [],
+      loading: true,
+      error: null,
+    });
+    const { container } = render(<ConversationList selectedId={null} onSelect={vi.fn()} />);
+    const spinner = container.querySelector(".animate-spin");
+    expect(spinner).toBeNull();
   });
 });

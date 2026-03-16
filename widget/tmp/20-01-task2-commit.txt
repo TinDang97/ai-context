@@ -1,0 +1,10 @@
+feat(20-01): upgrade ConversationList with skeleton loading and descriptive empty state
+
+- Replace spinner with ConversationListSkeleton (5 rows of Skeleton from shadcn/ui)
+  each matching ConversationItem layout: icon skeleton + name + preview lines
+- Replace plain text empty state with EmptyState component (MessageCircle icon,
+  "No active conversations" title, guidance description)
+- TDD: 2 new tests (skeleton rows present, spinner absent) + 1 new test (guidance
+  text), all 7 ConversationList tests passing
+
+author: Tin Dang
