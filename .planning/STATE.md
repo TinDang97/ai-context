@@ -78,7 +78,7 @@ Progress: [░░░░░░░░░░] 0%
 
 ### Pending Todos
 
-None yet.
+- Add Gemini as alternative local extraction backend (api)
 
 ### Blockers/Concerns
 
