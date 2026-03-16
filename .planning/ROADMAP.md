@@ -106,6 +106,21 @@ Plans:
 - [ ] 20-02-PLAN.md — V2 parallel variants: SentimentBadgeV2, NextBestActionsV2, ConversationItemV2, SuggestedResponsesV2 + sentiment_trend API extension (AGENT-01, AGENT-02, AGENT-03, AGENT-04, AGENT-05)
 - [ ] 20-03-PLAN.md — Switch AssistPanel + ConversationList to V2 components, visual verification (all AGENT requirements)
 
+### Phase 21: Local HuggingFace LLM (Phi-4-mini) for conversation extraction
+**Goal**: Text channel extraction uses a locally-served Phi-4-mini model via Ollama instead of Gemini API, reducing per-extraction cost to zero while keeping Gemini as automatic fallback
+**Depends on**: Phase 20
+**Requirements**: LLM-01, LLM-02, LLM-03, LLM-04, LLM-05, LLM-06
+**Success Criteria** (what must be TRUE):
+  1. Setting `OLLAMA_EXTRACTION_URL` activates local extraction via Ollama/Phi-4-mini with grammar-constrained JSON schema output
+  2. `LANGFLOW_EXTRACTION_FLOW_ID` takes priority over `OLLAMA_EXTRACTION_URL` when both are set (Langflow > local > Gemini)
+  3. Local extraction parse/validation errors fall back to Gemini with WARNING-level logging (fallback is never silent)
+  4. Ollama runs as an internal-network-only Docker Compose service with volume-persisted model weights and a healthcheck that verifies model availability
+  5. All existing extraction tests pass with zero regressions; new tests cover local dispatch routing and extractor behavior
+**Plans**: 2 plans
+Plans:
+- [ ] 21-01-PLAN.md — Local extractor service: Ollama AsyncClient with structured output, Gemini fallback, unit tests (LLM-01, LLM-04, LLM-06)
+- [ ] 21-02-PLAN.md — Integration: three-way EXTRACTION_MODE dispatch, Ollama Docker service, env config (LLM-02, LLM-03, LLM-05, LLM-06)
+
 ## Progress
 
 | Phase | Milestone | Plans Complete | Status | Completed |
@@ -130,13 +145,4 @@ Plans:
 | 18. Navigation + Design Foundation | 2/2 | Complete    | 2026-03-16 | - |
 | 19. Manager Analytics + Conversation Intelligence | 3/3 | Complete    | 2026-03-16 | - |
 | 20. Agent Workspace Polish | 3/3 | Complete    | 2026-03-16 | - |
-
-### Phase 21: Local HuggingFace LLM (Phi-3) for conversation extraction with optimized system prompts
-
-**Goal:** [To be planned]
-**Requirements**: TBD
-**Depends on:** Phase 20
-**Plans:** 0 plans
-
-Plans:
-- [ ] TBD (run /gsd:plan-phase 21 to break down)
+| 21. Local LLM Extraction | — | 0/2 | Planning | - |
