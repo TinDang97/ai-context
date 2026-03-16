@@ -347,3 +347,203 @@ async def test_results_sorted_by_last_activity_descending(db_session):
     assert data[0]["conversation_id"] == "conv-newest"
     assert data[1]["conversation_id"] == "conv-middle"
     assert data[2]["conversation_id"] == "conv-older"
+
+
+# ---------------------------------------------------------------------------
+# Tests: GET /api/v1/conversations/{id}/detail endpoint
+# ---------------------------------------------------------------------------
+
+
+async def _seed_detail_db(db_session, conv_id: str, *, with_profile: bool = True, with_kv_cache: bool = True, messages: list | None = None) -> None:
+    """Seed DB for conversation detail tests."""
+    from db.models import ConversationBuffer, ConversationMeta, CustomerProfile, KvCache
+    import json
+    from datetime import datetime, timezone, timedelta
+
+    meta = ConversationMeta(
+        conversation_id=conv_id,
+        contact_id="contact-detail-1",
+        channel="Channel::Email",
+        email="test@example.com",
+        name="Test User",
+    )
+    db_session.add(meta)
+
+    msgs = messages if messages is not None else [
+        {"role": "customer", "content": "Hello", "timestamp": "2024-01-01T10:00:00Z"},
+        {"role": "agent", "content": "Hi there", "timestamp": "2024-01-01T10:01:00Z"},
+        {"role": "customer", "content": "I need help", "timestamp": "2024-01-01T10:02:00Z"},
+    ]
+    for msg in msgs:
+        db_session.add(ConversationBuffer(
+            conversation_id=conv_id,
+            message=msg,
+        ))
+
+    if with_profile:
+        db_session.add(CustomerProfile(
+            chatwoot_contact_id="contact-detail-1",
+            name="Test User",
+            email="test@example.com",
+            sentiment="frustrated",
+            intent="refund request",
+            issue_category="billing",
+            key_facts=["fact1", "fact2"],
+        ))
+
+    if with_kv_cache:
+        card = {
+            "sentiment": {"label": "frustrated", "intensity": 0.85, "trend": "escalating"},
+            "conversation_summary": ["Customer is frustrated about billing", "Escalating issue"],
+            "suggested_responses": [],
+            "next_best_actions": [],
+        }
+        db_session.add(KvCache(
+            key=f"assist:card:{conv_id}",
+            value=json.dumps(card),
+            expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+        ))
+
+    await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_conversation_detail_returns_all_fields(db_session):
+    """GET /{id}/detail returns conversation_id, contact, channel, started_at, message_count, messages, analysis."""
+    await _seed_detail_db(db_session, "conv-detail-1")
+
+    from routers import conversations
+
+    async def override_db():
+        yield db_session
+
+    app.dependency_overrides[conversations.get_db_session] = override_db
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/api/v1/conversations/conv-detail-1/detail")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    data = response.json()
+
+    assert data["conversation_id"] == "conv-detail-1"
+    assert data["contact"]["name"] == "Test User"
+    assert data["contact"]["email"] == "test@example.com"
+    assert data["channel"] == "Channel::Email"
+    assert "started_at" in data
+    assert data["message_count"] == 3
+    assert len(data["messages"]) == 3
+
+    analysis = data["analysis"]
+    assert analysis["final_sentiment"] == "frustrated"
+    assert analysis["sentiment_intensity"] == 0.85
+    assert analysis["sentiment_trend"] == "escalating"
+    assert len(analysis["conversation_summary"]) == 2
+    assert analysis["issue_category"] == "billing"
+    assert analysis["intent"] == "refund request"
+
+
+@pytest.mark.asyncio
+async def test_conversation_detail_missing_profile(db_session):
+    """GET /{id}/detail returns contact with meta name and null sentiment when no customer_profile."""
+    await _seed_detail_db(db_session, "conv-detail-2", with_profile=False)
+
+    from routers import conversations
+
+    async def override_db():
+        yield db_session
+
+    app.dependency_overrides[conversations.get_db_session] = override_db
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/api/v1/conversations/conv-detail-2/detail")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["contact"]["name"] == "Test User"
+    assert data["analysis"]["issue_category"] is None
+    assert data["analysis"]["intent"] is None
+
+
+@pytest.mark.asyncio
+async def test_conversation_detail_missing_kv_cache(db_session):
+    """GET /{id}/detail returns analysis with null sentiment fields when no kv_cache entry."""
+    await _seed_detail_db(db_session, "conv-detail-3", with_kv_cache=False)
+
+    from routers import conversations
+
+    async def override_db():
+        yield db_session
+
+    app.dependency_overrides[conversations.get_db_session] = override_db
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/api/v1/conversations/conv-detail-3/detail")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["analysis"]["final_sentiment"] is None
+    assert data["analysis"]["sentiment_intensity"] is None
+    assert data["analysis"]["sentiment_trend"] is None
+    assert data["analysis"]["conversation_summary"] == []
+
+
+@pytest.mark.asyncio
+async def test_conversation_detail_not_found(db_session):
+    """GET /nonexistent/detail returns 404."""
+    from routers import conversations
+
+    async def override_db():
+        yield db_session
+
+    app.dependency_overrides[conversations.get_db_session] = override_db
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/api/v1/conversations/nonexistent-conv/detail")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_conversation_detail_no_n_plus_1(db_session):
+    """GET /{id}/detail uses exactly 4 queries (not N+1), even with 10 messages."""
+    messages = [
+        {"role": "customer", "content": f"Message {i}", "timestamp": f"2024-01-01T10:0{i}:00Z"}
+        for i in range(10)
+    ]
+    await _seed_detail_db(db_session, "conv-detail-4", messages=messages)
+
+    from routers import conversations
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    call_count = []
+    original_execute = db_session.execute
+
+    async def counting_execute(stmt, *args, **kwargs):
+        call_count.append(1)
+        return await original_execute(stmt, *args, **kwargs)
+
+    db_session.execute = counting_execute
+
+    async def override_db():
+        yield db_session
+
+    app.dependency_overrides[conversations.get_db_session] = override_db
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/api/v1/conversations/conv-detail-4/detail")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["message_count"] == 10
+    # Must use exactly 4 queries regardless of message count
+    assert len(call_count) == 4, f"Expected 4 queries, got {len(call_count)}"
