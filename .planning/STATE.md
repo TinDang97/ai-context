@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.3
 milestone_name: UI/UX Redesign
 status: planning
-stopped_at: Completed 20-03-PLAN.md — agent workspace V2 integration and human visual verification approved
-last_updated: "2026-03-16T12:27:31.058Z"
+stopped_at: Completed 21-01-PLAN.md — local Ollama extractor with Gemini fallback
+last_updated: "2026-03-16T13:15:25.827Z"
 last_activity: 2026-03-16 — Roadmap created, 16 requirements mapped to 3 phases
 progress:
-  total_phases: 3
+  total_phases: 4
   completed_phases: 3
-  total_plans: 8
-  completed_plans: 8
+  total_plans: 10
+  completed_plans: 9
   percent: 0
 ---
 
@@ -66,6 +66,8 @@ Progress: [░░░░░░░░░░] 0%
 - [Phase 19]: trends/page.tsx does not import ManagerAnalytics.tsx — extracts chart pattern inline with isAnimationActive fix
 - [Phase 19]: useConversationDetail uses AbortController (not cancelledRef) — single-fetch hook where abort semantics match usage better than boolean flag
 - [Phase 19]: EscalationFeed rows use Next.js Link for full row — keyboard navigation, screen reader accessibility, and browser-native behavior
+- [Phase 21]: ValidationError/JSONDecodeError trigger immediate Gemini fallback; httpx.ConnectError propagates for Procrastinate retry
+- [Phase 21]: ollama==0.6.1 added as dependency; AsyncClient with format=ExtractionResult.model_json_schema() for grammar-constrained structured output
 
 ### Roadmap Evolution
 
@@ -84,8 +86,8 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-16T12:20:34.411Z
-Stopped at: Completed 20-03-PLAN.md — agent workspace V2 integration and human visual verification approved
+Last session: 2026-03-16T13:15:25.825Z
+Stopped at: Completed 21-01-PLAN.md — local Ollama extractor with Gemini fallback
 Resume: Run /gsd:plan-phase 18
 
 ### Quick Tasks Completed
