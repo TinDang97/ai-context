@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.3
 milestone_name: UI/UX Redesign
 status: planning
-stopped_at: Completed 21-01-PLAN.md — local Ollama extractor with Gemini fallback
-last_updated: "2026-03-16T13:15:25.827Z"
+stopped_at: Completed 21-02-PLAN.md — local extractor dispatch + Ollama Docker service
+last_updated: "2026-03-16T13:20:28.178Z"
 last_activity: 2026-03-16 — Roadmap created, 16 requirements mapped to 3 phases
 progress:
   total_phases: 4
-  completed_phases: 3
+  completed_phases: 4
   total_plans: 10
-  completed_plans: 9
+  completed_plans: 10
   percent: 0
 ---
 
@@ -68,6 +68,9 @@ Progress: [░░░░░░░░░░] 0%
 - [Phase 19]: EscalationFeed rows use Next.js Link for full row — keyboard navigation, screen reader accessibility, and browser-native behavior
 - [Phase 21]: ValidationError/JSONDecodeError trigger immediate Gemini fallback; httpx.ConnectError propagates for Procrastinate retry
 - [Phase 21]: ollama==0.6.1 added as dependency; AsyncClient with format=ExtractionResult.model_json_schema() for grammar-constrained structured output
+- [Phase 21]: LANGFLOW_EXTRACTION_FLOW_ID takes priority over OLLAMA_EXTRACTION_URL in three-way dispatch — langflow > local > gemini
+- [Phase 21]: Ollama Docker service on internal network only; aictx-worker depends_on ollama service_healthy; API server does not depend on ollama
+- [Phase 21]: Ollama healthcheck verifies model pulled (ollama list | grep phi4-mini), not just server alive; start_period 120s for first-run pull
 
 ### Roadmap Evolution
 
@@ -86,8 +89,8 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-16T13:15:25.825Z
-Stopped at: Completed 21-01-PLAN.md — local Ollama extractor with Gemini fallback
+Last session: 2026-03-16T13:20:28.176Z
+Stopped at: Completed 21-02-PLAN.md — local extractor dispatch + Ollama Docker service
 Resume: Run /gsd:plan-phase 18
 
 ### Quick Tasks Completed
