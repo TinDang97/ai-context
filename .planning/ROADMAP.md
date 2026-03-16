@@ -54,7 +54,7 @@ Full details: `milestones/v1.2-ROADMAP.md`
 
 **Milestone Goal:** Transform the dashboard from a basic functional UI into a professional Modern SaaS command center for agents and managers, with deep conversation intelligence and team oversight capabilities.
 
-- [ ] **Phase 18: Navigation + Design Foundation** - App Router route split and design token system; prerequisite for all v1.3 work
+- [x] **Phase 18: Navigation + Design Foundation** - App Router route split and design token system; prerequisite for all v1.3 work (completed 2026-03-16)
 - [ ] **Phase 19: Manager Analytics + Conversation Intelligence** - Backend API endpoints, manager KPI strip, charts, conversation drill-down, and escalation feed
 - [ ] **Phase 20: Agent Workspace Polish** - Visual redesign of all agent components using established design tokens
 
@@ -127,6 +127,6 @@ Plans:
 | 15. Pub/Sub Migration | v1.2 | 2/2 | Complete | 2026-03-14 |
 | 16. Task Queue Migration | v1.2 | 2/2 | Complete | 2026-03-14 |
 | 17. Cleanup + Validation | v1.2 | 2/2 | Complete | 2026-03-14 |
-| 18. Navigation + Design Foundation | 1/2 | In Progress|  | - |
+| 18. Navigation + Design Foundation | 2/2 | Complete   | 2026-03-16 | - |
 | 19. Manager Analytics + Conversation Intelligence | v1.3 | 0/3 | Not started | - |
 | 20. Agent Workspace Polish | v1.3 | 0/3 | Not started | - |

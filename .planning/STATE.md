@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.3
 milestone_name: UI/UX Redesign
 status: planning
-stopped_at: Completed 18-02-PLAN.md
-last_updated: "2026-03-16T11:57:03.654Z"
+stopped_at: Completed 18-01-PLAN.md — route-based navigation foundation
+last_updated: "2026-03-16T11:58:08.323Z"
 last_activity: 2026-03-16 — Roadmap created, 16 requirements mapped to 3 phases
 progress:
   total_phases: 3
-  completed_phases: 0
+  completed_phases: 1
   total_plans: 8
-  completed_plans: 1
+  completed_plans: 2
   percent: 0
 ---
 
@@ -50,6 +50,9 @@ Progress: [░░░░░░░░░░] 0%
 - Backend API endpoints (analytics/summary, conversations/{id}/detail, analytics/escalations) are delivered within Phase 19 alongside frontend screens — no separate backend phase at coarse granularity
 - [Phase 18-navigation-design-foundation]: Spacing tokens NOT added to @theme inline to avoid overriding Tailwind's default numeric spacing scale (Pitfall 4)
 - [Phase 18-navigation-design-foundation]: Token tests use fs.readFileSync since jsdom does not apply real CSS files
+- [Phase 18]: NavBar zero-props: route detection via usePathname, navigation via router.push
+- [Phase 18]: SidebarMenuButton uses render prop (base-ui) not asChild (Radix) — installed shadcn version uses @base-ui/react
+- [Phase 18]: SidebarProvider scoped to manager/layout.tsx not root — avoids global sidebar state leaking to agent workspace
 
 ### Pending Todos
 
@@ -64,8 +67,8 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-16T11:57:03.653Z
-Stopped at: Completed 18-02-PLAN.md
+Last session: 2026-03-16T11:58:08.321Z
+Stopped at: Completed 18-01-PLAN.md — route-based navigation foundation
 Resume: Run /gsd:plan-phase 18
 
 ### Quick Tasks Completed
