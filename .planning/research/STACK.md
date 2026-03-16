@@ -1,342 +1,247 @@
-# Technology Stack
+# Stack Research
 
-**Project:** AI Context — v1.1 Platform-Agnostic Dashboard (Milestone Additions)
-**Researched:** 2026-03-13
-**Confidence:** HIGH (core patterns) / MEDIUM (Langflow v2 workflow API, beta)
+**Domain:** Modern SaaS Dashboard UI/UX — Customer Support Command Center (v1.3)
+**Researched:** 2026-03-16
+**Confidence:** HIGH (core stack) / MEDIUM (TanStack Virtual, nuqs — verified but limited production data in this specific context)
 
-> This file covers only what is NEW for v1.1. The existing validated stack
-> (FastAPI, Celery, PostgreSQL, Redis, Next.js 15, shadcn/ui, Tailwind, Gemini,
-> Claude, Docker Compose, Nginx, Langflow 1.8.0, Langfuse, Twenty CRM) is
-> unchanged — do not re-introduce or alter those decisions.
-
----
-
-## Feature Area 1: Langflow Webhook Trigger Integration
-
-### The Problem
-
-v1.0 calls Langflow synchronously via `POST /api/v1/run/{flow_id}` and blocks
-waiting for the response. v1.1 decouples this: aictx fires a webhook at Langflow
-and Langflow POSTs results back to aictx when done.
-
-### Integration Pattern: Two-Step Webhook Pair
-
-**Step 1 — aictx triggers Langflow (push)**
-
-Langflow exposes `POST /api/v1/webhook/{flow_id}` as an inbound webhook
-endpoint. The flow must contain a **Webhook component** as its entry node; this
-is what makes the `/webhook/` path available. Calling `/api/v1/run/{flow_id}`
-on a webhook-triggered flow does NOT work — the path changes.
-
-Trigger call (from aictx Celery worker):
-
-```python
-# Existing httpx dependency — no new library required
-await httpx.AsyncClient().post(
-    f"{LANGFLOW_URL}/api/v1/webhook/{flow_id}",
-    json={"conversation_id": "...", "text": "..."},
-    headers={"x-api-key": LANGFLOW_API_KEY},
-)
-# Returns: {"message": "Task started in the background", "status": "in progress"}
-# No job_id, no result — Langflow executes asynchronously.
-```
-
-**Confidence: HIGH** — Verified at docs.langflow.org/webhook. Langflow 1.8.0
-adds `LANGFLOW_WEBHOOK_AUTH_ENABLE` env var for key-based webhook auth; already
-aligned with `x-api-key` pattern in use.
-
-**Step 2 — Langflow calls back to aictx (result delivery)**
-
-Langflow has no native "result callback" mechanism. The webhook response is
-always `{"message": "Task started in the background", "status": "in progress"}`.
-**Langflow does not return a job_id from the webhook path.** Polling is not
-possible from this endpoint.
-
-The solution: place a **Langflow API Request component** at the END of the
-flow. This component makes an outbound HTTP POST to aictx's result callback
-endpoint, carrying the flow's computed output.
-
-```
-[Webhook Component]
-     ↓
-[Parser Component]
-     ↓
-[Gemini / Claude components]
-     ↓
-[API Request Component]  →  POST http://aictx:8000/api/v1/langflow/result
-```
-
-The API Request component is a built-in Langflow component (confirmed at
-docs.langflow.org/api-request). It supports custom URL, method, headers, and
-body dictionary. No custom component required.
-
-**New aictx endpoint required:** `POST /api/v1/langflow/result`
-This endpoint receives the structured result payload from Langflow, validates an
-HMAC or shared secret header, and dispatches downstream (Redis pub/sub for SSE).
-
-**Confidence: HIGH** — API Request component confirmed in Langflow docs with
-full POST + custom headers + body support. Pattern is the only viable approach
-given Langflow webhook's async-only design.
-
-### What NOT to Use
-
-| Avoid | Why |
-|-------|-----|
-| Langflow v2 workflow API (`/api/v2/workflows`) | Beta as of Langflow 1.8, background job polling exists but requires Langflow to expose job_id and a poll loop on aictx side — adds complexity with no benefit vs. API Request component callback |
-| Synchronous `/api/v1/run/{flow_id}` | Blocks Celery worker for the full LLM call duration (3–15s), prevents queue throughput scaling, incompatible with v1.1 push-based architecture |
-| Langflow native streaming (SSE from Langflow) | Requires keeping a long-lived connection open to Langflow from aictx, re-introduces blocking; existing Redis pub/sub → SSE layer already solves real-time delivery |
-
-### No New Python Libraries Required
-
-All Langflow integration uses the existing `httpx` dependency (already in
-pyproject.toml at `>=0.28.0`). The new result callback router is a standard
-FastAPI router. No additions to pyproject.toml for this feature area.
+> This file covers ONLY stack additions/changes required for the v1.3 UI/UX Redesign milestone.
+> The existing validated stack is unchanged:
+> Next.js 15 (currently installed as 16.1.6), React 19, shadcn/ui (base-nova style), Tailwind CSS v4,
+> Recharts 2.15.4, date-fns, SWR, TypeScript 5, Lucide icons, tw-animate-css, Vitest.
+> Do not re-introduce or alter those decisions.
 
 ---
 
-## Feature Area 2: Generic Webhook Schema
-
-### The Problem
-
-v1.0 hardcodes Chatwoot's payload structure throughout the webhook router and
-task dispatchers. v1.1 decouples ingestion from the source platform by defining
-a canonical internal event schema.
-
-### Design Pattern: Adapter + Canonical Schema
-
-The canonical schema is a **Pydantic v2 model** — no new library, Pydantic is
-already in the stack at `>=2.9.0`.
-
-```python
-class WebhookEvent(BaseModel):
-    """Platform-agnostic webhook event. All platform adapters normalize to this."""
-    event_id: str          # Globally unique — used for deduplication
-    platform: str          # "chatwoot" | "zendesk" | "intercom" | "generic"
-    event_type: str        # "message_created" | "conversation_resolved" | "voice_message"
-    conversation_id: str
-    contact_id: str
-    contact_email: str | None
-    contact_name: str | None
-    channel: str           # "chat" | "email" | "voice"
-    content: str | None    # Text content if text message
-    audio_url: str | None  # Audio URL if voice message
-    timestamp: datetime
-    raw: dict              # Original payload preserved for adapter debugging
-```
-
-### HMAC Verification Pattern
-
-Each platform uses a different signature header name and algorithm. The generic
-endpoint accepts a **platform hint** (query param or path segment) to select the
-right verifier:
+## Existing Stack Baseline (v1.2)
 
 ```
-POST /api/v1/webhooks/ingest?platform=chatwoot
-POST /api/v1/webhooks/ingest?platform=generic
+Next.js 16.1.6 (App Router, standalone Docker build)
+React 19.2.3
+shadcn/ui — style: base-nova, Tailwind CSS v4, CSS variables (oklch color space)
+Recharts 2.15.4 (chart.tsx already in components/ui/)
+@base-ui/react ^1.3.0
+lucide-react ^0.577.0
+date-fns (present per v1.1 STACK.md)
+SWR ^2.x (present per v1.1 STACK.md)
+tw-animate-css ^1.4.0
+tailwind-merge ^3.5.0
+class-variance-authority ^0.7.1
+clsx ^2.1.1
 ```
 
-The existing `hmac_verifier.py` is Chatwoot-specific (reads
-`X-Chatwoot-Signature`). v1.1 needs a verifier registry:
-
-```python
-VERIFIERS: dict[str, Callable] = {
-    "chatwoot": verify_chatwoot_signature,   # existing
-    "generic":  verify_generic_hmac,         # new — reads X-Webhook-Signature
-}
-```
-
-The generic verifier uses `hmac.compare_digest` with HMAC-SHA256 — same
-standard Python `hmac` library, no new dependency.
-
-**Confidence: HIGH** — Python stdlib `hmac` module. Pattern is OWASP standard
-for webhook signature verification. Multiple authoritative sources confirm
-(Svix guide, Stripe docs, GitHub webhook docs all use this pattern).
-
-### What NOT to Add
-
-| Avoid | Why |
-|-------|-----|
-| svix Python SDK | Svix is a managed webhook service — adds external SaaS dependency, violates self-hosted constraint |
-| jsonschema validation library | Pydantic v2 already provides schema validation with better ergonomics and type inference |
-| Platform-specific adapter libraries (e.g. chatwoot-python) | Unofficial, unmaintained; direct payload normalization in ~30 lines is more reliable |
-
-### No New Python Libraries Required
-
-Pydantic v2 (already present), stdlib `hmac`+`hashlib`, existing `redis.asyncio`
-for deduplication. The new router module is a refactor of existing
-`routers/webhooks.py` into a generic pattern — no pyproject.toml changes.
+Current shadcn/ui components installed: badge, button, card, chart, skeleton.
 
 ---
 
-## Feature Area 3: Standalone Next.js Dashboard
+## Required Stack Additions for v1.3
 
-### Architecture Decision
+### 1. shadcn/ui Layout Components (via CLI — zero new npm packages)
 
-Replace the Chatwoot-embedded iframe widget with a standalone Next.js 15 App
-Router application. The existing `widget/` directory becomes `dashboard/` — same
-framework, different scope.
+These are copy-paste components installed via the shadcn CLI. They add no new
+npm dependencies — they install `.tsx` source files into `components/ui/`.
 
-The dashboard serves two views from one Next.js app using **route groups**:
-- `(agent)/workspace` — real-time assist panel (mirrors current widget behavior)
-- `(manager)/analytics` — aggregated metrics, sentiment trends, volume charts
-
-Route groups `(agent)` and `(manager)` share no layout, keeping bundle sizes
-separate and navigation logic isolated.
-
-### New Frontend Libraries
-
-#### 1. shadcn/ui Chart Components (via Recharts)
-
-**What:** shadcn/ui ships 53 chart components (bar, line, area, pie, radar)
-styled with CSS variables that auto-adapt to light/dark mode. These are
-copy-paste components — no separate npm package. They use Recharts as the
-underlying renderer.
-
-**Why:** The dashboard already uses shadcn/ui (`shadcn@^4.0.5` in package.json).
-Adding chart components is zero-friction — run `npx shadcn@latest add chart`
-and the component lands in `components/ui/chart.tsx`. No additional bundle
-weight beyond what Recharts adds.
-
-**Recharts version note:** shadcn/ui currently uses Recharts v2. An upgrade to
-Recharts v3 is in progress (GitHub issue #7669) but not yet released. Use
-whatever Recharts version shadcn installs — do not pin Recharts separately.
-
-**Confidence: HIGH** — Verified at ui.shadcn.com/charts. shadcn chart
-components are the canonical choice when already using shadcn/ui.
-
-**Install:**
+**Install via CLI:**
 ```bash
-# From the dashboard directory (formerly widget/)
-pnpm dlx shadcn@latest add chart
-# Installs: recharts (as dependency), chart.tsx component
+pnpm dlx shadcn@latest add sidebar
+pnpm dlx shadcn@latest add command
+pnpm dlx shadcn@latest add sonner
+pnpm dlx shadcn@latest add dialog
+pnpm dlx shadcn@latest add sheet
+pnpm dlx shadcn@latest add tabs
+pnpm dlx shadcn@latest add table
+pnpm dlx shadcn@latest add dropdown-menu
+pnpm dlx shadcn@latest add select
+pnpm dlx shadcn@latest add input
+pnpm dlx shadcn@latest add tooltip
+pnpm dlx shadcn@latest add separator
+pnpm dlx shadcn@latest add avatar
+pnpm dlx shadcn@latest add progress
+pnpm dlx shadcn@latest add alert
 ```
 
-#### 2. date-fns (^4.x)
+**Why these specifically:**
+- `sidebar`: Linear/Vercel-style collapsible navigation. State persisted via
+  cookie via `SidebarProvider` in `app/layout.tsx`. Mobile sheet fallback
+  built-in. This is the architectural spine of the command center layout.
+  **Confidence: HIGH** — Verified at ui.shadcn.com/docs/components/sidebar.
+- `command`: `cmdk`-powered command palette (same engine as Linear's ⌘K).
+  Enables global keyboard navigation across the dashboard. The shadcn Command
+  component is a styled wrapper around `cmdk` — no separate npm package.
+  **Confidence: HIGH** — Verified at ui.shadcn.com/docs/components/command.
+- `sonner`: shadcn's officially adopted toast library (Sonner v2.x under the
+  hood). Required for alert notifications and system feedback.
+  **Confidence: HIGH** — Sonner is the official shadcn toast component since 2024.
+- `dialog`, `sheet`, `tabs`, `table`, `dropdown-menu`, `select`, `input`,
+  `tooltip`, `separator`, `avatar`, `progress`, `alert`: Standard layout
+  primitives required for conversation explorer, alerts panel, and team
+  overview. All are shadcn copy-paste — zero npm additions.
 
-**What:** Date formatting and manipulation for analytics time ranges (last 7
-days, last 30 days, etc.).
-
-**Why:** Analytics views need human-readable date labels on chart axes and
-range selectors. `date-fns` is the standard lightweight alternative to `moment`
-(deprecated) and Luxon. It is tree-shakeable, TypeScript-native, and has no
-external dependencies.
-
-**Version:** date-fns v4.x (released 2024, stable in 2026). v4 drops CommonJS
-— Next.js 15 handles ESM-only packages natively.
-
-**Confidence: MEDIUM** — npm registry confirms v4.1.0 as latest stable.
-Standard choice confirmed in multiple Next.js 15 project templates.
-
-**Install:**
-```bash
-pnpm add date-fns
-```
-
-#### 3. SWR (^2.x) — for Manager Analytics Data Fetching
-
-**What:** React data fetching with stale-while-revalidate strategy. Polls
-analytics endpoints on a configurable interval.
-
-**Why:** Manager analytics (sentiment trends, volume charts, resolution times)
-are aggregated metrics that tolerate 30–60s staleness. SWR provides automatic
-revalidation on focus, interval polling, and error retry — all configurable.
-It is 6KB gzipped, works with Next.js App Router server/client boundary, and
-avoids the overhead of React Query (TanStack Query) when complex cache
-invalidation is not needed.
-
-The existing agent workspace uses `useAssistStream` (EventSource/SSE) for
-real-time data — that pattern is preserved for the agent view. SWR is added
-only for the manager analytics view where polling is appropriate.
-
-**Confidence: MEDIUM** — SWR v2.3.x confirmed on npm as of March 2026.
-Standard data fetching choice for Next.js projects not using TanStack Router.
-
-**Install:**
-```bash
-pnpm add swr
-```
-
-### What NOT to Add to the Dashboard
-
-| Avoid | Why |
-|-------|-----|
-| TanStack Query (React Query) | Over-engineered for this use case; SWR + native fetch sufficient. Add TanStack Query only if cache invalidation across views becomes complex. |
-| Tremor | Would conflict with existing shadcn/ui components; Tremor's chart components are wrappers around the same Recharts — redundant |
-| D3.js directly | Custom D3 requires significant boilerplate; shadcn/ui chart components cover all needed chart types (bar, line, area, pie) |
-| Redux / Zustand | State is local to each view (SSE stream state for agent, SWR cache for manager); global state manager adds complexity with no benefit |
-| NextAuth.js / Auth.js | Auth is deferred to v1.2 (see Project.md known tech debt item). The dashboard is network-isolated (Docker internal network + Nginx), making auth lower urgency. When added: use NextAuth.js v5 (Auth.js), which is the standard Next.js 15 App Router auth library. |
-| Tailwind CSS v3 | The project already uses Tailwind v4 (`tailwindcss@^4`). Do not downgrade. shadcn/ui v4+ is compatible with Tailwind v4. |
-| Next.js Pages Router | The project uses App Router. Do not mix patterns. |
-
-### Auth Deferral Note
-
-Auth on assist endpoints is listed as known tech debt. For v1.1, the dashboard
-maintains network-level isolation (Docker internal + Nginx proxy). When v1.2
-adds auth, the recommended path is:
-
-- **Backend:** FastAPI `python-jose[cryptography]` for JWT creation/verification
-  (lightweight, no new service needed, plays well with Celery worker contexts)
-- **Frontend:** NextAuth.js v5 (Auth.js) with credentials provider calling
-  aictx's `/auth/token` endpoint
-- **Do NOT use** Keycloak or Authelia for v1.2 unless multi-tenant SSO is
-  required — they introduce significant operational overhead for a single-tenant
-  self-hosted deployment
-
-**Confidence: MEDIUM** — Auth is deferred; recommendation based on Next.js 15
-community consensus for self-hosted deployments (multiple 2025-2026 sources).
+**Net npm additions: NONE** (shadcn CLI copies .tsx files, no new package.json entries).
 
 ---
 
-## Rename: fastapi → aictx
+### 2. @tanstack/react-table ^8.21.3
 
-The backend directory renames from `fastapi/` to `aictx/`. Changes required:
+**Purpose:** Headless table logic for the Conversation Explorer — sortable
+columns, multi-column filtering, pagination, row click navigation.
 
-| Location | Change |
-|----------|--------|
-| `docker-compose.yml` | `build: ./fastapi` → `build: ./aictx`; service names `fastapi`, `fastapi-worker`, `fastapi-assist-worker`, `fastapi-crm-worker` → `aictx`, `aictx-worker`, `aictx-assist-worker`, `aictx-crm-worker` |
-| `fastapi.env` / `fastapi.env.example` | Rename to `aictx.env` / `aictx.env.example` |
-| `nginx/nginx.conf` | Update `proxy_pass` targets to `http://aictx:8000` |
-| `pyproject.toml` | `name = "ai-context-aictx"` |
-| Internal imports | No change — Python imports by package path, not directory name |
+**Why not the shadcn Table primitive alone:** shadcn's `<Table>` is a styled
+HTML table — no built-in sorting, filtering, or pagination logic. TanStack Table
+provides the headless state machine (sort direction, filter predicates,
+pagination offsets) and the shadcn Table renders the cells. This is the
+documented pattern at ui.shadcn.com/docs/components/data-table.
 
-No new libraries required for the rename.
-
----
-
-## Complete v1.1 Additions Summary
-
-### Python (aictx backend)
-
-| Package | Version | Purpose | Action |
-|---------|---------|---------|--------|
-| `httpx` | `>=0.28.0` | Langflow webhook trigger + result callback | Already present — no change |
-| `pydantic` | `>=2.9.0` | Generic webhook canonical schema models | Already present — no change |
-| `hmac`, `hashlib` | stdlib | Generic HMAC verifier registry | stdlib — no install |
-
-**Net pyproject.toml changes: NONE.**
-
-### TypeScript (dashboard / Next.js)
-
-| Package | Version | Purpose | Action |
-|---------|---------|---------|--------|
-| `recharts` | (installed by shadcn chart) | Chart rendering engine | Installed by `pnpm dlx shadcn@latest add chart` |
-| `date-fns` | `^4.x` | Date formatting for analytics time axes | `pnpm add date-fns` |
-| `swr` | `^2.x` | Analytics data polling in manager view | `pnpm add swr` |
-
-**Net new production dependencies: 3** (recharts indirect, date-fns, swr).
-
----
-
-## Installation Commands
+**Why not a grid library (AG Grid, react-data-grid):** Both are overweight for
+this use case. AG Grid has its own CSS system that conflicts with Tailwind v4.
+TanStack Table is headless — Tailwind styles apply directly to `<td>/<th>`.
+**Confidence: HIGH** — TanStack Table v8 is the explicit shadcn/ui data table
+recommendation. Version 8.21.3 confirmed on npm as of March 2026.
 
 ```bash
-# Python backend — no new dependencies for v1.1
-# All Langflow integration uses existing httpx
-
-# Dashboard (run from dashboard/ directory, formerly widget/)
-pnpm dlx shadcn@latest add chart
-pnpm add date-fns swr
+pnpm add @tanstack/react-table
 ```
+
+---
+
+### 3. @tanstack/react-virtual ^3.13.22
+
+**Purpose:** Virtual scrolling for the Conversation Explorer list when handling
+1,000+ conversations. Without virtualization, rendering 500+ rows in a React
+table causes visible jank on scroll.
+
+**When to apply:** Only in the conversation list component, not the analytics
+charts. Apply row virtualization via `useVirtualizer` when the conversation
+count exceeds ~200 rows.
+
+**Why not pagination alone:** Pagination forces page-reload UX. Virtual scroll
+gives the Linear-style infinite scroll feel while maintaining DOM performance.
+Can co-exist with TanStack Table (the two TanStack libraries are independent).
+
+**Confidence: MEDIUM** — Version 3.13.22 confirmed on npm March 2026. Pattern
+is well-documented in TanStack Virtual docs. Specific integration with shadcn
+Table requires implementation care (fixed row height or dynamic measurement).
+
+```bash
+pnpm add @tanstack/react-virtual
+```
+
+---
+
+### 4. nuqs ^2.8.9
+
+**Purpose:** Type-safe URL search params as React state for the Conversation
+Explorer's filter/sort state: `?status=open&channel=chat&sort=sentiment&page=2`.
+
+**Why:** URL-persisted filter state means:
+1. Filters survive page refresh.
+2. Managers can share a filtered view by copying the URL.
+3. Browser back/forward works naturally for navigation between filter states.
+
+**Why not useState + manual URLSearchParams:** `useSearchParams()` from Next.js
+requires `Suspense` boundaries and manual serialization/deserialization. nuqs
+provides `useQueryState` (a drop-in for `useState`) with automatic URL sync,
+type coercion, and batch updates. The library is 6 kB gzipped.
+
+**Why not Zustand for filter state:** Zustand state is ephemeral (lost on
+refresh). Global state store for transient UI filter state adds complexity
+without the shareability benefit of URL state.
+
+**Compatibility note:** nuqs 2.x supports Next.js >=14.2.0, App Router and
+Pages Router, React 19. Requires `NuqsAdapter` wrapping in `app/layout.tsx`.
+**Confidence: HIGH** — nuqs 2.8.9 confirmed on npm March 2026, active
+maintenance (published 14 days ago per npm), official Next.js App Router support.
+
+```bash
+pnpm add nuqs
+```
+
+---
+
+### 5. Recharts — No Version Change Needed
+
+The existing `recharts@2.15.4` covers all chart types required for v1.3:
+- `<AreaChart>` — sentiment timeline over time (area with gradient fill)
+- `<ComposedChart>` — volume bars + sentiment line overlay
+- `<BarChart>` — top issues by frequency, resolution rate by channel
+- `<RadarChart>` — team agent performance overview (optional)
+
+The `chart.tsx` shadcn wrapper (already in `components/ui/chart.tsx`) handles
+CSS variable theming, tooltips, and legends. Build directly on this wrapper.
+
+**Do NOT add Tremor, nivo, Victory, or Visx for this milestone.** Recharts via
+shadcn's `chart.tsx` covers all required chart types and integrates with the
+existing OKLCH color token system. Adding a second charting library would split
+the visual language.
+
+**Recharts v3 note:** shadcn is tracking a Recharts v3 migration (GitHub issue
+#7669). As of March 2026, v3 is not released. Continue using v2.15.4.
+**Confidence: HIGH** — Verified on shadcn/ui charts page and Recharts npm.
+
+---
+
+### 6. SWR — Already Present, Extend Usage
+
+SWR is already in the stack for manager analytics polling (added in v1.1).
+Extend its usage for:
+- Team overview metrics (30s refresh interval)
+- Alerts panel (30s refresh)
+- Conversation list (30s refresh for new conversations, with SSE for active ones)
+
+The existing `useAssistStream` hook (native `EventSource`) handles SSE for the
+agent workspace — do not replace with SWR or any SSE library. Extend the same
+pattern for team-level SSE (new conversation arrivals, real-time alert events).
+
+**No version change needed.** SWR ^2.3.x is current.
+**Confidence: HIGH** — Pattern validated in v1.1.
+
+---
+
+## What NOT to Add
+
+| Avoid | Why | Use Instead |
+|-------|-----|-------------|
+| Tremor | Built on Recharts (same engine); conflicts with shadcn/ui's OKLCH tokens; redundant | Recharts via `chart.tsx` |
+| AG Grid / react-data-grid | Own CSS system conflicts with Tailwind v4; overkill for conversation table | TanStack Table + shadcn Table |
+| Framer Motion | 43 kB gzipped for animations; overkill for this scope; `tw-animate-css` (already installed) covers transitions and entry animations | tw-animate-css + Tailwind CSS transitions |
+| Zustand / Jotai | Filter/sort state belongs in URL (nuqs); view state is local; no cross-component shared state patterns identified | nuqs (URL state), useState (local) |
+| React Query / TanStack Query | SWR is already present and sufficient; TanStack Query adds 48 kB and cache invalidation complexity not needed | SWR |
+| D3.js | Raw D3 requires ~500 lines of boilerplate for charts Recharts already provides | Recharts via shadcn `chart.tsx` |
+| react-window / react-virtualized | Deprecated in favor of TanStack Virtual; react-window has no active maintainer | @tanstack/react-virtual |
+| Nivo | SSR not compatible with Next.js App Router without `"use client"` wrapper per chart; bundle is larger (D3 base + Nivo = ~100 kB); no advantage over Recharts for these chart types | Recharts |
+| Redux Toolkit | Enterprise-scale state management for a single-tenant dashboard; Context + nuqs covers all state needs | nuqs + useState |
+| React Hot Toast | shadcn has adopted Sonner as its official toast; mixing two toast systems creates visual inconsistency | Sonner via `pnpm dlx shadcn@latest add sonner` |
+| next-themes | The existing design system uses OKLCH CSS variables; dark mode is handled via Tailwind's `dark:` variant and the `@custom-variant dark` in `globals.css`. Adding next-themes is appropriate IF a theme toggle is a v1.3 requirement — but flag it as a deferred decision |  CSS variable toggle if needed |
+
+---
+
+## Stack Patterns by Feature Area
+
+**Team Overview (manager command center):**
+- Layout: shadcn `Sidebar` + route groups `(manager)/`
+- Data: SWR at 30s interval hitting `/api/v1/metrics/team`
+- Visualization: Recharts `<BarChart>` for volume, `<AreaChart>` for trend
+- Status indicators: shadcn `Badge` + `Avatar` (existing components)
+
+**Conversation Explorer:**
+- Layout: Full-width with shadcn `Tabs` (All / Open / Resolved / Escalated)
+- Table: TanStack Table + shadcn `<Table>` + TanStack Virtual for virtualized rows
+- Filters: nuqs `useQueryState` for status, channel, sentiment, date range
+- Date filtering: date-fns `isWithinInterval` + `parseISO` (already in stack)
+
+**Trends Dashboard:**
+- Visualization: Recharts `<ComposedChart>` (bar+line), `<AreaChart>` (stacked)
+- Data: SWR at 30s interval
+- Time range selection: nuqs for `?range=7d|30d|90d` persistence
+
+**Alerts & Escalations:**
+- Notifications: Sonner (via shadcn `sonner` component) for real-time toast alerts
+- SSE for incoming alerts: extend `useAssistStream` pattern (native `EventSource`)
+- Alert list: shadcn `Alert` + `Table` + `Badge`
+
+**Agent Workspace Polish:**
+- No new libraries — pure CSS/Tailwind v4 refinement of existing components
+- Sidebar navigation replaces current `NavBar` toggle
+- Command palette (shadcn `Command`) for keyboard-first navigation
 
 ---
 
@@ -344,30 +249,63 @@ pnpm add date-fns swr
 
 | Package | Version | Compatible With | Notes |
 |---------|---------|-----------------|-------|
-| shadcn/ui chart | latest (copy-paste) | Next.js 15, Tailwind v4, React 19 | Copies chart.tsx into project — no version lock |
-| Recharts | ^2.x (shadcn-installed) | React 18/19 | v3 upgrade pending (shadcn#7669); do not pin separately |
-| date-fns | ^4.x | TypeScript 5, Next.js 15 | ESM-only in v4; Next.js 15 handles this natively |
-| SWR | ^2.3.x | Next.js 15 App Router (client components only) | Cannot use in Server Components — place in `"use client"` components |
-| Langflow webhook API | 1.8.0 | `POST /api/v1/webhook/{flow_id}` | Requires Webhook component as flow entry node |
-| Langflow API Request | 1.8.0 | Outbound POST from flow | Built-in component, no version constraint |
+| @tanstack/react-table | ^8.21.3 | React 19, TypeScript 5 | Headless — no CSS conflicts with Tailwind v4 |
+| @tanstack/react-virtual | ^3.13.22 | React 19, TypeScript 5 | Independent of react-table — optional additive |
+| nuqs | ^2.8.9 | Next.js >=14.2.0, React 19, App Router | Requires `NuqsAdapter` in `app/layout.tsx` |
+| shadcn sidebar | via CLI (latest) | Next.js 15/16, Tailwind v4, React 19 | Cookie state requires `cookies()` import in layout |
+| sonner | via shadcn CLI (v2.x underlying) | React 18/19, Next.js App Router | `<Toaster />` in root layout as `"use client"` |
+| Recharts | 2.15.4 (existing) | React 19 | v3 not yet released; do not upgrade speculatively |
+| SWR | ^2.x (existing) | Next.js App Router | Client components only — `"use client"` required |
+
+---
+
+## Installation Commands
+
+```bash
+# From widget/ directory
+
+# New npm packages
+pnpm add @tanstack/react-table @tanstack/react-virtual nuqs
+
+# shadcn CLI installs (copies .tsx files, no new npm entries in package.json)
+pnpm dlx shadcn@latest add sidebar
+pnpm dlx shadcn@latest add command
+pnpm dlx shadcn@latest add sonner
+pnpm dlx shadcn@latest add dialog
+pnpm dlx shadcn@latest add sheet
+pnpm dlx shadcn@latest add tabs
+pnpm dlx shadcn@latest add table
+pnpm dlx shadcn@latest add dropdown-menu
+pnpm dlx shadcn@latest add select
+pnpm dlx shadcn@latest add input
+pnpm dlx shadcn@latest add tooltip
+pnpm dlx shadcn@latest add separator
+pnpm dlx shadcn@latest add avatar
+pnpm dlx shadcn@latest add progress
+pnpm dlx shadcn@latest add alert
+```
+
+**Net new production dependencies in package.json: 3**
+(`@tanstack/react-table`, `@tanstack/react-virtual`, `nuqs`)
 
 ---
 
 ## Sources
 
-- Langflow webhook docs (verified 2026-03-13): https://docs.langflow.org/webhook
-- Langflow API Request component: https://docs.langflow.org/api-request
-- Langflow flow run endpoints: https://docs.langflow.org/api-flows-run
-- Langflow 1.8 release (V2 workflow API beta, webhook auth): https://www.langflow.org/blog/langflow-1-8
-- shadcn/ui charts (verified 2026-03-13): https://ui.shadcn.com/charts
-- shadcn Recharts v3 migration issue: https://github.com/shadcn-ui/ui/issues/7669
-- date-fns v4 npm: https://www.npmjs.com/package/date-fns
-- SWR v2 docs: https://swr.vercel.app/
-- Next.js 15 SSE with App Router: https://hackernoon.com/streaming-in-nextjs-15-websockets-vs-server-sent-events
-- HMAC webhook signature pattern: https://www.svix.com/guides/receiving/receive-webhooks-with-python-fastapi/
-- NextAuth.js v5 (deferred auth reference): https://authjs.dev/
+- shadcn/ui sidebar docs (verified 2026-03-16): https://ui.shadcn.com/docs/components/sidebar
+- shadcn/ui command docs: https://ui.shadcn.com/docs/components/command
+- shadcn/ui data table docs: https://ui.shadcn.com/docs/components/data-table
+- shadcn/ui charts (Recharts base): https://ui.shadcn.com/charts
+- shadcn/ui sonner docs: https://ui.shadcn.com/docs/components/sonner
+- @tanstack/react-table v8.21.3 on npm: https://www.npmjs.com/package/@tanstack/react-table
+- @tanstack/react-virtual v3.13.22 on npm: https://www.npmjs.com/package/@tanstack/react-virtual
+- nuqs v2.8.9 on npm / nuqs.dev: https://nuqs.dev
+- nuqs Next.js App Router support: https://github.com/47ng/nuqs
+- Sonner v2.x on npm: https://www.npmjs.com/package/sonner
+- shadcn sidebar cookie persistence (GitHub issue): https://github.com/shadcn-ui/ui/issues/8176
+- TanStack Virtual + shadcn table virtualization discussion: https://github.com/shadcn-ui/ui/discussions/3048
 
 ---
 
-*Stack research for: AI Context v1.1 — Langflow webhook trigger, generic webhook schema, standalone dashboard*
-*Researched: 2026-03-13*
+*Stack research for: AI Context v1.3 — Modern SaaS UI/UX Redesign (command center)*
+*Researched: 2026-03-16*

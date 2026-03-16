@@ -1,276 +1,230 @@
 # Pitfalls Research
 
-**Domain:** AI Customer Intelligence Platform — v1.1 Migration (Langflow webhook trigger, generic webhook schema, standalone dashboard, aictx rename)
-**Researched:** 2026-03-13
-**Confidence:** HIGH (codebase read directly; Langflow webhook behavior verified against official docs; rename/migration patterns from official Docker Compose docs and community post-mortems)
+**Domain:** Customer Intelligence Platform — v1.3 UI/UX Redesign (Modern SaaS dashboard, conversation explorer, team monitoring, historical analytics, alert/escalation system)
+**Researched:** 2026-03-16
+**Confidence:** HIGH (codebase read directly; SSE/nginx buffering verified against official docs and community reports; PostgreSQL LISTEN/NOTIFY scaling verified against recall.ai post-mortem and asyncpg docs; Recharts performance verified against official docs and GitHub issues)
 
 ---
 
 ## Critical Pitfalls
 
-### Pitfall 1: Langflow Webhook Returns "Task Started" — Never the Flow Result
+### Pitfall 1: Adding New SSE Streams for Team Monitoring Breaks the Single PostgresListener Connection
 
 **What goes wrong:**
-The Langflow `/api/v1/webhook/{flow_id}` endpoint returns immediately with `{"status": "in progress", "message": "Task started in the background"}`. It does not return flow results to the caller and has no built-in callback URL mechanism. Teams switching from pull-based `/api/v1/run/{flow_id}` assume the webhook endpoint works similarly — they trigger it and wait for a result. The result never comes. The flow runs in the background and its output is inaccessible to aictx unless a second call path is wired up explicitly.
+The existing `PostgresListener` singleton holds ONE dedicated asyncpg connection and fans out to multiple `asyncio.Queue` instances per channel. This works correctly for the current pattern where each conversation has one channel (`assist_{conversation_id}`) and a small number of concurrent agents. Adding team monitoring (agent status, live queue depth, active conversation count) requires subscribing to new NOTIFY channels (e.g., `team_status`, `queue_metrics`). If the new monitoring views open a second `PostgresListener` instance — or if developers call `asyncpg.connect()` directly in a new service instead of reusing `app.state.pg_listener` — the system ends up with two separate asyncpg connections both issuing `LISTEN` on overlapping channels. The second connection never receives notifications sent on the first connection's `NOTIFY`, causing the monitoring dashboard to show stale data while appearing live (the SSE connection is open but events never arrive).
 
 **Why it happens:**
-The Langflow `/run` endpoint is synchronous: aictx POSTs, waits, receives the full output. Teams model the webhook endpoint the same way. The Langflow docs describe the webhook endpoint as "fire-and-forget" but do not prominently explain how to retrieve results from a webhook-triggered flow. This is the core architectural mismatch when moving from pull to push.
+Developers adding a new monitoring feature create a new service file and don't know `app.state.pg_listener` exists. They look at how SSE works in `assist.py` and replicate the pattern without checking that `pg_listener` is a singleton attached to `app.state`. A second `asyncpg.connect()` creates a separate connection pool slot and receives no fan-out from the existing listener.
 
 **How to avoid:**
-The only way to get flow results from a webhook-triggered Langflow flow is to have Langflow call back to aictx. The flow must end with an HTTP Request component that POSTs its output to an aictx endpoint (e.g., `POST /api/v1/internal/langflow-callback`). aictx must expose this endpoint before Langflow is reconfigured. The full round-trip is: aictx receives external webhook → triggers Langflow webhook → Langflow runs flow → Langflow calls aictx callback with result → aictx processes result.
-
-- Implement `POST /api/v1/internal/langflow-callback` on aictx first
-- Langflow flow must include an HTTP Request component as its terminal node
-- Pass the `conversation_id` and `contact_id` in the webhook trigger payload so Langflow can include them in the callback
-- The callback endpoint must be reachable from Langflow on the `internal` Docker network: `http://aictx:8000/api/v1/internal/langflow-callback`
-- Never call the Langflow `/run` endpoint from inside a Celery task if moving to webhook mode — this creates two active code paths for the same operation
+Always inject `pg_listener` from `request.app.state.pg_listener` for any new SSE endpoint. Never call `asyncpg.connect()` directly in a router or service for LISTEN purposes. The `PostgresListener` in `services/pg_notify.py` already supports multiple channels — add team monitoring by subscribing to new channel names (`team_status`, `queue_depth`) on the same singleton instance. Any new channels requiring NOTIFY must be sent via the singleton's `notify()` method or via raw `pg_notify()` from the worker process.
 
 **Warning signs:**
-- aictx triggers Langflow webhook and flow runs (visible in Langflow UI) but no downstream action occurs
-- Celery tasks complete successfully but `customer_profiles` table never updates
-- Extraction and assist still work only in the `EXTRACTION_MODE=gemini` / `ASSIST_MODE=anthropic` fallback paths
-- Langflow flow logs show successful execution but no corresponding callback log in aictx
+- New monitoring SSE endpoint connects successfully but never receives events
+- `pg_listener._queues` shows only `assist_*` channels, none for team monitoring
+- Two asyncpg connections visible in `pg_stat_activity` where one is expected
+- `assist_event_generator` receives events normally but team monitoring generator does not
 
 **Phase to address:**
-Phase 1 (Langflow Webhook Integration) — design the callback endpoint before any webhook trigger code is written. The callback contract (schema, auth, idempotency) must be finalized before the Langflow flow is built.
+Phase 1 (Team Monitoring) — before writing any new SSE endpoint, verify the endpoint uses `app.state.pg_listener` and add a test asserting the new channel receives events from a NOTIFY on the same connection.
 
 ---
 
-### Pitfall 2: Chatwoot-Specific Assumptions Embedded Deep in the Ingest Pipeline
+### Pitfall 2: Analytics Query Using `jsonb_array_elements` on `channel_history` Degrades as Customer Profiles Grow
 
 **What goes wrong:**
-The current `webhooks.py` router hardcodes Chatwoot field paths throughout: `payload.get("meta", {}).get("sender", {}).get("id")`, `payload.get("conversation", {}).get("meta")`, `payload.get("inbox", {}).get("channel_type")`. These fields are Chatwoot-specific and do not exist in other platform payloads. The `hmac_verifier.py` dependency hardcodes Chatwoot header names (`X-Chatwoot-Signature`, `X-Chatwoot-Timestamp`) and Chatwoot's specific signing format (`sha256=HMAC-SHA256(secret, "{timestamp}.{body}")`). If a developer adds a generic `/api/v1/webhooks/generic` endpoint without extracting these Chatwoot assumptions into a separate adapter, the "generic" endpoint silently tries to parse generic payloads as Chatwoot payloads and produces wrong `contact_id=0`, `channel="unknown"` values — valid enough to not crash, but wrong enough to corrupt customer profiles.
+The existing `/api/v1/analytics` endpoint runs `jsonb_array_elements(channel_history::jsonb)` on the `customer_profiles` table to unnest conversation history entries. For historical analytics covering 30 days or more, this query scans every row in `customer_profiles` that has entries within the date range. As the platform grows, `channel_history` JSONB arrays grow per customer (each conversation appends an entry). PostgreSQL's TOAST mechanism kicks in for JSONB values exceeding ~2KB, adding 2-10x query overhead per row. With 1,000+ customers, the 30-day analytics query can degrade from milliseconds to seconds. The new historical analytics dashboard (trends, resolution rates, top issues) will add 3-5 more queries with similar unnesting patterns, making the analytics page visibly slow.
 
 **Why it happens:**
-The v1.0 implementation was intentionally Chatwoot-specific. Moving to platform-agnostic does not mean deleting that code — it means adding an adapter layer that Chatwoot still uses, while generic payloads use a different path. Teams often try to add a single `generic` endpoint and use `if platform == "chatwoot"` branches inline, which mixes concerns and still couples the extraction logic to platform field shapes.
+The current analytics endpoint was built for 7/30-day volume and sentiment — two queries that are acceptable at small scale. Adding more analytics screens (resolution rates, top issue categories, agent performance) multiplies the number of JSONB unnesting queries without addressing the underlying indexing or normalization gap.
 
 **How to avoid:**
-Define a `GenericWebhookPayload` Pydantic model first, with fields: `event_id`, `event_type`, `platform`, `conversation_id`, `contact_id`, `contact_email`, `contact_name`, `channel`, `content`, `timestamp`. This is the normalized schema all downstream tasks receive. Create a `chatwoot_adapter.py` that converts the Chatwoot raw payload into `GenericWebhookPayload`. The existing `/api/v1/webhooks/chatwoot` endpoint continues to use the Chatwoot adapter. The new `/api/v1/webhooks/generic` endpoint accepts pre-normalized payloads and validates them directly against `GenericWebhookPayload`. No platform field paths appear in ingest tasks or extraction services.
-
-- Keep `verify_chatwoot_signature` as a Chatwoot-specific dependency — do not rename it to something generic
-- The generic endpoint needs its own signature verification strategy (HMAC with a platform-provided secret, passed as a header)
-- Redis deduplication key must use `event_id` from the generic schema, not Chatwoot's `payload.get("id")` which may be `0` or missing for non-Chatwoot payloads
-- `contact_id=0` from a missing field is a silent failure that corrupts the profile upsert — add a validation gate that rejects payloads with no identifiable contact
+Add a GIN index on `channel_history::jsonb` for path queries: `CREATE INDEX CONCURRENTLY idx_customer_profiles_channel_history ON customer_profiles USING gin(channel_history::jsonb)`. More importantly, for the new analytics screens, avoid unnesting `channel_history` at query time — instead create a separate `conversation_events` table that stores one row per conversation event (conversation_id, contact_id, channel, timestamp, sentiment, resolution_status). Analytics queries join against this normalized table using standard indexes. This is a schema migration but prevents compounding JSONB performance issues. If not migrating immediately, at minimum add `EXPLAIN ANALYZE` baselines for each new analytics query before shipping the screen.
 
 **Warning signs:**
-- Customer profiles with `contact_id=0` appearing in the database
-- Extraction tasks processing empty `conversation_id=0` records
-- `channel` field showing `"unknown"` for all generic webhook events
-- Redis deduplication keys colliding across different platforms (two platforms both generate `event_id=123`)
+- Analytics page takes >500ms on datasets with >500 customer profiles
+- `EXPLAIN ANALYZE` shows `Seq Scan on customer_profiles` with high row count estimates
+- Query time grows linearly with customer profile count (observable at >200 profiles)
+- `customer_profiles` rows with large `channel_history` arrays triggering TOAST decompression
 
 **Phase to address:**
-Phase 1 (Generic Webhook Schema) — define `GenericWebhookPayload` as the first artifact, before touching any router code. All subsequent work validates against this schema.
+Phase 2 (Historical Analytics Dashboard) — run `EXPLAIN ANALYZE` for every analytics query on a representative dataset before building the UI. If query time exceeds 200ms on test data, address the indexing or normalization before shipping. Do not build 4 analytics screens on top of a slow query foundation.
 
 ---
 
-### Pitfall 3: Service Rename Leaves Stale References That Break Silently at Runtime
+### Pitfall 3: New Polling Hooks for Conversation Explorer Don't Clean Up on Unmount, Causing Stale State Accumulation
 
 **What goes wrong:**
-Renaming `fastapi/` directory to `aictx/` and updating `docker-compose.yml` service names creates a rename surface across at least 11 files identified in the codebase:
-- `docker-compose.yml`: 5 service definitions (`fastapi`, `fastapi-worker`, `fastapi-assist-worker`, `fastapi-crm-worker`) plus `nginx` `depends_on`
-- `nginx/nginx.conf`: `upstream fastapi_app { server fastapi:8000; }` — Docker DNS lookup uses the service name; if compose service is `aictx` but nginx still says `fastapi`, nginx fails to resolve the upstream
-- `fastapi/tests/test_infrastructure.py`: asserts `proxy_pass http://fastapi_app` — test passes after rename but tests the wrong string, masking broken nginx config
-- `Makefile`: `docker compose exec fastapi pytest tests/` — fails silently or targets a non-existent service
-- `fastapi/scripts/smoke-test-stack.sh` and `scripts/smoke-test-stack.sh`: hardcoded service names
-- `docs/chatwoot-dashboard-app-setup.md`: `make logs fastapi` reference
-- `.planning/` research and roadmap files: references to "fastapi" service
-
-The critical failure mode is nginx: `server fastapi:8000` in nginx.conf resolves via Docker's internal DNS to the compose service name. After rename, `fastapi` no longer resolves. Nginx starts, health check passes (nginx itself is healthy), but all webhook and assist traffic returns 502. This is hard to debug because nginx logs say `connect() failed (111: Connection refused)` pointing to a DNS resolution failure, not a configuration error.
+The existing `useConversationList` hook polls every 5 seconds with correct `clearInterval` cleanup. The new conversation explorer adds search, filter, and sort state — each filter change triggers a new `useEffect` with a fresh `fetch`. If developers add multiple `useEffect` calls without corresponding cleanup or without a proper `cancelledRef` pattern (already used in `useAnalytics`), fetch responses that arrive after a filter change update stale state: the user types a search query, the previous query's response arrives 300ms later and overwrites the results from the newer query. At the same time, multiple concurrent polls for agent status (team monitoring), conversation list, and analytics all fire independently without any coordination, causing 3-5 simultaneous API calls every few seconds as the manager's view activates.
 
 **Why it happens:**
-Developers update `docker-compose.yml` and the directory name but treat `nginx.conf` as infrastructure config they don't need to touch. The Docker DNS coupling between compose service names and nginx upstream `server` directives is not obvious.
+Adding filter/search state to a polling hook is non-trivial. Developers add a new `useEffect` for the search query without cancelling in-flight requests from the previous query. The `cancelledRef` pattern from `useAnalytics` is correct but easy to miss or skip in new hooks. Without an `AbortController`, fetch calls from the previous render cannot be cancelled.
 
 **How to avoid:**
-Create a rename checklist before starting and complete it atomically in a single commit:
-1. Rename `fastapi/` directory to `aictx/`
-2. Update all 5 service names in `docker-compose.yml` (`fastapi` → `aictx`, `fastapi-worker` → `aictx-worker`, etc.)
-3. Update `nginx.conf` upstream: `upstream aictx_app { server aictx:8000; }` and all `proxy_pass` references
-4. Update `nginx` `depends_on` in compose to reference `aictx`
-5. Update `Makefile` `test` target: `docker compose exec aictx pytest tests/ -x -q`
-6. Update `pyproject.toml` `name` field: `ai-context-aictx`
-7. Update `test_infrastructure.py` assertions to match new upstream name
-8. Update smoke test scripts
-9. Update docs references
-10. Search for `"fastapi"` string in all non-Python files to catch anything missed
-
-After the rename, `docker compose up -d && curl http://localhost/health` must succeed before committing.
+Every fetch inside a `useEffect` must use `AbortController`: create `const controller = new AbortController()`, pass `{ signal: controller.signal }` to `fetch()`, and call `controller.abort()` in the cleanup function. The `cancelledRef` pattern (checking `if (cancelledRef.current) return` after `await`) is already present in `useAnalytics` — extend this pattern to all new hooks. For the conversation explorer with search/filter, debounce the search input with a 300ms delay before triggering a fetch so filter changes don't fire a fetch per keystroke. Coordinate poll timers: if the manager view has 3 polling hooks active simultaneously, stagger their intervals to avoid thundering herd (e.g., analytics every 30s, agent status every 15s, conversation list every 10s — offset start times by 3s each).
 
 **Warning signs:**
-- nginx 502 on `/api/v1/webhooks/` after rename but nginx container is healthy
-- `docker compose exec fastapi ...` returns "no such service: fastapi"
-- Infrastructure tests still passing despite broken nginx config (because they assert the wrong string)
-- Celery workers failing to connect to broker (if compose network aliases were hardcoded)
+- Search results flicker when typing (old results overwrite new results momentarily)
+- Browser DevTools network tab shows simultaneous requests for analytics, agent status, and conversations firing at the same second
+- Navigating away from the manager view and back causes a spike in API calls (intervals not cleaned up)
+- `cancelledRef.current` never set to `true` in a hook's cleanup
 
 **Phase to address:**
-Phase 0 (Rename) — rename must be the first phase, completed and verified before any other v1.1 work begins. Mixed-state codebases (some references updated, some not) cause cascading failures in subsequent phases.
+Phase 1 (UI Foundation) and every subsequent phase that adds a polling hook — establish the `AbortController` + `cancelledRef` pattern as a mandatory hook template before writing any new data-fetching logic.
 
 ---
 
-### Pitfall 4: Langflow Callback Endpoint Has No Auth — Celery Workers Accept Any Caller
+### Pitfall 4: Redesigning Components In-Place Breaks the Existing Agent Workspace Without a Clear Rollback Point
 
 **What goes wrong:**
-The new `POST /api/v1/internal/langflow-callback` endpoint receives flow results from Langflow and dispatches Celery tasks. If this endpoint has no authentication, any process on the `internal` Docker network can POST arbitrary data to it and trigger profile upserts with fabricated extraction results. The v1.0 tech debt note flags "No auth on assist endpoints" — adding the callback endpoint without auth repeats this mistake at a more dangerous point in the pipeline (profile writes, not just reads).
+The current dashboard has 12 functional components in `widget/components/`. A redesign that modifies these files directly — changing className strings, restructuring JSX trees, swapping card layouts — risks breaking the working agent assist flow (SSE stream rendering, sentiment badge display, degraded banner visibility) mid-refactor. If the visual redesign is mixed into the same commit as SSE hook changes or API schema changes, a bug in the SSE layer cannot be isolated from a visual regression in a new layout component. The result is a broken production deploy that requires reverting the entire visual overhaul to restore SSE functionality.
 
 **Why it happens:**
-The endpoint is on the `internal` network only, so teams reason "network isolation is sufficient." But `internal` network is shared by all Docker services including Langflow, Redis, and any future services added. The Langflow flow itself has no built-in request signing on its HTTP Request output component.
+Visual redesigns feel like "just CSS changes" but modern shadcn/ui + Tailwind patterns involve restructuring JSX hierarchies (wrapping in `<Card>`, adding `<CardHeader>/<CardContent>`, changing flex/grid layouts) in ways that can break conditional rendering logic. For example, wrapping `DegradedBanner` inside a new layout `<div>` with `overflow-hidden` silently hides the banner even though the condition is correct.
 
 **How to avoid:**
-Add a shared secret header to the Langflow callback. The Langflow HTTP Request component supports custom headers — add `X-Aictx-Internal-Secret: {LANGFLOW_CALLBACK_SECRET}`. The `langflow-callback` endpoint verifies this header with `secrets.compare_digest`. Store the secret in `fastapi.env` (later `aictx.env`) as `LANGFLOW_CALLBACK_SECRET`. This is not cryptographically strong (no HMAC over body) but prevents accidental or naive requests from being processed. Full HMAC verification can be added in a follow-up milestone.
+Separate visual refactoring from functional refactoring using the strangler fig pattern: create new `-v2` component variants (e.g., `AssistPanelV2.tsx`) alongside the existing ones, switch the page to use the new variant after it passes a visual review, then delete the old variant. Never modify a component that is in the SSE rendering path (AssistPanel, ContextCard, SuggestedResponses, DegradedBanner) without first adding a visual regression baseline. Commit the design system tokens (CSS variables for the Modern SaaS palette) separately and first, verify existing components still render correctly, then proceed to individual component redesigns.
 
 **Warning signs:**
-- Callback endpoint accepts requests with no `Authorization` or custom secret header
-- Any Docker container on the `internal` network can trigger a profile upsert by curling the callback
-- Missing `LANGFLOW_CALLBACK_SECRET` env var with no startup validation
+- SSE `status` states (connecting, live, stale, degraded) not visually distinguishable after redesign
+- `DegradedBanner` no longer visible because a parent container has `overflow-hidden` or `hidden` class
+- Sentiment badges rendering but with wrong colors (CSS variable names changed but badge component uses hardcoded values)
+- Linting passes but `npm run build` fails because JSX restructuring introduced TypeScript type errors
 
 **Phase to address:**
-Phase 1 (Langflow Webhook Integration) — implement the callback secret on the same day the callback endpoint is created.
+Phase 1 (UI Foundation / Design System Tokens) — establish tokens and verify existing components render correctly before touching any component's internal structure.
 
 ---
 
-### Pitfall 5: Pull-Based Celery Tasks and Push-Based Webhook Tasks Running in Parallel During Transition
+### Pitfall 5: Manager Dashboard and Agent Workspace Sharing State Causes Cross-Role Data Leakage in the Same Session
 
 **What goes wrong:**
-During the migration from pull (`EXTRACTION_MODE=langflow` via `/api/v1/run/`) to push (Langflow webhook trigger + callback), both code paths may be active simultaneously. The existing `langflow_client.py` is called from extraction tasks with `EXTRACTION_MODE=langflow`. If the environment variable is still set, both the old pull path AND the new webhook path trigger for the same conversation: two Langflow flow executions, two profile upserts, and two CRM enrichment calls per conversation. Because `upsert_customer_profile` uses a PostgreSQL upsert, the second write silently overwrites the first with potentially different data depending on execution order.
+The current `dashboard/page.tsx` uses a `view` state toggle (`"agent"` | `"manager"`) to switch between `AssistPanel` and `ManagerAnalytics`. The agent workspace maintains `selectedId` state (active conversation for SSE streaming). When the manager adds conversation explorer with its own `selectedId` for drill-down, both views share the same state in a single page component. An agent selects conversation 123 for SSE streaming, then switches to manager view — the manager's conversation explorer pre-selects conversation 123 because `selectedId` is still set. More seriously: if the new manager analytics queries include agent-level performance metrics, those metrics are visible to any user who toggles to the manager view, even if the intent is that only managers should see them. With no authentication on the dashboard (tech debt item carried from v1.1), the single-page toggle architecture means there is no enforcement boundary between roles.
 
 **Why it happens:**
-The migration is incremental: the webhook trigger is added, but `EXTRACTION_MODE` is not immediately cleared from the env file. The old pull path remains in `langflow_client.py` and is still called from the Celery extraction task. No integration test covers the "both paths active" scenario.
+The current toggle is a quick architectural shortcut that works for two views with no shared state. Adding 4 manager screens (team overview, conversation explorer, trends, alerts) means shared state between views grows in complexity. Without explicit state scoping per view, React's single-component state makes all view-level state globally visible.
 
 **How to avoid:**
-- The migration must be atomic: either the flow is webhook-triggered (Langflow callback path) OR it is pull-based (langflow_client.py). Never both simultaneously.
-- On the same day the Langflow webhook trigger is deployed, set `LANGFLOW_EXTRACTION_FLOW_ID=` (empty) and `LANGFLOW_ASSIST_FLOW_ID=` (empty) to force direct API fallback until the callback endpoint is verified end-to-end
-- Add a startup assertion to aictx: if both `LANGFLOW_WEBHOOK_TRIGGER_URL` and `LANGFLOW_EXTRACTION_FLOW_ID` are set, log a `CRITICAL` warning and refuse to start (or at minimum log with enough severity to be caught)
-- Remove `run_extraction_flow` from `langflow_client.py` only after the callback path is confirmed working
+Split the manager view into its own route (`/dashboard/manager`) with its own component tree and isolated state. The agent workspace stays at `/dashboard/agent`. Use Next.js App Router route groups to co-locate both under the dashboard layout. Each route manages its own `selectedId`, polling hooks, and SSE subscriptions. The `NavBar` becomes a navigation bar that routes between pages rather than a toggle button that swaps component trees. This also enables direct-linking to specific views and enables future per-role auth gates at the route level.
 
 **Warning signs:**
-- `extract_conversation` Celery task completing twice for the same `conversation_id` within seconds
-- `failed_extractions` table showing duplicate entries for the same conversation
-- LLM API costs 2x higher than expected per conversation volume
-- CRM enrichment running twice for the same `contact_id`
+- Switching from agent view to manager view pre-selects the agent's last active conversation in the explorer
+- Manager analytics polls fire while user is in the agent view (useEffect not scoped to manager route)
+- No way to direct-link to the manager view (URL always shows `/dashboard`)
+- Agent performance metrics visible to any user who knows the toggle exists
 
 **Phase to address:**
-Phase 1 (Langflow Webhook Integration) — gate on env vars explicitly; document the transition state; do not leave both paths active.
+Phase 1 (Navigation Architecture) — route split must happen before any manager screen is built. Building 4 manager screens as component trees under a toggle creates unmigrateable state coupling.
 
 ---
 
-### Pitfall 6: Generic Webhook Schema Breaks Redis Deduplication Key Collisions Across Platforms
+### Pitfall 6: nginx Buffering Kills Real-Time SSE Events for New Team Monitoring Streams
 
 **What goes wrong:**
-The existing deduplication in `services/deduplication.py` uses `event_id = str(payload.get("id", ""))` — a Chatwoot-specific field. For a generic webhook, different platforms use different ID field names and ID spaces. Platform A's `event_id=1234` and Platform B's `event_id=1234` are different events but produce the same Redis key, causing Platform B's event to be dropped as a duplicate. Alternatively, if a platform sends no event ID, `event_id=""` is used and all events from that platform deduplicate to the same key.
+The existing SSE stream at `GET /api/v1/assist/{conversation_id}/stream` correctly sets `X-Accel-Buffering: no` in the response headers (confirmed in `assist.py`). Any new SSE endpoints added for team monitoring (e.g., `GET /api/v1/team/status/stream`) or alert notifications will silently have nginx buffering enabled by default unless the developer explicitly adds the same header. With nginx proxy buffering active, SSE events are held in nginx's buffer (default 8KB) before being flushed to the browser. Team status updates appear delayed by several seconds or not at all until the buffer fills. The developer sees correct behavior in local development (no nginx proxy) but delayed events in Docker Compose.
 
 **Why it happens:**
-The deduplication key was designed for Chatwoot's monotonically increasing integer IDs. Generic webhooks from arbitrary platforms need namespaced deduplication keys.
+`X-Accel-Buffering: no` is not a standard HTTP header that developers add by default. It is a nginx-specific control header. New SSE endpoints copy the generator pattern from `sse_hub.py` without copying the headers from `assist.py`. The `EventSourceResponse` from `sse-starlette` does not add this header automatically.
 
 **How to avoid:**
-The deduplication key must be `{platform}:{event_id}` where `platform` is a required field in `GenericWebhookPayload`. If `event_id` is not provided by the source platform, aictx must generate one from `sha256(platform + conversation_id + timestamp + content[:64])`. The Redis TTL for generic events should be 10 minutes (vs 5 minutes for Chatwoot) to account for slower retry intervals from external platforms.
-
-- Validate that `event_id` is non-empty in the generic webhook schema — return 422 if missing
-- Never use `event_id=""` as a Redis key; always require a non-empty value
-- Namespace the key: `dedup:{platform}:{event_id}`
+Create a wrapper function or constant in `services/sse_hub.py` that always returns an `EventSourceResponse` with the correct headers: `{"X-Accel-Buffering": "no", "Cache-Control": "no-cache"}`. All new SSE endpoints must use this wrapper instead of constructing `EventSourceResponse` directly. Add an infrastructure test that asserts the `X-Accel-Buffering: no` header is present on all SSE endpoint responses (parse the FastAPI route handlers programmatically in a test). Also verify nginx.conf has `proxy_buffering off` as a fallback in the location block for `/api/v1/`.
 
 **Warning signs:**
-- Events from a second platform being silently dropped (dedup counter incrementing for new events)
-- All events from a platform that omits `event_id` being deduplicated after the first event
-- Redis key `dedup:` entries with empty `event_id` suffix
+- New SSE endpoint works in `localhost:3000` dev mode but events are delayed in Docker Compose (`http://localhost/api/v1/...`)
+- SSE events arrive in bursts instead of one-at-a-time (buffer filling then flushing)
+- `X-Accel-Buffering` header absent from new SSE endpoint responses (check with `curl -I`)
+- nginx error log shows `upstream timed out` for SSE connections after 60 seconds (default `proxy_read_timeout`)
 
 **Phase to address:**
-Phase 1 (Generic Webhook Schema) — fix deduplication before accepting any external non-Chatwoot webhooks.
+Phase 1 (Team Monitoring SSE) — before any new SSE endpoint ships to Docker Compose, verify `X-Accel-Buffering: no` is present in the response headers with a curl test.
 
 ---
 
-### Pitfall 7: Standalone Dashboard Has No Auth — Agent Context Cards Are Publicly Accessible
+### Pitfall 7: Conversation Explorer Search/Filter Triggers N+1 Queries Against JSONB Fields
 
 **What goes wrong:**
-The v1.0 widget was embedded in Chatwoot's agent workspace. Chatwoot's own auth gate meant only authenticated agents could see the widget. The standalone Next.js dashboard has no equivalent gate: anyone who knows the URL can access agent context cards, conversation summaries, and sentiment data for all customers. The v1.0 tech debt item "No auth on assist endpoints" compounds this — the SSE stream at `/api/v1/assist/stream/{conversation_id}` has no authentication, so the standalone dashboard exposes customer PII to unauthenticated access via both the dashboard UI and the underlying API.
+The conversation explorer allows managers to search conversations by customer name, filter by sentiment, filter by date range, and sort by last activity. A naive implementation queries `customer_profiles` with `WHERE sentiment = 'frustrated'` and then, for each result, fetches `ConversationMeta` records to get conversation IDs — one query per customer profile. With 100 customers and 5 conversations each, this is 101 queries per search. If search also requires fetching the latest extracted topic or resolution status (fields inside the JSONB `extraction_data` on `customer_profiles`), each result row requires a separate JSONB path extraction or a second query against a related table.
 
 **Why it happens:**
-Teams focus on the UI migration (standalone vs. iframe) and defer auth as "we'll add it later." The Chatwoot iframe provided implicit auth as a side effect of deployment context, which disappears when the dashboard is standalone.
+The existing API endpoints (`/api/v1/conversations`) return flat lists already joined at the query level. The conversation explorer adds multi-dimensional filtering that wasn't needed before. Developers add filter parameters to the existing endpoint without reviewing the query plan, or they filter in Python after fetching all records (which is worse than N+1 — it's a full table scan before filtering).
 
 **How to avoid:**
-Before the standalone dashboard ships to any environment where it can be accessed by a browser, implement HTTP Basic Auth at the Nginx layer as a minimum gate. Add the following to nginx.conf for the dashboard location block:
-```
-auth_basic "AI Context";
-auth_basic_user_file /etc/nginx/.htpasswd;
-```
-This is not production-grade auth but prevents accidental exposure. Full session-based auth with user management is a subsequent milestone. The SSE endpoints must also be protected — the simplest approach is to require a token query parameter that Nginx validates or passes to aictx for validation.
+Build a single parameterized SQL query for the conversation explorer that joins `customer_profiles` with `conversation_meta` and applies all filters in the `WHERE` clause. Use `ILIKE` for name search (add a `pg_trgm` index if needed), use standard column equality for sentiment filter, and use `DATE()` range for date filter. Never filter in Python after fetching all rows. Add `EXPLAIN ANALYZE` for the worst case query (all filters active, 30-day range) during development. Implement cursor-based pagination from the start: the explorer must never return more than 50 rows without a "load more" control.
 
 **Warning signs:**
-- Standalone dashboard accessible at `http://localhost/dashboard` without credentials
-- `/api/v1/assist/stream/` accessible from any browser without auth headers
-- No auth middleware in `main.py` for the assist router
+- Conversation explorer search takes >1s even with few customers
+- Database query count per page load visible in Langfuse traces exceeds 5 queries for a filtered list
+- Filter state changes cause the Python `asyncio` event loop to block (sync queries or missing await)
+- Developer uses `filter()` on a Python list of 500 profiles instead of a SQL `WHERE` clause
 
 **Phase to address:**
-Phase 2 (Standalone Dashboard) — auth gate must be part of the dashboard definition of done. A dashboard that exposes customer data without auth is not shippable.
+Phase 2 (Conversation Explorer) — write and benchmark the SQL query before building the UI. Do not start frontend work until the API endpoint passes a query plan review.
 
 ---
 
-### Pitfall 8: Next.js `basePath` Conflict Between Widget `/widget` and Dashboard `/dashboard`
+### Pitfall 8: Real-Time Team Monitoring Adds Multiple asyncio.Queue Entries That Are Never Cleaned Up
 
 **What goes wrong:**
-The current Next.js app has `basePath: "/widget"` in `next.config.ts`. If the new standalone dashboard is built in the same Next.js app (or a new app without careful basePath configuration), routes conflict. If the new dashboard uses `basePath: "/"`, it takes over all routes and the existing `/widget` basePath app is unreachable. If the dashboard is a new Docker service without a distinct nginx location block, both the widget and dashboard services attempt to serve requests to overlapping paths.
+Each connected browser tab that opens a team monitoring SSE stream calls `pg_listener.subscribe(channel)`, which appends a new `asyncio.Queue` to `_queues[channel]`. If the client disconnects without the server detecting the disconnect (browser tab closed, network interruption without a clean TCP close), the `asyncio.CancelledError` that triggers `pg_listener.unsubscribe()` may not fire. Over time, stale queues accumulate in `_queues["team_status"]`. Every `pg_notify("team_status", payload)` dispatches to all stale queues via `put_nowait()`. The queues fill up (unbounded `asyncio.Queue`) and are never drained, consuming memory proportional to the number of accumulated notifications times the number of stale queues.
 
 **Why it happens:**
-Next.js `output: "standalone"` apps are self-contained but share the nginx proxy. Without explicit, non-overlapping location blocks in nginx.conf, requests route to whichever service nginx checks first. The widget's `depends_on` in the compose file was already flagged as a missing item in v1.0 tech debt — the dashboard service will have the same issue.
+The existing `assist_event_generator` cleanup in `sse_hub.py` relies on `asyncio.CancelledError` being raised when the client disconnects. This works reliably when the HTTP connection is cleanly closed. Browser tab closes and some network proxies do not send a TCP FIN, so the server-side `asyncio` task never gets cancelled and `unsubscribe()` is never called.
 
 **How to avoid:**
-The standalone dashboard should be a separate Next.js app with its own Docker service (e.g., `dashboard`) and `basePath: "/dashboard"`. nginx gets a new location block: `location /dashboard { proxy_pass http://dashboard_app; }`. The widget remains unchanged at `location /widget`. The `nginx` service `depends_on` must include both `widget` and `dashboard` with health conditions. Add infrastructure tests asserting both location blocks exist and proxy to different upstreams.
+Add a bounded queue size: `asyncio.Queue(maxsize=50)` for each subscriber in `subscribe()`. When `put_nowait()` would overflow a full queue, catch `asyncio.QueueFull` in `_dispatch` and remove the stale queue: `self._queues[channel].remove(q)`. This converts silent memory accumulation into detectable stale queue removal. Also add a periodic cleanup task (in Procrastinate or a background asyncio task) that checks queue sizes and logs warnings when any queue exceeds 20 items without being drained. For the heartbeat, ensure the SSE `ping=15` parameter in `EventSourceResponse` is set for all new endpoints — this creates regular writes to the connection that will fail (raising `CancelledError`) when the client is gone.
 
 **Warning signs:**
-- Navigating to `/dashboard` returns widget UI
-- nginx 502 on `/dashboard` because the service has no location block
-- Dashboard app serving widget routes or vice versa
-- `depends_on` missing for dashboard service in docker-compose.yml
+- `len(pg_listener._queues["team_status"])` grows over time without shrinking
+- Memory usage of the FastAPI process increases linearly with the number of browser tab opens/closes
+- `put_nowait()` raising `asyncio.QueueFull` exceptions in logs (if bounded queues are used — good, means detection is working)
+- Server-side asyncio task count in `asyncio.all_tasks()` growing unboundedly
 
 **Phase to address:**
-Phase 2 (Standalone Dashboard) — nginx routing and compose service definition must precede any UI development.
+Phase 1 (Team Monitoring SSE) — add bounded queues and `QueueFull` cleanup at the same time the first team monitoring channel is added, not as a follow-up.
 
 ---
 
-### Pitfall 9: Langflow Flow ID Hardcoded in aictx Config — No Flow Version Pinning
+### Pitfall 9: Recharts Chart Components Re-Render on Every Analytics Poll Cycle Due to New Array Reference
 
 **What goes wrong:**
-When aictx stores a Langflow flow ID in `LANGFLOW_WEBHOOK_FLOW_ID`, it references the flow by ID. If that flow is edited in the Langflow UI (even a small tweak to a component), the flow ID may change (Langflow generates new IDs on certain save operations in some versions) or the flow behavior changes silently. The webhook trigger continues to work but now sends conversation data to a different version of the flow that may produce different output schema, breaking the callback endpoint's Pydantic model validation.
+The `useAnalytics` hook creates new `VolumePoint[]` and `SentimentPoint[]` arrays on every `fetchAnalytics()` call, even when the underlying data has not changed (no new conversations in the last 30 seconds). Each new array reference triggers a React re-render on `ManagerAnalytics`, which re-renders both `BarChart` components with Recharts animation enabled by default. Every 30 seconds, both charts animate from zero — a jarring visual flicker that makes the dashboard feel broken. If the manager has 4 analytics screens open simultaneously (trends, volume, sentiment, resolution), 8 charts animate every 30 seconds.
 
 **Why it happens:**
-Langflow flows are mutable — the visual editor makes it easy to change a flow without versioning. Teams do not treat Langflow flows as versioned artifacts the same way they treat code.
+React uses referential equality for state updates. `setData(json)` creates a new object reference every time `fetchAnalytics()` resolves, even if `JSON.stringify(json) === JSON.stringify(previousData)`. Recharts detects `data` prop changes by reference, not deep equality, so it re-renders with animation on every poll cycle.
 
 **How to avoid:**
-- Export Langflow flows as JSON and store them in the repository under `langflow/flows/`
-- Pin to a specific flow ID in `aictx.env`; document the export date in the flow JSON filename
-- Test the callback endpoint schema validation against a known-good Langflow output before changing any flow
-- Add an integration test that sends a synthetic payload to the Langflow webhook and asserts the callback schema
+In `useAnalytics`, use deep equality before updating state: compare `JSON.stringify(json) === JSON.stringify(data)` and skip `setData` if unchanged. Or use a comparison library like `fast-deep-equal`. Additionally, disable Recharts animations on charts used in auto-refreshing contexts: add `isAnimationActive={false}` to each `<Bar>` component when the data comes from a polling source. Reserve animations for user-triggered interactions (date range change). Wrap the chart components in `React.memo` to prevent re-renders when parent state changes unrelated to chart data.
 
 **Warning signs:**
-- Callback endpoint returning `422 Unprocessable Entity` after a Langflow flow was edited
-- Extraction results missing fields that were previously populated
-- Pydantic `model_validate` errors in aictx callback handler logs
+- Charts animate every 30 seconds on the manager analytics page
+- React DevTools "Highlight Updates" shows the entire chart tree re-rendering on each poll cycle
+- CPU usage spikes briefly every 30 seconds in the browser tab
+- Recharts animation briefly shows bars growing from zero even when data has not changed
 
 **Phase to address:**
-Phase 1 (Langflow Webhook Integration) — flow versioning must be established before the webhook trigger is in use.
+Phase 2 (Historical Analytics Dashboard) — implement deep equality check in `useAnalytics` and set `isAnimationActive={false}` as part of the initial analytics chart implementation, before adding more charts.
 
 ---
 
-### Pitfall 10: Conversation Buffer Uses `conversation_id: int` — Generic Schema May Use String IDs
+### Pitfall 10: Alert/Escalation System Using NOTIFY Requires New Channels That Bypass the 8KB PostgreSQL NOTIFY Payload Limit
 
 **What goes wrong:**
-The existing `buffer_message` function, Redis keys (`conv:buffer:{conversation_id}`), and all Celery task signatures use `conversation_id: int`. Chatwoot uses integer conversation IDs. Other platforms (e.g., Intercom, Zendesk, custom CRM) use string UUIDs or alphanumeric IDs like `"conv_abc123"`. When a non-Chatwoot platform sends a webhook and the generic handler parses `conversation_id` as `int`, it either raises a `ValueError` (crashing the webhook handler) or coerces to `0` (routing all conversations to the same buffer key).
+Alert and escalation events (e.g., "conversation escalated to tier 2", "SLA breach imminent") may need to carry context: conversation ID, customer name, severity, description, assigned agent. If the alert payload is serialized as JSON and passed directly to `pg_notify()`, it must stay under PostgreSQL's 8KB hard NOTIFY payload limit. The existing `assist_event_generator` correctly uses the INSERT-before-NOTIFY pattern (stores full payload in `AssistNotification` table, NOTIFY carries only the row ID). If a developer implementing alerts copies the SSE pattern but skips the INSERT step and passes the full alert JSON to NOTIFY directly, payloads over 8KB will be silently truncated by PostgreSQL — `asyncpg` will raise no error, but the browser receives a truncated JSON payload that fails to parse, causing the alert panel to silently fail to display any alerts.
 
 **Why it happens:**
-The integer type assumption is pervasive in the v1.0 codebase — it appears in task signatures, Redis key construction, PostgreSQL schema (`INTEGER` type for conversation_id in the profiles table), and the Celery task argument types. Changing it is a broader schema migration, not just a handler change.
+The INSERT-before-NOTIFY pattern in `sse_hub.py` is documented in comments but is easy to skip when creating a new "simpler" alert channel. The alert payload seems small (a few fields), so developers serialize it directly into the NOTIFY payload without checking the 8KB limit. Alert descriptions or customer message excerpts can easily exceed 8KB.
 
 **How to avoid:**
-The `GenericWebhookPayload` should define `conversation_id: str` and `contact_id: str`. The Chatwoot adapter converts integers to strings (`str(chatwoot_id)`). All Redis keys use string IDs. The PostgreSQL `conversation_id` and `contact_id` columns must migrate to `TEXT` or `VARCHAR`. Celery task signatures change from `conversation_id: int` to `conversation_id: str`. This is a significant migration — plan it as part of Phase 1 (Generic Webhook Schema), not an afterthought in Phase 2.
-
-- Write a database migration (`alembic revision`) changing `INTEGER` columns to `TEXT` before the generic webhook endpoint goes live
-- The Chatwoot adapter pads integer IDs with a platform prefix: `"chatwoot:{id}"` — or keeps them as plain strings `str(id)` if simplicity is preferred
-- Test with a non-integer `conversation_id` in unit tests before the generic endpoint ships
+Create an `AlertNotification` table (mirroring `AssistNotification`) as the mandatory storage layer for all alert events. The NOTIFY payload for alert channels must always be the row ID (integer as string), never the full alert JSON. The alert SSE generator (mirroring `assist_event_generator`) reads the full payload from the `AlertNotification` table using the row ID. Add a startup assertion that validates the NOTIFY payload is a numeric string (not JSON) for any channel using the INSERT-before-NOTIFY pattern. Document this as a hard constraint in a module-level comment on `pg_notify.py`.
 
 **Warning signs:**
-- `ValueError: invalid literal for int()` in webhook handler logs when non-integer `conversation_id` is received
-- All non-Chatwoot conversations routing to `conv:buffer:0` in Redis
-- PostgreSQL `integer out of range` errors for platforms that use large numeric IDs
+- Alert panel shows no alerts even though alerts are being generated (silent JSON parse failure)
+- `asyncpg` logs no error but browser receives malformed SSE data
+- NOTIFY payload in PostgreSQL logs exceeds 7000 characters (approaching 8KB limit)
+- Alert payloads with long customer message excerpts work in development (short messages) but fail in production (real conversations)
 
 **Phase to address:**
-Phase 1 (Generic Webhook Schema) — type changes must precede any external webhook testing.
+Phase 3 (Alert/Escalation System) — design the `AlertNotification` table and INSERT-before-NOTIFY flow before any alert channel code is written.
 
 ---
 
@@ -278,13 +232,13 @@ Phase 1 (Generic Webhook Schema) — type changes must precede any external webh
 
 | Shortcut | Immediate Benefit | Long-term Cost | When Acceptable |
 |----------|-------------------|----------------|-----------------|
-| Skip the Langflow callback auth (just use IP isolation) | Faster to implement | Any service on `internal` network can inject fabricated extraction results | Never — add shared secret header from day one |
-| Keep `conversation_id: int` for now, handle non-integer IDs "later" | No schema migration needed | Platform B with string IDs breaks silently; conversation buffer corrupts | Never past Phase 1 |
-| Add `if platform == "chatwoot"` branches inline in the generic handler | Avoid creating an adapter module | Inextricable coupling; every new platform adds another branch; testing is impossible | Never — always use adapter pattern |
-| Deploy standalone dashboard without auth | Ship faster | Customer PII publicly accessible; violates self-hosted privacy promise | Never |
-| Rename directory but leave docker-compose.yml service names unchanged | Less to update | nginx DNS lookup fails; all traffic 502s | Never |
-| Keep both pull-based Langflow client AND webhook trigger active simultaneously | Gradual migration | Double LLM API calls; duplicate profile upserts; double CRM enrichment; double costs | Development only, never in staging or production |
-| Hardcode `http://aictx:8000` callback URL in Langflow flow | Quick to test | URL is not configurable; breaks in non-Docker environments; no env var override | Prototype only |
+| Modify existing components in-place during visual redesign | Fewer files to create | SSE rendering path breaks silently; no rollback point | Never — use parallel variants |
+| Pass full alert JSON directly to `pg_notify()` instead of INSERT-before-NOTIFY | Skip creating AlertNotification table | Silent payload truncation at 8KB; alert panel silently fails | Never |
+| Run analytics JSONB unnesting queries without benchmarking | Faster to ship analytics screens | Query degrades 10x as customer profiles grow; analytics page becomes unusable | Development only; always benchmark before shipping |
+| Share `selectedId` state between agent and manager views via single page component | Simpler state management | Cross-role state leakage; no path to add per-route auth gates | Never past Phase 1 |
+| Copy-paste SSE endpoint without `X-Accel-Buffering: no` header | Saves 2 lines | Events delayed or lost in Docker Compose nginx proxy; works in dev, breaks in staging | Never |
+| Disable `isAnimationActive` only after user reports chart flickering | Defer optimization | Every poll cycle re-animates all charts; manager dashboard feels broken | Development only; never in shipped version |
+| Add new asyncio.Queue subscriptions without bounded maxsize | Simpler code | Stale queues fill memory unboundedly; process needs restart after heavy browser tab usage | Never past Phase 1 |
 
 ---
 
@@ -292,14 +246,13 @@ Phase 1 (Generic Webhook Schema) — type changes must precede any external webh
 
 | Integration | Common Mistake | Correct Approach |
 |-------------|----------------|------------------|
-| Langflow Webhook Trigger | Expecting `POST /webhook/{flow_id}` to return flow results synchronously | `/webhook` returns "task started"; results must come back via a Langflow HTTP Request component calling aictx callback |
-| Langflow Webhook Trigger | Not passing `conversation_id` in the webhook payload to Langflow | Langflow has no way to identify which conversation the result belongs to at callback time; include `conversation_id` and `contact_id` in the webhook trigger body |
-| Langflow HTTP Request Output | Using Langflow's default output format for the callback POST | Langflow HTTP Request component sends raw flow output; aictx callback must parse Langflow's response envelope (`outputs[0].outputs[0].results.message.text`) not a clean JSON body |
-| Generic Webhook Schema | Using platform-native field names in the generic schema | Generic schema must use neutral names (`contact_id`, not `sender_id`; `conversation_id`, not `case_number`); adapters translate |
-| aictx Rename — Nginx | Renaming compose service but not `nginx.conf` upstream server name | Docker DNS resolves by compose service name; `server fastapi:8000` → `server aictx:8000` or 502 on all proxied routes |
-| aictx Rename — Celery | Not updating Celery app name string in `celery_app.py` | Celery app name affects task naming in Redis; stale workers consuming from queues with old task names cause silent task routing failures |
-| Standalone Dashboard | Reusing the widget's Next.js app and changing basePath | `basePath` change invalidates all existing `/widget` asset URLs; build a separate Next.js app for the dashboard |
-| Standalone Dashboard SSE | Dashboard calling SSE without `conversation_id` context | The dashboard must know which conversation to stream — establish how the dashboard receives the active conversation ID (URL param, session storage, or explicit API call) |
+| PostgresListener + new monitoring channels | Creating a second `PostgresListener` instance for team monitoring | Inject `app.state.pg_listener` into all new SSE routers; subscribe new channels on the singleton |
+| Recharts + polling hooks | Default animations re-trigger on every data refresh | Set `isAnimationActive={false}` on Bar/Line/Area in auto-refreshing charts |
+| nginx + new SSE endpoints | Missing `X-Accel-Buffering: no` on new SSE route handlers | Create a helper that wraps `EventSourceResponse` and always sets the header |
+| PostgreSQL NOTIFY + alert payloads | Passing full JSON alert payload directly to `pg_notify()` | Use INSERT-before-NOTIFY: store full payload in `AlertNotification`, NOTIFY carries only row ID |
+| Next.js App Router + SSE in route handlers | Next.js buffering the stream until the handler function returns | Return `ReadableStream` immediately; do not await before returning the `Response` |
+| Recharts + polling | New array reference on every poll causes re-render + re-animation | Deep-compare data before calling `setData`; skip update if data is unchanged |
+| Tailwind v4 + shadcn/ui CSS variables | Mixing `dark:` modifier classes with CSS-variable-based theming causes double application | Use CSS variables exclusively for theme values; remove `dark:` class modifiers from redesigned components |
 
 ---
 
@@ -307,10 +260,11 @@ Phase 1 (Generic Webhook Schema) — type changes must precede any external webh
 
 | Trap | Symptoms | Prevention | When It Breaks |
 |------|----------|------------|----------------|
-| Langflow webhook trigger with no timeout on the callback | Callback never received; conversation buffer never cleared; Celery task hangs indefinitely | Set `LANGFLOW_CALLBACK_TIMEOUT_SECONDS=30` in aictx; if callback not received within timeout, fall back to direct Gemini/Anthropic | First conversation where Langflow is slow or the flow errors |
-| Generic webhook accepting and buffering payloads from high-volume platforms without rate limiting | Redis buffer fills faster than Celery workers drain it; idle timer fires before Celery processes earlier messages | Rate limit generic webhook endpoint per `platform` + `contact_id` at the nginx or FastAPI layer | At > 100 concurrent generic webhook-sending contacts |
-| Dashboard loading all conversations for manager analytics without pagination | Manager analytics page hangs; PostgreSQL query scans full `customer_profiles` table | Always paginate: `LIMIT 50 OFFSET ?`; add index on `updated_at`; never `SELECT *` from profiles table | At > 1,000 customer profiles |
-| SSE stream per conversation tab | Each open dashboard tab creates a new Redis pub/sub subscription; too many open tabs exhausts Redis connection pool | Implement client-side SSE multiplexing or enforce a single SSE connection per agent session | At > 20 agents with multiple open tabs |
+| JSONB `jsonb_array_elements` scan on `customer_profiles` | Analytics query takes >1s; grows linearly with profile count | Add GIN index; migrate to normalized `conversation_events` table | At >500 customer profiles |
+| Multiple uncoordinated polling intervals on manager view | 3-5 API calls fired simultaneously every few seconds | Stagger poll intervals; use shared polling context if multiple hooks need same data | Always visible; becomes user-noticeable at 4+ active hooks |
+| Unbounded `asyncio.Queue` for SSE subscribers | FastAPI process memory grows with browser tab opens/closes | Use `maxsize=50` queues; remove stale queues on `QueueFull` | At >50 browser sessions with reconnects |
+| `useConversationList` polling every 5s with full list response | Network bandwidth consumed even when conversation list is static | Add `ETag` or `If-Modified-Since` caching; respond `304 Not Modified` when list unchanged | At >200 conversations in the list |
+| Recharts SVG DOM with 30-day daily data (31 data points, 4 bar series = 124 SVG elements per chart) | Chart render lag on lower-end hardware | Disable animations; use `React.memo` on chart components | On hardware with <4 CPU cores |
 
 ---
 
@@ -318,11 +272,10 @@ Phase 1 (Generic Webhook Schema) — type changes must precede any external webh
 
 | Mistake | Risk | Prevention |
 |---------|------|------------|
-| Generic webhook endpoint with no signature verification | Any process can POST arbitrary data and trigger LLM calls and profile writes | Require HMAC signature for generic webhooks; platforms must register a shared secret; reject unsigned requests with 401 |
-| Langflow callback endpoint with no auth | Any service on internal network injects fabricated extraction results, corrupting customer profiles | Verify `X-Aictx-Internal-Secret` header on every callback request using `secrets.compare_digest` |
-| Standalone dashboard serving customer context without auth | Customer PII (name, sentiment, conversation summary) accessible without login | Add Nginx Basic Auth as minimum gate before any browser-accessible deployment |
-| `LANGFLOW_CALLBACK_SECRET` committed to `.env` files tracked by git | Secret in version history; all systems using that secret must rotate | Use `.env.example` with placeholder values; add `.env` to `.gitignore`; verify `.gitignore` covers `aictx.env` after rename |
-| Generic webhook schema accepting `platform` as a caller-supplied string without validation | Caller sets `platform="chatwoot"` and bypasses platform-specific validation; deduplication namespace pollution | Validate `platform` against an allowlist in `GenericWebhookPayload`; unknown platforms rejected with 422 |
+| Adding agent performance metrics to manager view without role check | Any user who clicks the manager toggle sees per-agent SLA data and performance rankings | Split into separate routes; add Nginx Basic Auth per route prefix (`/dashboard/manager`) once auth milestone arrives |
+| Alert escalation endpoint with no rate limiting | Fabricated alert floods (any process on internal network can spam the alert endpoint) | Rate limit alert creation endpoint: max 10 alerts per conversation per minute |
+| Conversation explorer API exposing full message content via search results | Customer PII (message content) returned in search result previews accessible to anyone who can call the endpoint | Truncate message content in list responses to 100 characters; full content only accessible per-conversation detail endpoint |
+| SSE stream for team monitoring visible without auth (mirrors current assist stream exposure) | Live agent workload data (active conversations, queue depth) exposed to unauthenticated callers | Add auth gate at nginx level before any manager-facing endpoint ships (consistent with v1.1 Pitfall 7 mitigation) |
 
 ---
 
@@ -330,26 +283,28 @@ Phase 1 (Generic Webhook Schema) — type changes must precede any external webh
 
 | Pitfall | User Impact | Better Approach |
 |---------|-------------|-----------------|
-| Standalone dashboard with no loading state while SSE connects | Agent sees blank context card for 2-5 seconds; assumes feature is broken | Show a skeleton loader immediately; transition to real data when SSE delivers first event |
-| Manager analytics with no date filter | All-time aggregations are meaningless for weekly reviews; slow queries scanning all data | Default to "last 7 days"; always show date range in the UI; make it the first filter |
-| Dashboard using `/widget` basePath (inherited from old app) | All dashboard routes prefixed with `/widget`; URL is confusing; bookmarks break after rename | New app with `basePath: "/dashboard"`; nginx routes `/dashboard` to the new service |
-| Agent context card on dashboard showing stale data with no indicator | Agent makes decisions on outdated context without knowing it's stale | Keep the v1.0 stale indicator logic; port it to the dashboard; display "last updated X seconds ago" |
-| No back navigation from conversation detail to conversation list | Agents get stuck in a dead-end view; must use browser back | Implement breadcrumb navigation; always show "Back to conversations" link in conversation views |
+| Showing "live" indicator on team monitoring when SSE is connected but data is 30s old | Managers trust stale agent status as current; mis-route conversations | Show timestamp of last update next to each live metric; distinguish "connected" from "recently updated" |
+| Conversation explorer with no pagination showing all 500 conversations | Manager view hangs on load; scroll performance degrades; filters feel slow | Implement virtual scrolling or cursor pagination from the first build; never fetch all conversations |
+| Alert panel that auto-dismisses alerts before manager reads them | Managers miss critical escalations; no audit trail | Alerts must persist until explicitly acknowledged; auto-dismiss only for informational notifications |
+| Analytics charts with no "no data" state for date ranges with zero conversations | Empty charts show no axes, no labels — manager assumes the chart is broken | Render zero-filled axes with a centered "No conversations in this period" message |
+| Redesigned agent workspace breaking the iframe embedding context (Chatwoot Dashboard App) | Agents who use the widget embedded in Chatwoot lose the postMessage integration | Preserve `useAssistStream` postMessage mode (`conversationId === undefined` path); verify iframe embedding after any layout change |
+| Adding chart loading skeletons that flash briefly even when data loads instantly | Visual noise makes dashboard feel slow | Use a minimum display time of 150ms for skeletons; suppress skeleton if data arrives within 100ms |
 
 ---
 
 ## "Looks Done But Isn't" Checklist
 
-- [ ] **Langflow webhook trigger:** Langflow flow runs on trigger — verify results actually arrive at the aictx callback endpoint, not just that the flow executes
-- [ ] **Langflow callback:** Callback endpoint returns 200 — verify it dispatches the correct Celery task with the correct `conversation_id` and produces a profile upsert
-- [ ] **Generic webhook schema:** Endpoint returns 200 for a test payload — verify `contact_id`, `conversation_id`, and `event_id` are correctly extracted and non-zero/non-empty
-- [ ] **Service rename:** `docker compose up -d` succeeds — verify `curl http://localhost/health` and `curl http://localhost/api/v1/webhooks/` return expected responses (not 502)
-- [ ] **Service rename:** Tests pass — verify `test_infrastructure.py` assertions reflect the new upstream name `aictx_app`, not the old `fastapi_app`
-- [ ] **Deduplication after rename:** Redis dedup still works — verify duplicate webhook events are still rejected after the rename (key namespace unchanged)
-- [ ] **Standalone dashboard:** Dashboard loads — verify it is not accessible without credentials (nginx auth gate active)
-- [ ] **Standalone dashboard SSE:** Context cards render — verify `conversation_id` is correctly passed from dashboard URL/state to the SSE endpoint
-- [ ] **Dual-path migration:** Both paths verified off — verify `LANGFLOW_EXTRACTION_FLOW_ID` is unset when the callback path is active (not both simultaneously)
-- [ ] **Type migration:** Generic webhook processes string `conversation_id` — verify Redis keys and PostgreSQL writes handle non-integer IDs correctly
+- [ ] **Team monitoring SSE endpoint:** SSE connection established — verify events arrive in real-time under Docker Compose (not just local dev), and `X-Accel-Buffering: no` header is present in the response
+- [ ] **Team monitoring SSE:** New channel subscribed — verify `app.state.pg_listener._queues` contains the new channel key (not a second listener instance)
+- [ ] **Analytics queries:** Query returns data — verify `EXPLAIN ANALYZE` shows no sequential scan on >500 rows; query completes in <200ms on representative data
+- [ ] **Conversation explorer:** Filters return correct results — verify in-flight request cancellation: type quickly in search, confirm only the last query's results are shown (no stale overwrites)
+- [ ] **Conversation explorer pagination:** List loads — verify the API never returns more than 50 rows without pagination parameters; confirm cursor pagination works on page 2+
+- [ ] **Alert system:** Alert created — verify full JSON payload is stored in `AlertNotification` table and NOTIFY payload is only the row ID (not full JSON)
+- [ ] **Alert system:** Alert appears in browser — verify payload is correctly read from `AlertNotification` table (not from NOTIFY payload directly)
+- [ ] **Visual redesign:** Component renders correctly — verify all 5 `useAssistStream` status states (idle, connecting, live, stale, degraded) render visually distinctly in the redesigned `AssistPanel`
+- [ ] **Visual redesign:** Iframe embedding preserved — verify `useAssistStream` postMessage mode still works by loading the widget in a Chatwoot Dashboard App iframe context
+- [ ] **Recharts polls:** Charts display correctly — verify no animation re-trigger every 30 seconds by watching the chart for 2 poll cycles; bars should not animate unless date range changes
+- [ ] **Route split:** Manager view accessible — verify `/dashboard/manager` route exists; verify `/dashboard/agent` route exists; verify navigating between routes does not carry over `selectedId` state
 
 ---
 
@@ -357,12 +312,12 @@ Phase 1 (Generic Webhook Schema) — type changes must precede any external webh
 
 | Pitfall | Recovery Cost | Recovery Steps |
 |---------|---------------|----------------|
-| Langflow webhook returns no result (callback never called) | MEDIUM | Set `LANGFLOW_EXTRACTION_FLOW_ID=` (empty) to force direct API fallback; debug callback URL in Langflow HTTP Request component; re-enable after fix |
-| nginx 502 after service rename | LOW | Check `nginx.conf` upstream server name vs compose service name; update to match; `docker compose restart nginx` |
-| Both pull and push paths active simultaneously | MEDIUM | Set `LANGFLOW_EXTRACTION_FLOW_ID=` (empty) immediately; audit `failed_extractions` for duplicates; run dedup cleanup on `customer_profiles` |
-| Generic webhook corrupting profiles with wrong `contact_id` | HIGH | Add validation gate (reject `contact_id` empty/zero) and redeploy; audit `customer_profiles` for `contact_id=0` rows; delete or quarantine them; reprocess original events if logged |
-| Standalone dashboard exposes PII without auth | HIGH | Take down dashboard service immediately (`docker compose stop dashboard`); add nginx auth gate; redeploy; audit access logs for unauthorized access |
-| Redis dedup collisions across platforms | LOW | Namespace the dedup key with platform prefix; flush affected Redis keys; replay affected events with corrected dedup logic |
+| Second PostgresListener instance created for monitoring | MEDIUM | Remove the second listener; register new channels on `app.state.pg_listener`; restart FastAPI; verify `_queues` has both assist and monitoring channels |
+| Analytics query too slow for production data size | MEDIUM | Add GIN index with `CREATE INDEX CONCURRENTLY` (non-blocking); consider materialized view for 30-day aggregates; cache analytics response with 5-minute TTL in `kv_cache` |
+| Alert NOTIFY payloads silently truncated | HIGH | Stop alert NOTIFY dispatch immediately; add `AlertNotification` table via Alembic migration; rewrite alert service to use INSERT-before-NOTIFY; replay missed alerts from source data if available |
+| Stale SSE queues causing memory growth | MEDIUM | Deploy bounded queue change (`maxsize=50`); restart FastAPI process to clear accumulated queues; monitor queue sizes via `/api/v1/health` endpoint extension |
+| Recharts charts flickering every 30s | LOW | Add `isAnimationActive={false}` to all `<Bar>` components; add deep equality check in `useAnalytics` before `setData`; deploy without service disruption |
+| Agent workspace SSE broken by visual redesign | HIGH | Revert the specific component changes that broke SSE rendering; the -v2 parallel component approach prevents this if followed correctly |
 
 ---
 
@@ -370,33 +325,36 @@ Phase 1 (Generic Webhook Schema) — type changes must precede any external webh
 
 | Pitfall | Prevention Phase | Verification |
 |---------|------------------|--------------|
-| Langflow webhook returns no result to caller | Phase 1: Langflow Webhook Integration | Integration test: trigger webhook, assert callback endpoint receives result within 30s |
-| Chatwoot assumptions in generic ingest | Phase 1: Generic Webhook Schema | Unit test: send non-Chatwoot payload to generic endpoint; assert `contact_id` and `conversation_id` correctly extracted |
-| Service rename leaves stale nginx/compose references | Phase 0: Rename | `curl http://localhost/health` returns 200; `docker compose exec aictx echo ok` succeeds; all infra tests pass |
-| Callback endpoint has no auth | Phase 1: Langflow Webhook Integration | Test: POST to callback without secret header; assert 401 returned |
-| Dual pull+push paths active simultaneously | Phase 1: Langflow Webhook Integration | Startup assertion: aictx refuses to start if both `LANGFLOW_WEBHOOK_TRIGGER_URL` and `LANGFLOW_EXTRACTION_FLOW_ID` are set |
-| Dedup key collisions across platforms | Phase 1: Generic Webhook Schema | Unit test: two platforms send `event_id=123`; assert only first is processed, second is correctly deduped per platform |
-| Standalone dashboard no auth | Phase 2: Standalone Dashboard | Health check: dashboard URL without credentials returns 401 (nginx basic auth) |
-| basePath conflict widget vs dashboard | Phase 2: Standalone Dashboard | Infrastructure test: nginx.conf has distinct location blocks for `/widget` and `/dashboard` pointing to different upstreams |
-| Langflow flow ID not versioned | Phase 1: Langflow Webhook Integration | Flow JSON exported to `langflow/flows/`; `LANGFLOW_WEBHOOK_FLOW_ID` documented in `aictx.env.example` |
-| conversation_id type mismatch (int vs str) | Phase 1: Generic Webhook Schema | Unit test: generic webhook with UUID `conversation_id`; assert Redis key and Celery task receive string value |
+| Second PostgresListener breaks team monitoring | Phase 1 (Team Monitoring) | Test: new monitoring channel receives events via `app.state.pg_listener`; only one asyncpg connection in `pg_stat_activity` |
+| JSONB analytics query degrades at scale | Phase 2 (Historical Analytics) | EXPLAIN ANALYZE: no Seq Scan on customer_profiles; query time <200ms on 1000-row test dataset |
+| Polling hooks not cleaning up on unmount | Phase 1 (UI Foundation) and every phase | Test: mount/unmount conversation explorer component; assert no pending intervals in cleanup; no stale state updates after unmount |
+| Visual redesign breaks SSE rendering path | Phase 1 (UI Foundation) | E2E test: load agent workspace with SSE mock; assert DegradedBanner visible when status="degraded"; assert all 5 status states render |
+| Manager/agent state coupling via shared page component | Phase 1 (Navigation Architecture) | Test: navigate from agent to manager route; assert manager `selectedId` is null (not inherited from agent view) |
+| Missing X-Accel-Buffering on new SSE endpoints | Phase 1 (Team Monitoring) | Infrastructure test: all SSE route handlers respond with `X-Accel-Buffering: no` header (automated check in test_infrastructure.py) |
+| N+1 queries in conversation explorer | Phase 2 (Conversation Explorer) | Test: conversation explorer API with all filters active returns in <200ms; SQL query log shows single query |
+| Unbounded asyncio.Queue memory leak | Phase 1 (Team Monitoring) | Test: simulate 100 subscribe/unsubscribe cycles; assert `len(_queues[channel])` returns to 0 after all unsubscribes |
+| Recharts re-render on every poll | Phase 2 (Historical Analytics) | Test: render analytics component; trigger 3 poll cycles with identical data; assert chart component does not re-render (React Testing Library `renderCount`) |
+| Alert NOTIFY payload exceeds 8KB | Phase 3 (Alert/Escalation) | Test: create alert with 9KB description; assert `AlertNotification` row is created; assert NOTIFY payload is numeric string only |
 
 ---
 
 ## Sources
 
-- [Langflow Webhook Trigger — Official Docs](https://docs.langflow.org/webhook)
-- [Langflow Flow Run Endpoints — Official Docs](https://docs.langflow.org/api-flows-run)
-- [Langflow API Reference — Official Docs](https://docs.langflow.org/api-reference-api-examples)
-- [Langflow Webhook GitHub Discussion #3544](https://github.com/langflow-ai/langflow/discussions/3544)
-- [Langflow Webhook Issue #10287](https://github.com/langflow-ai/langflow/issues/10287)
-- [Docker Compose Service Rename Issues — docker/compose #3966](https://github.com/docker/compose/issues/3966)
-- [Misleading error when renaming service — Dokploy #3672](https://github.com/Dokploy/dokploy/issues/3672)
-- [Webhook Best Practices: Production-Ready Guide — InventiveHQ](https://inventivehq.com/blog/webhook-best-practices-guide)
-- [Webhook Payload Best Practices — Hookdeck](https://hookdeck.com/outpost/guides/webhook-payload-best-practices)
-- [Async Task Management Pitfalls in FastAPI — Leapcell](https://leapcell.io/blog/understanding-pitfalls-of-async-task-management-in-fastapi-requests)
-- Direct codebase analysis: `fastapi/routers/webhooks.py`, `fastapi/services/hmac_verifier.py`, `fastapi/services/langflow_client.py`, `fastapi/services/conversation_buffer.py`, `nginx/nginx.conf`, `docker-compose.yml`, `fastapi/tests/test_infrastructure.py`
+- Direct codebase analysis: `fastapi/services/pg_notify.py`, `fastapi/services/sse_hub.py`, `fastapi/routers/assist.py`, `fastapi/routers/analytics.py`, `widget/hooks/useAssistStream.ts`, `widget/hooks/useAnalytics.ts`, `widget/hooks/useConversationList.ts`, `widget/components/ManagerAnalytics.tsx`, `widget/app/dashboard/page.tsx`
+- [Postgres LISTEN/NOTIFY Does Not Scale — recall.ai](https://www.recall.ai/blog/postgres-listen-notify-does-not-scale)
+- [Postgres LISTEN/NOTIFY Does Not Scale — Hacker News discussion](https://news.ycombinator.com/item?id=44490510)
+- [Real-time updates from postgres using notify/listen and SSE — tom.catshoek.dev](https://tom.catshoek.dev/posts/postgres-sse/)
+- [Surviving SSE Behind Nginx Proxy Manager — Medium](https://medium.com/@dsherwin/surviving-sse-behind-nginx-proxy-manager-npm-a-real-world-deep-dive-69c5a6e8b8e5)
+- [Fixing Slow SSE Streaming in Next.js and Vercel — Medium, January 2026](https://medium.com/@oyetoketoby80/fixing-slow-sse-server-sent-events-streaming-in-next-js-and-vercel-99f42fbdb996)
+- [Setting up nginx to work with EventSource — Shane's blog](https://technicallyshane.com/2020/10/24/nginx-eventsource.html)
+- [Recharts is slow with large data — GitHub Issue #1146](https://github.com/recharts/recharts/issues/1146)
+- [Recharts Performance Guide — Official Docs](https://recharts.github.io/en-US/guide/performance/)
+- [5mins of Postgres E3: JSONB TOAST performance cliff — pganalyze](https://pganalyze.com/blog/5mins-postgres-jsonb-toast)
+- [Memory Leaks in React & Next.js: What Nobody Tells You — Medium, January 2026](https://medium.com/@essaadani.yo/memory-leaks-in-react-next-js-what-nobody-tells-you-91c72b53d84d)
+- [UX Strategies for Real-Time Dashboards — Smashing Magazine, 2025](https://www.smashingmagazine.com/2025/09/ux-strategies-real-time-dashboards/)
+- [Handling Breaking Changes in a Design System — zeroheight](https://zeroheight.com/blog/handling-breaking-changes-in-a-design-system-without-causing-chaos/)
+- [Tailwind CSS v4 Dark Mode Migration Issues — tailwindlabs Discussion #16517](https://github.com/tailwindlabs/tailwindcss/discussions/16517)
 
 ---
-*Pitfalls research for: AI Context Platform v1.1 — Langflow webhook trigger, generic webhook schema, standalone dashboard, aictx rename*
-*Researched: 2026-03-13*
+*Pitfalls research for: AI Context Platform v1.3 — Modern SaaS UI/UX redesign, conversation explorer, team monitoring, historical analytics, alert/escalation system*
+*Researched: 2026-03-16*

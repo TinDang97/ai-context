@@ -1,236 +1,249 @@
 # Project Research Summary
 
-**Project:** AI Context — v1.1 Platform-Agnostic Dashboard
-**Domain:** AI Customer Intelligence / Agent Assist Platform (self-hosted, single-tenant)
-**Researched:** 2026-03-13
+**Project:** AI Context Platform v1.3 — Modern SaaS UI/UX Redesign
+**Domain:** Customer Support Command Center (manager oversight + agent workspace)
+**Researched:** 2026-03-16
 **Confidence:** HIGH
 
 ## Executive Summary
 
-AI Context v1.1 extends a working v1.0 platform across three distinct feature areas: replacing synchronous Langflow calls with an async webhook-trigger + callback pattern, decoupling webhook ingestion from Chatwoot-specific field shapes via a generic envelope schema, and graduating the embedded iframe widget into a standalone Next.js dashboard with both agent workspace and manager analytics views. Architecture research confirms that all three areas have well-understood implementation paths with no new runtime dependencies on the Python side and three lightweight additions on the frontend (recharts via shadcn chart, date-fns v4, swr v2). The v1.0 foundation — FastAPI/Celery/PostgreSQL/Redis/Langflow/Twenty CRM — is unchanged and sound.
+The v1.3 milestone is a UI/UX redesign over a fully operational v1.2 backend — no new AI processing, no schema overhaul, no infrastructure replacement. The entire feature set is buildable by querying data already captured in PostgreSQL via the existing Gemini extraction pipeline. The recommended approach is to extend the stack minimally (3 new npm packages: `@tanstack/react-table`, `@tanstack/react-virtual`, `nuqs`), install shadcn/ui layout primitives via CLI, and restructure navigation from a view-mode toggle into proper Next.js App Router nested routes. The core architectural decision that unlocks everything else is splitting the manager view into its own route subtree (`/dashboard/manager/*`) before building any manager screen.
 
-The single highest-risk element is the Langflow webhook integration. The Langflow `/api/v1/webhook/{flow_id}` endpoint is fire-and-forget: it returns immediately with no task ID, no result, and no built-in callback mechanism. This is a fundamental behavioral characteristic confirmed in official Langflow docs and open GitHub issue #6675. The only viable result-delivery pattern is to embed a `callback_url` in the trigger payload and terminate every Langflow flow with an API Request component that POSTs results back to aictx. Trigger and callback are a single atomic feature and must ship together — implementing trigger without callback produces a system that appears to work (Langflow executes flows) but delivers no results to aictx.
+The platform has a genuine competitive differentiator: automatic AI sentiment intensity, trend direction, per-response tone/confidence, and issue category extraction that Zendesk Explore and Intercom Reports cannot match without expensive add-ons. The four manager screens (Team Overview, Conversation Explorer, Trends Dashboard, Alerts) deliver these capabilities to managers in a format they expect. Three new FastAPI routers and two new SSE channels are required; all other features are frontend-only or extend existing endpoints. The agent workspace upgrade is entirely visual — no backend changes — and is independent of manager screen work.
 
-The rename (`fastapi/` → `aictx/`) is a deceptively simple housekeeping task that carries real operational risk. The Docker Compose service name is the DNS hostname used by nginx's upstream directive — renaming the directory without updating `nginx.conf` produces silent 502 errors on all proxied routes. The rename must be completed atomically in Phase 0 before any other v1.1 work begins. Beyond the rename, the generic webhook schema introduces a type-level breaking change: existing code uses `conversation_id: int` throughout, while a platform-agnostic schema requires `str`. This alembic migration must be part of Phase 1, not an afterthought.
+The highest-risk areas are the two new SSE broadcast channels (`team_updates`, `alert_updates`) and the analytics query layer. Both require adherence to established patterns already present in the codebase: the INSERT-before-NOTIFY pattern for NOTIFY payloads (8KB hard limit) and the REST-hydrate + SSE-update pattern for real-time data. The agent workspace visual redesign carries its own risk: modifying SSE-rendering components in-place (without parallel `-v2` variants) can silently break the assist stream while appearing visually correct. The build sequence must be: route architecture first, design tokens second, component redesigns third.
 
 ## Key Findings
 
 ### Recommended Stack
 
-The existing stack handles all v1.1 requirements without new Python dependencies. The Langflow webhook trigger reuses `httpx` (already present at `>=0.28.0`). The generic webhook schema uses Pydantic v2 models (already present at `>=2.9.0`). HMAC verification uses Python stdlib `hmac`/`hashlib`. On the frontend, three production dependencies are added to the dashboard: `recharts` (installed transitively by `pnpm dlx shadcn@latest add chart`), `date-fns ^4.x` for analytics time formatting, and `swr ^2.x` for polling manager analytics endpoints. Auth is explicitly deferred to v1.2; Nginx Basic Auth is the minimum acceptable gate for v1.1 dashboard deployment.
+The existing v1.2 stack (Next.js 16.1.6, React 19, shadcn/ui, Tailwind v4, Recharts 2.15.4, SWR, TypeScript 5) requires no changes. Three new npm packages are added: `@tanstack/react-table` for headless sort/filter/pagination logic on the Conversation Explorer, `@tanstack/react-virtual` for virtualized row rendering at 200+ conversations, and `nuqs` for URL-persisted filter state (survives refresh, enables shareable filtered views). Fifteen shadcn/ui component files are installed via CLI, adding zero npm entries. No second charting library, no global state manager, no animation library — the existing stack covers all requirements.
 
-**Core technologies:**
-- `httpx` (existing `>=0.28.0`): Langflow webhook trigger — no new library; fire-and-forget POST to `/api/v1/webhook/{flow_id}`
-- `pydantic v2` (existing `>=2.9.0`): Generic webhook envelope `GenericWebhookEvent` — canonical normalization contract for all downstream tasks
-- `hmac`/`hashlib` (stdlib): Platform-dispatching HMAC verifier registry — one verifier per platform, no external SDK required
-- `recharts` (via shadcn chart, `pnpm dlx shadcn@latest add chart`): Dashboard analytics charts — zero-friction when already using shadcn/ui
-- `date-fns ^4.x`: Analytics date formatting — ESM-only in v4, handled natively by Next.js 15
-- `swr ^2.x`: Manager analytics polling — 6KB, appropriate for 30–60s staleness tolerance; SSE preserved for real-time agent assist
+**Core technologies (additions only):**
+- `@tanstack/react-table ^8.21.3`: headless table state machine for Conversation Explorer — the explicit shadcn/ui data table recommendation; no CSS conflict with Tailwind v4
+- `@tanstack/react-virtual ^3.13.22`: row virtualization for 200+ conversation lists — prevents scroll jank, co-exists with TanStack Table
+- `nuqs ^2.8.9`: type-safe URL search params as React state — filter state survives refresh, enables URL sharing; requires `NuqsAdapter` in `app/layout.tsx`
+- shadcn/ui `sidebar`, `command`, `sonner`, and 12 layout primitives: installed via CLI, zero npm additions
 
-**Critical version notes:**
-- Langflow 1.8.0 adds `LANGFLOW_WEBHOOK_AUTH_ENABLE` env var for `x-api-key` header auth on the webhook path — align with this in trigger calls
-- Recharts v3 upgrade is pending (shadcn#7669, not yet released) — do not pin Recharts separately; use whatever version shadcn installs
-- SWR must be used in `"use client"` components only — cannot be used in Next.js 15 App Router Server Components
+**Explicitly excluded:** Framer Motion (tw-animate-css covers transitions), Zustand/Jotai (nuqs covers filter state, useState covers local), TanStack Query (SWR is sufficient), AG Grid (CSS system conflicts with Tailwind v4), Tremor (duplicates Recharts), React Hot Toast (Sonner is shadcn's official toast since 2024).
+
+See `.planning/research/STACK.md` for full rationale and version compatibility table.
 
 ### Expected Features
 
-All P1 features can be shipped in v1.1 using existing infrastructure. No new PostgreSQL tables are required — manager analytics queries run against the existing `customer_profiles` table. The agent workspace assist panel reuses all existing widget components unchanged (`AssistPanel.tsx`, `ContextCard.tsx`, `SuggestedResponses.tsx`, `NextBestActions.tsx`, `ConversationSummary.tsx`, `SentimentBadge.tsx`).
+All v1.3 features derive from data already in PostgreSQL. No new AI pipeline work is required.
 
-**Must have (table stakes — P1 for v1.1):**
-- Generic webhook envelope schema (`GenericWebhookEvent` Pydantic model) — normalization contract for all downstream features; must be the first artifact defined in Phase 1
-- Generic webhook endpoint (`POST /api/v1/webhooks/ingest`) — enables platform-agnostic ingestion claim; existing `/chatwoot` endpoint preserved
-- Backend rename to `aictx` (RENAME-01) — housekeeping prerequisite; Phase 0 blocker before all other work
-- Langflow webhook trigger + result callback + correlation ID — atomic feature pair; trigger without callback is useless; ship together
-- Callback security (`LANGFLOW_CALLBACK_SECRET` shared secret) — prevents fabricated result injection into profile pipeline; non-negotiable
-- Agent workspace conversation list pane — required for dashboard navigation; gates the assist panel
-- Agent workspace assist panel (URL-param `conversation_id`, no postMessage bridge) — reuses all existing widget components
-- Manager analytics volume + sentiment view — reads existing `customer_profiles` data; query + UI concern only
-- Role-based navigation (agent/manager toggle) — simple URL routing, no auth required
+**Must have — Manager command center (table stakes):**
+- KPI summary strip (today's volume, frustrated count, negative+frustrated %) — requires new `GET /api/v1/analytics/summary`
+- Conversation explorer with channel + sentiment filter — unfiltered list unusable beyond 20 conversations; requires extending `GET /api/v1/conversations` with query params
+- Conversation drill-down view — AI analysis per conversation for manager auditing; requires new `GET /api/v1/conversations/{id}/detail`; gates the escalation feed
+- Frustration escalation feed — real-time list sorted by sentiment intensity, links to drill-down; requires new `GET /api/v1/analytics/escalations`
+- Volume + sentiment charts (visual upgrade only) — existing charts need polish, not replacement
 
-**Should have (P2 — add after v1.1 core validated in production):**
-- Graceful degradation indicator / callback timeout tracking — port `DegradedBanner`; detect stale assist when Langflow callback times out
-- Manager sentiment heatmap (hour × channel grid) — after basic analytics view confirms manager adoption
-- Platform source attribution (`platform` + `raw` preserved on envelope) — useful once a second platform is actively integrated
-- Chatwoot widget removal — only after dashboard SSE streaming is verified end-to-end in production
+**Must have — Agent workspace (table stakes):**
+- Design token system applied to all components — foundation for all agent component upgrades; must ship first in this workstream
+- Sentiment badge with intensity bar + trend arrow — data already in `kv_cache.sentiment.intensity` and `kv_cache.sentiment.trend`
+- Suggested responses with tone labels + copy-to-clipboard — tone and confidence already in `kv_cache`; copy-to-clipboard is a basic usability gap
+- Next best actions with priority-based visual treatment — priority already in `kv_cache.next_best_actions[].priority`
+- Persistent connection status chip — agents need live/stale/degraded indicator at all times
 
-**Defer (v2+):**
-- Platform-specific adapters for Zendesk, Freshdesk, Intercom — wait for actual adopter demand before building adapters
-- Dashboard authentication — own milestone; do not conflate with v1.1
-- Langflow flow-per-agent routing — when team/conversation-type routing becomes necessary
+**Should have — Manager differentiators (v1.3.x after core screens validated):**
+- AI top issues leaderboard — automatic `issue_category` aggregation unavailable in Zendesk/Intercom without manual tag taxonomy setup
+- Sentiment intensity by channel — 0.0–1.0 intensity per channel, not binary positive/negative
+- Customer tier distribution chart — low complexity, add when bandwidth allows
+
+**Defer to v2+:**
+- Per-agent performance metrics (requires agent identity milestone — no `assignee_agent_id` in current data model)
+- CSAT collection system (requires separate outbound infrastructure)
+- SLA breach alerts (requires SLA policy model)
+- Customizable dashboard layout (after core value proven)
+- Push notifications via email/Slack/webhook (separate infrastructure milestone)
+
+See `.planning/research/FEATURES.md` for full feature dependency graph and competitor analysis table.
 
 ### Architecture Approach
 
-The architecture shift from v1.0 to v1.1 is fundamentally a move from synchronous pull to async push-and-callback across the Langflow boundary, combined with an adapter layer insertion between external platforms and internal business logic. The Celery worker call chain transforms from blocking (worker waits for Langflow LLM processing, 3–15s) to fire-and-forget (worker dispatches trigger and returns in ~100ms; callback handler resumes downstream processing when Langflow completes). This eliminates queue backpressure under load. All downstream components — Redis pub/sub, SSE streaming, PostgreSQL upserts, CRM enrichment — are unchanged and receive results through the callback handler instead of directly from the Celery task.
+The v1.3 architecture extends v1.2 without structural replacement. The key change is converting the single-page view-mode toggle into Next.js App Router nested routes under `app/dashboard/manager/`, with five discrete page files (team, explorer, explorer/[id], trends, alerts). The manager layout shell provides a persistent `ManagerSidebar` with a live alert badge count. Two new SSE broadcast channels (`team_updates`, `alert_updates`) reuse the existing `PostgresListener` singleton without any code changes to it — new channels subscribe via the existing `subscribe()` API. All real-time data follows the REST-hydrate + SSE-update pattern established in v1.2.
 
 **Major components:**
-1. `services/normalizer.py` (NEW) — adapter layer; platform-specific payload → `GenericWebhookEvent`; pure functions, straightforward to unit test; one function per platform
-2. `services/langflow_trigger.py` (NEW) — fire-and-forget POST to `/api/v1/webhook/{flow_id}`; embeds `callback_url` and `conversation_id` in payload; falls back to direct API path when `LANGFLOW_*_FLOW_ID` env vars are unset
-3. `routers/langflow_callback.py` (NEW) — receives Langflow result callbacks on internal Docker network only (not exposed via public Nginx); routes by `flow_type` to upsert (extraction) or Redis publish (assist); validates `LANGFLOW_CALLBACK_SECRET` header
-4. `routers/analytics.py` (NEW) — REST endpoints for manager analytics (`sentiment-trend`, `volume`, `top-issues`); SQL aggregates on existing `customer_profiles` table; no schema changes beyond column type migration
-5. `dashboard/app/agent/page.tsx` (NEW) — agent workspace; conversation list pane + assist panel; `useSearchParams()` for `conversation_id` replaces Chatwoot `window.postMessage` bridge
-6. `dashboard/app/analytics/page.tsx` (NEW) — manager view; SWR-polled charts via shadcn/recharts; default to "last 7 days" date range
+1. `app/dashboard/manager/layout.tsx` — manager shell with `ManagerSidebar`; navigation and alert badge live here
+2. `GET /api/v1/team/agents` + `GET /api/v1/team/agents/stream` — REST snapshot + SSE for live agent workload
+3. `GET /api/v1/conversations/search` + `GET /api/v1/conversations/{id}/detail` — paginated explorer with full AI drill-down
+4. `GET /api/v1/analytics/trends` + `GET /api/v1/analytics/summary` — historical aggregates extending existing analytics endpoint
+5. `GET|POST|PATCH /api/v1/alerts` + `GET /api/v1/alerts/stream` — alert CRUD + SSE delivery for auto-escalations
+6. `conversation_alerts` table (new durable) + `conversation_meta` migration (add `agent_id`, `agent_name`, `status`)
+7. `v_conversation_detail` + `v_top_issues` PostgreSQL views — materialize join logic for read-heavy queries
+8. Agent workspace components — visual polish only; no structural or data changes
 
 **Key patterns to follow:**
-- Async webhook trigger with embedded callback URL — the only viable pattern given Langflow 1.x webhook behavior (no task ID returned, no polling endpoint)
-- Platform normalizer adapter — thin translation layer; webhook router stays platform-unaware; all platform field logic isolated to `normalizer.py`
-- URL-param conversation context — replaces Chatwoot `window.postMessage` bridge; enables deep-linking and bookmark-ability
-- Internal-only callback endpoint — `POST /api/v1/langflow-callback` is NOT added to public Nginx location blocks
+- REST-hydrate + SSE-update: page loads with REST snapshot, SSE delivers live changes (existing pattern from `useAssistStream`)
+- INSERT-before-NOTIFY: all NOTIFY payloads carry only integer row IDs — never full JSON (8KB PostgreSQL limit)
+- Debounced fetch + AbortController: conversation search uses 300ms debounce and cancels in-flight requests on filter change
+- Bounded `asyncio.Queue(maxsize=50)`: prevents stale SSE subscriber memory accumulation
+- Parallel `-v2` component variants: visual redesign never modifies SSE-rendering components in-place
+
+See `.planning/research/ARCHITECTURE.md` for full data flow diagrams, SQL schemas, and anti-patterns.
 
 ### Critical Pitfalls
 
-1. **Langflow webhook returns no result to caller** — `/webhook/{flow_id}` is fire-and-forget with no task ID (GitHub #6675, unresolved); implement `POST /api/v1/langflow-callback` first; every Langflow flow must terminate with an API Request component POSTing to this endpoint; trigger and callback ship atomically or not at all
+1. **Creating a second PostgresListener for new SSE channels** — always inject `request.app.state.pg_listener`; never call `asyncpg.connect()` in a router. The singleton handles all channel names uniformly via its existing `subscribe()` API.
 
-2. **Service rename breaks nginx DNS resolution** — Docker DNS resolves by compose service name; renaming `fastapi` service without updating `nginx.conf` upstream `server fastapi:8000` → `server aictx:8000` causes silent 502 on all proxied routes; rename must be atomic across `docker-compose.yml`, `nginx.conf`, `Makefile`, smoke test scripts, and infra test string assertions in a single commit, verified with `curl http://localhost/health` before pushing
+2. **Passing full JSON to `pg_notify()` for alert or team payloads** — PostgreSQL NOTIFY has an 8KB hard limit; silent truncation delivers garbage JSON to SSE clients with no error. Use INSERT-before-NOTIFY: store full payload in `assist_notification`, NOTIFY carries only the integer row ID.
 
-3. **`conversation_id: int` type assumption breaks generic webhook ingestion** — v1.0 uses `int` throughout task signatures, Redis keys, PostgreSQL columns, and Celery interfaces; non-Chatwoot platforms use string/UUID IDs; `GenericWebhookEvent` must define `conversation_id: str`; alembic migration to change PostgreSQL columns to `TEXT` must precede accepting any external non-Chatwoot webhooks
+3. **Modifying SSE-rendering components in-place during visual redesign** — create `-v2` parallel variants, switch after visual review, delete old variant. Wrapping `DegradedBanner` in a new container with `overflow-hidden` silently hides it while appearing visually correct in a static render.
 
-4. **Dual pull-and-push paths active simultaneously during migration** — if `LANGFLOW_EXTRACTION_FLOW_ID` is set while old `run_extraction_flow()` call is still active, every conversation triggers two Langflow executions, two profile upserts, and double CRM enrichment costs; migration must be atomic: disable the old path on the same deploy that enables the new callback path
+4. **Sharing view state between agent and manager in a single page component** — the route split to `/dashboard/manager/*` must happen before any manager screen is built. Shared `selectedId` state causes cross-role data leakage and permanently blocks future per-route auth gating.
 
-5. **Callback endpoint and dashboard with no auth** — `internal` Docker network is shared by all services; add `X-Aictx-Internal-Secret` header verification with `secrets.compare_digest` on the callback endpoint from day one; add Nginx Basic Auth to the `/dashboard` location before any browser-accessible deployment (customer PII including sentiment and conversation summaries is exposed without it)
+5. **Analytics JSONB unnesting without query benchmarking** — `jsonb_array_elements(channel_history)` degrades to sequential scan at 500+ customer profiles. Run `EXPLAIN ANALYZE` for every new analytics query; add GIN index or normalize to a `conversation_events` table if query exceeds 200ms.
+
+6. **Missing `X-Accel-Buffering: no` on new SSE endpoints** — nginx buffers SSE by default; events are delayed or batched instead of streaming. Create a helper wrapping `EventSourceResponse` with this header so it cannot be omitted on new endpoints.
+
+7. **Recharts re-animating on every 30s poll cycle** — set `isAnimationActive={false}` on Bar/Line/Area in auto-refreshing charts; deep-compare data before calling `setData` to skip referentially new but semantically unchanged payloads.
+
+See `.planning/research/PITFALLS.md` for the full catalog including recovery strategies and a "looks done but isn't" verification checklist.
 
 ## Implications for Roadmap
 
-The dependency graph drives a clear four-phase structure. The rename must precede all else (nginx DNS coupling). The generic schema must be defined before the webhook endpoint (schema gates validation). Langflow trigger and callback are atomic (ship together in Phase 1). Dashboard UI can proceed in parallel with Langflow integration after the rename is complete.
+The build order is driven by three hard dependencies: (1) route architecture must precede all manager screens to achieve state isolation; (2) backend endpoints must exist before frontend screens can render real data and query plans can be validated; (3) design tokens must precede individual agent component upgrades so components are built on a consistent foundation.
 
-### Phase 0: Rename and Prerequisites (aictx + dashboard)
+### Phase 1: Foundation — Navigation Architecture and Design System
 
-**Rationale:** Rename is the highest-risk housekeeping task with an 11+ file surface and a silent nginx 502 failure mode (Docker DNS coupling between compose service names and nginx upstream directives). All subsequent phases reference the new service names. Any mixed-state codebase cascades failures into later phases.
+**Rationale:** The route split (`/dashboard/manager/*`) is a prerequisite for all manager screens. Shared view state between agent and manager views becomes unmigrateable once 4 manager screens are built on top of the toggle. The design token system is equally foundational — all agent component upgrades depend on consistent color/spacing/typography. Neither can be retrofitted cheaply later.
 
-**Delivers:** `fastapi/` → `aictx/`, `widget/` → `dashboard/`, all Docker Compose service names updated (`fastapi*` → `aictx*`), `nginx.conf` upstreams updated, `Makefile` exec commands updated, smoke test scripts updated, infra test assertions updated to match `aictx_app` upstream name. Zero logic changes — pure rename.
+**Delivers:** Next.js App Router nested route structure for all manager screens; `ManagerSidebar` shell component; `NavBar` routing behavior changed from toggle to navigation; design token system (CSS variables) applied to existing components with no visual regressions verified; `NuqsAdapter` and all shadcn/ui component library primitives installed.
 
-**Addresses:** RENAME-01 from PROJECT.md
+**Features addressed:** Navigation architecture, design token foundation, shadcn/ui component installs.
 
-**Avoids:** Pitfall 3 (stale nginx references producing 502s), Pitfall 8 (basePath conflict widget vs dashboard)
+**Pitfalls to avoid:** Manager/agent state coupling (Pitfall 5), visual redesign breaking SSE rendering path (Pitfall 4), Tailwind v4 + CSS variable theming conflicts.
 
-**Verification gate:** `docker compose up -d && curl http://localhost/health` returns 200; all existing infra tests pass with new assertions.
-
----
-
-### Phase 1: Generic Webhook Schema + Langflow Async Integration
-
-**Rationale:** These two backend features share a common prerequisite: `GenericWebhookEvent` schema. The schema must be the first artifact because it gates both the ingest endpoint's validation and the callback handler's Pydantic model. The type migration (`conversation_id: int` → `str`) must land before any external webhook testing. Langflow trigger + callback are a single atomic deliverable — they must ship in the same phase because a trigger without a callback receiver produces silent data loss.
-
-**Delivers:**
-- `GenericWebhookEvent` Pydantic model + alembic migration (`conversation_id`/`contact_id` columns → `TEXT`)
-- `services/normalizer.py` (Chatwoot adapter + generic passthrough)
-- `services/hmac_verifier.py` refactored to platform-dispatching verifier registry (`platform` → verifier function)
-- `POST /api/v1/webhooks/ingest` endpoint (existing `/chatwoot` endpoint preserved for backward compat)
-- `services/langflow_trigger.py` (fire-and-forget; falls back to direct API when `LANGFLOW_*_FLOW_ID` is unset)
-- `routers/langflow_callback.py` with `LANGFLOW_CALLBACK_SECRET` header validation
-- Celery `extraction.py` and `assist.py` tasks updated to fire-and-forget dispatch
-- Redis deduplication key namespaced: `dedup:{platform}:{event_id}`
-- Langflow flows exported to `langflow/flows/` for version pinning
-
-**Uses:** httpx (existing), pydantic v2 (existing), hmac stdlib, existing Celery/Redis infrastructure
-
-**Avoids:** Pitfall 1 (no-result webhook), Pitfall 2 (Chatwoot assumptions in generic ingest), Pitfall 4 (callback no auth), Pitfall 5 (dual pull+push paths), Pitfall 6 (dedup key collisions), Pitfall 9 (flow ID not versioned), Pitfall 10 (type mismatch)
-
-**Research flag:** NONE — patterns fully documented via official Langflow docs and existing codebase. One implementation-time validation needed: inspect the actual Langflow API Request component output envelope before finalizing the callback Pydantic model (see Gaps section).
+**Research flag:** Standard patterns — skip research-phase. Next.js App Router nested layouts and shadcn/ui sidebar are fully documented.
 
 ---
 
-### Phase 2: Standalone Dashboard — Agent Workspace
+### Phase 2: Backend Data Foundation
 
-**Rationale:** Agent workspace depends on Phase 0 (correct nginx/compose service names) and on the existing SSE streaming infrastructure (unchanged from v1.0). It does NOT depend on Phase 1 — the existing `/api/v1/assist/{id}/stream` endpoint works regardless of whether Langflow uses push or pull internally. This phase can begin immediately after Phase 0 completes, in parallel with Phase 1.
+**Rationale:** All four manager screens depend on API endpoints that do not yet exist. Building frontend screens against real endpoints validates query performance and response shapes before the UI is built. The `EXPLAIN ANALYZE` requirement on analytics queries means the query layer must be validated before frontend charts are built on top of it.
 
-**Delivers:**
-- `dashboard/app/agent/page.tsx` — conversation list pane + assist panel
-- `dashboard/hooks/useAssistStream.ts` modified: `useSearchParams()` for `conversation_id`; Chatwoot `window.postMessage` bridge removed
-- Nginx `/dashboard` location block added; `/widget` location preserved until widget removal is separately verified
-- `dashboard/lib/api.ts` typed fetch client for aictx REST endpoints
-- `basePath: "/dashboard"` configured in `next.config.ts` (separate from widget's `/widget` basePath)
-- Nginx Basic Auth gate on `/dashboard` location (minimum PII protection; documented as tech debt for full auth in v1.2)
-- All existing assist components reused unchanged: `AssistPanel.tsx`, `ContextCard.tsx`, `SuggestedResponses.tsx`, `NextBestActions.tsx`, `ConversationSummary.tsx`, `SentimentBadge.tsx`
+**Delivers:** Alembic migration for `conversation_meta` (add `agent_id`, `agent_name`, `status` columns); Alembic migration for `conversation_alerts` durable table; PostgreSQL views `v_conversation_detail` and `v_top_issues`; ingest task extended to populate agent fields on `conversation_assigned` events; six new API endpoints: `GET /api/v1/team/agents`, `GET /api/v1/conversations/search`, `GET /api/v1/conversations/{id}/detail`, `GET /api/v1/analytics/trends`, `GET /api/v1/analytics/summary`, `GET/POST/PATCH /api/v1/alerts`.
 
-**Uses:** Next.js 15 App Router (existing), shadcn/ui (existing), Tailwind v4 (existing), existing SSE endpoint at `/api/v1/assist/{id}/stream`
+**Pitfalls to avoid:** JSONB analytics query degradation (Pitfall 2), N+1 queries in conversation explorer (Pitfall 7). Verification gate: every new analytics query must pass `EXPLAIN ANALYZE` at <200ms on a representative dataset before Phase 4 begins.
 
-**Avoids:** Pitfall 4 (dashboard PII exposure without auth), Pitfall 7 (standalone dashboard no auth), Pitfall 8 (basePath conflict)
-
-**Research flag:** NONE — well-documented Next.js App Router patterns; existing component library; postMessage removal is a deletion, not an addition.
+**Research flag:** `EXPLAIN ANALYZE` validation required during implementation before proceeding to Phase 4.
 
 ---
 
-### Phase 3: Standalone Dashboard — Manager Analytics
+### Phase 3: Real-Time Channels (SSE)
 
-**Rationale:** Manager analytics depends on Phase 2 (dashboard app structure and nginx routing established). It has no backend prerequisite beyond Phase 0 — all data already exists in `customer_profiles`. This phase adds the analytics backend router and the manager frontend view.
+**Rationale:** The two new broadcast SSE channels (`team_updates`, `alert_updates`) depend on the tables from Phase 2 (NOTIFY writers INSERT into those tables before firing NOTIFY). SSE channels are isolated infrastructure work; pages can render with REST-only data and gain live updates once channels are wired.
 
-**Delivers:**
-- `routers/analytics.py`: `GET /api/v1/analytics/sentiment-trend`, `/volume`, `/top-issues`, `/customers` (paginated, `LIMIT 50 OFFSET ?`)
-- `dashboard/app/analytics/page.tsx` — shadcn/recharts charts, SWR polling at 30–60s interval
-- Date range filter defaulting to "last 7 days" with visible UI control
-- Index on `customer_profiles.updated_at` for query performance (no new tables)
-- Role-based navigation toggle (agent view / manager view)
+**Delivers:** `team_updates` SSE endpoint + NOTIFY writer in ingest task; `alert_updates` SSE endpoint + NOTIFY writer in assist task (auto-escalation on frustrated + escalating); bounded `asyncio.Queue(maxsize=50)` for all SSE subscribers with `QueueFull` stale-queue cleanup; `EventSourceResponse` wrapper utility enforcing `X-Accel-Buffering: no`; Nginx location blocks for `/api/v1/team/` and `/api/v1/alerts/`.
 
-**Uses:** shadcn chart + recharts (`pnpm dlx shadcn@latest add chart`), date-fns ^4.x (`pnpm add date-fns`), swr ^2.x (`pnpm add swr`)
+**Pitfalls to avoid:** Second PostgresListener instance (Pitfall 1), INSERT-before-NOTIFY for 8KB limit (Pitfall 10), unbounded asyncio.Queue memory leak (Pitfall 8), missing nginx SSE header (Pitfall 6).
 
-**Avoids:** Analytics full-table scan without pagination (always `LIMIT 50 OFFSET ?`); WebSocket complexity (30s polling sufficient for aggregate metrics at this scale)
+**Research flag:** Standard patterns — existing `PostgresListener.subscribe()` API handles new channel names unchanged. Verification: infrastructure test asserting `X-Accel-Buffering: no` header on all SSE endpoint responses; only one asyncpg connection visible in `pg_stat_activity`.
 
-**Research flag:** NONE — analytics query patterns are SQL aggregates on existing schema; shadcn/recharts chart integration is well-documented.
+---
+
+### Phase 4: Manager Feature Pages
+
+**Rationale:** With route shell (Phase 1), backend endpoints (Phase 2), and SSE channels (Phase 3) in place, the four manager pages can be built. Each page is independent of the others — they share only the `ManagerSidebar` layout shell.
+
+**Delivers four parallel workstreams:**
+
+- **Team Overview:** `useTeamStatus` hook (REST hydrate + SSE live updates), `AgentCard`, `TeamGrid` components
+- **Conversation Explorer:** `useConversationSearch` (debounced 300ms + AbortController), `ConversationTable` (TanStack Table + shadcn Table + TanStack Virtual for 200+ rows), nuqs `useQueryState` for filter state, `ConversationDetailPanel`, `SentimentArc`; cursor-based pagination required from day one
+- **Trends Dashboard:** `useTrends` + `useAnalyticsSummary` hooks with 30s polling, `TrendKpiRow`, `TopIssuesChart` (Recharts horizontal bar), `ResolutionChart` (stacked bar); `isAnimationActive={false}` on all poll-driven charts
+- **Alerts:** `useAlerts` (REST polling + SSE merge), `AlertList`, `AlertItem` with resolve/escalate/acknowledge actions, sidebar badge count
+
+**Pitfalls to avoid:** Polling hook cleanup on unmount / AbortController pattern (Pitfall 3), Recharts re-animation on poll cycle (Pitfall 9), conversation explorer full-table fetch without pagination.
+
+**Research flag:** TanStack Table + shadcn Table integration is documented at ui.shadcn.com/docs/components/data-table. TanStack Virtual integration requires implementation care for row height (fixed or dynamic measurement) — verify with realistic data volumes during development.
+
+---
+
+### Phase 5: Agent Workspace Visual Polish
+
+**Rationale:** Agent workspace polish is independent of all manager phases — pure CSS/Tailwind token changes, no API or data model changes. It requires only Phase 1 (design tokens established). It can be parallelized with Phases 2–4 as a separate workstream.
+
+**Delivers:** Visual upgrade of `AssistPanel`, `ContextCard`, `SentimentBadge` (intensity bar + trend arrow), `SuggestedResponses` (tone labels + copy-to-clipboard via Browser Clipboard API), `NextBestActions` (priority visual treatment: high = red dot + bold, medium = amber, low = muted), `ConversationItem` (sentiment trend chip), persistent connection status chip in assist panel header; Chatwoot iframe embedding verified preserved.
+
+**Pitfalls to avoid:** Parallel `-v2` component variants required for any SSE-rendering component (Pitfall 4). Verification gate: all 5 `useAssistStream` status states (idle, connecting, live, stale, degraded) must render visually distinctly in the redesigned `AssistPanel`; postMessage iframe mode verified in Chatwoot Dashboard App context.
+
+**Research flag:** Standard patterns. Pure Tailwind v4 + shadcn/ui token work — no new stack elements.
+
+---
+
+### Phase 6: Differentiator Analytics (Post-Validation)
+
+**Rationale:** AI Top Issues Leaderboard, Sentiment Intensity by Channel, and Customer Tier Distribution are v1.3.x additions — ship only after core manager screens are proven valuable in use.
+
+**Delivers:** `GET /api/v1/analytics/issues` endpoint (GROUP BY `issue_category`); horizontal ranked bar chart component; channel intensity aggregation endpoint; customer tier distribution chart.
+
+**Research flag:** Standard patterns. All data available from existing `customer_profiles` + `kv_cache`.
 
 ---
 
 ### Phase Ordering Rationale
 
-- **Phase 0 before everything:** Nginx DNS coupling makes rename a blocking prerequisite; any mixed-state produces runtime 502s that are hard to trace
-- **Schema before endpoint (Phase 1):** `GenericWebhookEvent` gates validation in both the ingest endpoint and the callback handler; defining it first prevents schema drift between the two
-- **Type migration before external webhook testing (Phase 1):** `conversation_id: str` alembic migration must land before any non-Chatwoot payloads are accepted; integer coercion silently routes all events to the same Redis buffer key
-- **Trigger and callback atomic (Phase 1):** trigger without callback produces a working-looking but result-less system; shipping them separately creates a window where Langflow runs flows with no output delivery path
-- **Agent workspace before manager analytics (Phase 2 before Phase 3):** dashboard app structure and nginx routing established in Phase 2 are prerequisites for Phase 3 route additions
-- **Widget removal deferred (post-Phase 2):** widget stays alive until dashboard SSE is verified end-to-end in production; removing it prematurely creates a regression window with no fallback
+- **Foundation before screens:** Route architecture and design tokens are cross-cutting. Building manager screens before the route split creates unmigrateable state coupling. Building agent component upgrades before design tokens creates visual inconsistency.
+- **Backend before frontend:** Three new endpoints are hard dependencies for manager screens. PITFALLS.md requires query performance validation before frontend analytics work begins.
+- **SSE parallel with backend:** SSE channels share the same INSERT/NOTIFY infrastructure as Phase 2 tables. They are separated as Phase 3 for clarity but can overlap.
+- **Manager pages in parallel:** ARCHITECTURE.md Phase 4 build order explicitly notes all four manager pages are independent of each other once the shell exists.
+- **Agent polish independent:** FEATURES.md dependency graph confirms agent workspace is the only workstream with no dependency on backend or manager work beyond design tokens from Phase 1.
+- **Differentiators last:** Validates core value before adding analytics depth. Prevents over-building features managers may not use.
 
 ### Research Flags
 
-Phases with well-documented patterns (skip `/gsd:research-phase`):
-- **Phase 0 (Rename):** Pure filesystem + config change; checklist-driven; all failure modes identified
-- **Phase 2 (Agent Workspace):** Next.js App Router + existing SSE endpoint; no new integration boundaries; component reuse
-- **Phase 3 (Manager Analytics):** SQL aggregates + shadcn/recharts charts; standard patterns throughout
+**Phases needing validation during execution:**
+- **Phase 2 (Backend):** `EXPLAIN ANALYZE` required for every new analytics query on representative data before proceeding to Phase 4. If query time exceeds 200ms, address with GIN index or `conversation_events` normalization table.
+- **Phase 3 (SSE):** Infrastructure test required asserting `X-Accel-Buffering: no` header on all new SSE routes before Docker Compose deployment. Verify only one asyncpg connection in `pg_stat_activity`.
+- **Phase 4 (Conversation Explorer):** TanStack Virtual row height approach (fixed vs dynamic measurement) must be prototyped before building the full table — STACK.md rates this MEDIUM confidence for the specific shadcn integration.
 
-Targeted validation needed during Phase 1 implementation (not a full research phase):
-- **Langflow API Request component output envelope:** Inspect the actual POST body that Langflow's built-in API Request component sends when used as a terminal node. The default output wrapping (`outputs[0].outputs[0].results.message.text`) differs from a clean JSON body and must be confirmed against real flows before the callback Pydantic model is finalized. Resolution: export flows from Langflow UI, trigger one manually, capture the actual callback POST body.
+**Phases with established patterns (no additional research needed):**
+- **Phase 1:** shadcn/ui sidebar and Next.js App Router nested layouts are fully documented.
+- **Phase 5:** Tailwind v4 token system and shadcn/ui component polish follow established codebase patterns.
+- **Phase 6:** All data available; query patterns follow Phase 2 analytics endpoint structure.
 
 ## Confidence Assessment
 
 | Area | Confidence | Notes |
 |------|------------|-------|
-| Stack | HIGH | Python side: zero new dependencies, all existing. Frontend: three standard libraries confirmed on npm. Langflow webhook API verified at docs.langflow.org. |
-| Features | HIGH | Feature set derived from PROJECT.md constraints + direct Langflow official docs. Industry dashboard patterns confirmed across Dialpad, Webex, Aircall, Voiso documentation. |
-| Architecture | HIGH | Langflow webhook behavior confirmed via official docs AND GitHub issue #6675 (unresolved, confirms no task_id, no polling). Build order derived from direct codebase analysis of `fastapi/` source files. |
-| Pitfalls | HIGH | Pitfalls derived from direct codebase read (field names, type assumptions, nginx config, test assertions) + official Langflow docs + Docker Compose DNS behavior documentation. All failure modes are concrete and observable, not hypothetical. |
+| Stack | HIGH | Existing stack verified from installed packages; 3 new packages confirmed on npm March 2026; shadcn/ui component list verified against official docs |
+| Features | HIGH | Sourced from direct codebase analysis of data models + official Zendesk/Intercom docs; all data availability claims verified against `db/models.py` and `lib/types.ts` |
+| Architecture | HIGH | Based on direct source inspection of all routers, services, models, and hooks; all integration points verified against running code |
+| Pitfalls | HIGH | Codebase read directly; SSE/nginx buffering verified against official docs; PostgreSQL NOTIFY scaling verified against documented post-mortems and asyncpg docs |
 
-**Overall confidence:** HIGH
+**Overall confidence: HIGH**
 
 ### Gaps to Address
 
-- **Langflow API Request component output envelope format:** The exact JSON shape that Langflow's built-in API Request component sends as the callback POST body is not pinned in research. Official docs confirm POST with custom body support, but the default output wrapping must be validated against actual flows before writing the callback Pydantic model. Resolution: inspect the Langflow flow output in the Langflow UI; capture a real callback POST body; then finalize the model schema.
-
-- **Alembic migration path for `conversation_id`/`contact_id` type change:** Research confirms the columns must change from `INTEGER` to `TEXT`. PostgreSQL supports `ALTER COLUMN` with implicit `INTEGER` → `TEXT` cast (non-destructive), but the existing migration history must be inspected to confirm no other constraints block this. Resolution: run `\d customer_profiles` against the running database before writing the migration.
-
-- **Nginx Basic Auth volume mount:** Research recommends Nginx Basic Auth for the dashboard as a stop-gap before full v1.2 auth. Whether the Docker Compose nginx service already has an `.htpasswd` volume mount or needs one added is not confirmed. Resolution: inspect `docker-compose.yml` nginx volumes during Phase 2.
+- **TanStack Virtual + shadcn Table row height:** STACK.md rates this MEDIUM confidence. The integration requires either fixed row height or dynamic measurement via `measureElement`. Prototype with realistic conversation data volumes during Phase 4 before building the full explorer.
+- **`conversation_meta` UNLOGGED + agent fields durability:** Adding `agent_id`/`agent_name` to an UNLOGGED table means agent assignment data is ephemeral (lost on crash). If agent workload history is needed beyond point-in-time snapshot, a separate durable `agent_workload_log` table may be required. Validate with stakeholders before Phase 2 migration.
+- **Alert auto-escalation threshold:** ARCHITECTURE.md mentions "frustrated + escalating sentiment for N consecutive messages, configurable via env var" but does not specify the default N or the env var name. Requires a product decision before Phase 3 ships.
+- **Nginx `proxy_read_timeout` for long-lived SSE connections:** Default is 60s. Long-lived team monitoring and alert SSE connections will be disconnected without a keepalive. The SSE `ping=15` parameter in `EventSourceResponse` should prevent this but must be confirmed in Docker Compose.
 
 ## Sources
 
 ### Primary (HIGH confidence)
-- [Langflow Webhook Docs](https://docs.langflow.org/webhook) — webhook trigger behavior, immediate 202 response, fire-and-forget semantics
-- [Langflow Flow Run Endpoints](https://docs.langflow.org/api-flows-run) — synchronous `/run` vs async `/webhook` endpoint distinction
-- [Langflow API Request Component](https://docs.langflow.org/api-request) — POST capability, custom headers, body configuration for callback use
-- [GitHub Issue #6675: Webhook does not return task_id](https://github.com/langflow-ai/langflow/issues/6675) — confirms no polling alternative exists as of Sep 2025
-- [Langflow 1.8 Release](https://www.langflow.org/blog/langflow-1-8) — `LANGFLOW_WEBHOOK_AUTH_ENABLE` env var; V2 workflow API beta status
-- [shadcn/ui Charts](https://ui.shadcn.com/charts) — chart component availability, `pnpm dlx shadcn@latest add chart` install pattern
-- Existing codebase (direct analysis): `fastapi/routers/webhooks.py`, `fastapi/services/langflow_client.py`, `fastapi/services/hmac_verifier.py`, `fastapi/services/conversation_buffer.py`, `nginx/nginx.conf`, `docker-compose.yml`, `fastapi/tests/test_infrastructure.py`, `widget/hooks/useAssistStream.ts`
+- Direct codebase inspection — `fastapi/routers/`, `fastapi/services/`, `fastapi/db/models.py`, `widget/hooks/`, `widget/components/`, `widget/lib/types.ts`, `.planning/PROJECT.md`
+- shadcn/ui official docs — sidebar, command, data-table, sonner, charts (verified 2026-03-16): https://ui.shadcn.com/docs/components/
+- @tanstack/react-table v8.21.3 on npm (verified March 2026): https://www.npmjs.com/package/@tanstack/react-table
+- @tanstack/react-virtual v3.13.22 on npm (verified March 2026): https://www.npmjs.com/package/@tanstack/react-virtual
+- nuqs v2.8.9 (verified March 2026): https://nuqs.dev
+- Zendesk Explore official docs: https://support.zendesk.com/hc/en-us/articles/4408843771546
+- Intercom Inbox official docs: https://www.intercom.com/help/en/articles/6258745-the-inbox-explained
 
 ### Secondary (MEDIUM confidence)
-- [date-fns v4 npm](https://www.npmjs.com/package/date-fns) — v4.1.0 as latest stable, ESM-only confirmed
-- [SWR v2 docs](https://swr.vercel.app/) — v2.3.x confirmed; App Router `"use client"` constraint
-- [Webex Contact Center Agent Desktop](https://help.webex.com/en-us/article/itebdl/Get-started-with-Agent-Desktop) — agent workspace layout reference
-- [Dialpad Contact Center Management](https://help.dialpad.com/docs/improved-contact-center-management) — manager analytics KPI reference
-- [HMAC webhook signature pattern — Svix](https://www.svix.com/guides/receiving/receive-webhooks-with-python-fastapi/) — OWASP-aligned verifier pattern
-- [Standard Webhooks Specification](https://github.com/standard-webhooks/standard-webhooks) — generic envelope design reference
-- [shadcn Recharts v3 migration issue #7669](https://github.com/shadcn-ui/ui/issues/7669) — confirms v3 not yet released; do not pin separately
+- Postgres LISTEN/NOTIFY scaling post-mortem (recall.ai): https://www.recall.ai/blog/postgres-listen-notify-does-not-scale
+- nginx SSE buffering — surviving behind nginx proxy: https://medium.com/@dsherwin/surviving-sse-behind-nginx-proxy-manager-npm-a-real-world-deep-dive-69c5a6e8b8e5
+- JSONB TOAST performance cliff (pganalyze): https://pganalyze.com/blog/5mins-postgres-jsonb-toast
+- Recharts performance guide: https://recharts.github.io/en-US/guide/performance/
+- Memory leaks in React/Next.js: https://medium.com/@essaadani.yo/memory-leaks-in-react-next-js-what-nobody-tells-you-91c72b53d84d
 
-### Tertiary (informational, lower weight)
-- [Voiso Dashboard KPIs](https://voiso.com/articles/top-8-call-center-dashboards/) — industry survey for manager analytics feature baseline
-- [Aircall Dashboard](https://aircall.io/blog/call-center-dashboard-software/) — contact center analytics KPI reference
+### Tertiary (LOW confidence)
+- SaaS dashboard design anatomy 2026 (industry blog, corroborated by higher-confidence sources): https://www.saasframe.io/blog/the-anatomy-of-high-performance-saas-dashboard-design-2026-trends-patterns
+- Modern SaaS dashboard design trends (industry blog): https://uitop.design/blog/design/top-dashboard-design-trends/
 
 ---
-*Research completed: 2026-03-13*
+*Research completed: 2026-03-16*
 *Ready for roadmap: yes*
