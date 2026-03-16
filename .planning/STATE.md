@@ -67,6 +67,10 @@ Progress: [░░░░░░░░░░] 0%
 - [Phase 19]: useConversationDetail uses AbortController (not cancelledRef) — single-fetch hook where abort semantics match usage better than boolean flag
 - [Phase 19]: EscalationFeed rows use Next.js Link for full row — keyboard navigation, screen reader accessibility, and browser-native behavior
 
+### Roadmap Evolution
+
+- Phase 21 added: Local HuggingFace LLM (Phi-3) for conversation extraction with optimized system prompts
+
 ### Pending Todos
 
 None yet.

@@ -130,3 +130,13 @@ Plans:
 | 18. Navigation + Design Foundation | 2/2 | Complete    | 2026-03-16 | - |
 | 19. Manager Analytics + Conversation Intelligence | 3/3 | Complete    | 2026-03-16 | - |
 | 20. Agent Workspace Polish | 3/3 | Complete    | 2026-03-16 | - |
+
+### Phase 21: Local HuggingFace LLM (Phi-3) for conversation extraction with optimized system prompts
+
+**Goal:** [To be planned]
+**Requirements**: TBD
+**Depends on:** Phase 20
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD (run /gsd:plan-phase 21 to break down)
