@@ -1,0 +1,11 @@
+feat(widget): add KPI types, useAnalyticsSummary hook, TrendKpiRow and TopIssuesChart
+
+- Add KpiSummary, TopIssue, SummaryData interfaces to widget/lib/types.ts
+- Create useAnalyticsSummary hook with 30s polling, cancelledRef cleanup,
+  and deep equality guard (dataRef) to prevent Recharts re-animation on unchanged data
+- Create TrendKpiRow component with 3 KPI cards: total conversations, frustrated count,
+  and neg+frustrated %; zero-division guarded; skeleton loading state
+- Create TopIssuesChart with Recharts BarChart layout="vertical", isAnimationActive={false},
+  skeleton loading state, and empty-state fallback
+
+author: Tin Dang

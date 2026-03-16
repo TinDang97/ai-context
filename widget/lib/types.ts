@@ -83,3 +83,19 @@ export interface AnalyticsData {
   volume: VolumePoint[];
   sentiment: SentimentPoint[];
 }
+
+export interface KpiSummary {
+  total_today: number;
+  frustrated_count: number;
+  negative_or_frustrated_count: number;
+}
+
+export interface TopIssue {
+  issue_category: string;
+  frequency: number;
+}
+
+export interface SummaryData {
+  kpi: KpiSummary;
+  top_issues: TopIssue[];
+}
