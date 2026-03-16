@@ -1,0 +1,102 @@
+# Requirements: AI Context v1.3 — UI/UX Redesign
+
+**Defined:** 2026-03-16
+**Core Value:** An agent handling any conversation instantly knows who the customer is, what they feel, and what to do next — regardless of which omnichannel platform they use.
+
+## v1.3 Requirements
+
+Requirements for milestone v1.3. Each maps to roadmap phases.
+
+### Navigation & Design Foundation
+
+- [ ] **NAV-01**: Dashboard uses App Router nested routes (`/agent/*`, `/manager/*`) instead of view-mode toggle
+- [ ] **NAV-02**: Design token system defines spacing, typography, color palette, and border radius tokens used consistently across all components
+
+### Manager KPI & Analytics
+
+- [ ] **MKPI-01**: Manager sees KPI summary strip showing today's conversation volume, frustrated count, and negative+frustrated percentage
+- [ ] **MKPI-02**: Volume trend chart upgraded to professional quality with consistent color system, tooltips, and responsive sizing
+- [ ] **MKPI-03**: Sentiment distribution chart upgraded to professional quality matching volume chart style
+- [ ] **MKPI-04**: AI-extracted top issues leaderboard shows most common issue categories ranked by frequency
+
+### Manager Conversation Intelligence
+
+- [ ] **MCONV-01**: Manager can click any conversation to see full AI analysis: emotion journey arc, intent, issue category, key facts, conversation summary, and message thread
+- [ ] **MCONV-02**: Frustration escalation feed shows conversations with frustrated sentiment or escalating trend, sorted by intensity, with click-through to drill-down
+
+### Agent Workspace
+
+- [ ] **AGENT-01**: All agent workspace components use consistent design tokens (spacing, typography, colors) matching Modern SaaS aesthetic
+- [ ] **AGENT-02**: Sentiment badge displays intensity bar (0-1) and trend direction arrow (improving/stable/escalating)
+- [ ] **AGENT-03**: Suggested responses show tone label (empathetic/professional/casual) and copy-to-clipboard button
+- [ ] **AGENT-04**: Next best actions display priority-based visual treatment (high=prominent, medium=standard, low=muted)
+- [ ] **AGENT-05**: Conversation list rows show sentiment trend chip (improving/stable/escalating arrow)
+- [ ] **AGENT-06**: Persistent connection status indicator in assist panel header (Live/Stale/Degraded)
+- [ ] **AGENT-07**: All views have descriptive empty states with icon and guidance text
+- [ ] **AGENT-08**: All async-loaded components have proper skeleton loading states (no spinners or blank spaces)
+
+## Future Requirements
+
+Deferred to future release. Tracked but not in current roadmap.
+
+### Manager Analytics (v1.3.x)
+
+- **MKPI-05**: Sentiment intensity by channel shows average intensity (0–1) per channel
+- **MKPI-06**: Customer tier distribution chart with sentiment correlation (New/Returning/VIP)
+
+### Conversation Explorer (v1.4)
+
+- **MCONV-03**: Conversation explorer with searchable/filterable list (channel + sentiment + date range filters)
+- **MCONV-04**: Conversation list supports URL-persisted filter state for shareable views
+
+### Agent Identity (v2.0)
+
+- **ATEAM-01**: Real-time agent status / availability board
+- **ATEAM-02**: Per-agent performance metrics (reply time, volume, CSAT)
+
+## Out of Scope
+
+Explicitly excluded. Documented to prevent scope creep.
+
+| Feature | Reason |
+|---------|--------|
+| CSAT / customer satisfaction surveys | No post-conversation survey infrastructure exists — separate milestone |
+| SLA breach alerts and timers | No SLA configuration system — separate product milestone |
+| Customizable widget layout (drag-and-drop) | High complexity, zero value until core data proven — v2+ consideration |
+| Export to CSV/PDF reports | No auth system for export security — self-hosted operators can query PG directly |
+| Push notifications (email, Slack, webhook) | Requires notification delivery infrastructure — separate milestone |
+| Custom date range picker | 7d/30d covers 95% of operational monitoring — future enhancement |
+| Real-time WebSocket metrics | 30s polling sufficient for self-hosted single-tenant |
+| Dark mode / theme toggle | Not requested — can add incrementally later |
+
+## Traceability
+
+Which phases cover which requirements. Updated during roadmap creation.
+
+| Requirement | Phase | Status |
+|-------------|-------|--------|
+| NAV-01 | — | Pending |
+| NAV-02 | — | Pending |
+| MKPI-01 | — | Pending |
+| MKPI-02 | — | Pending |
+| MKPI-03 | — | Pending |
+| MKPI-04 | — | Pending |
+| MCONV-01 | — | Pending |
+| MCONV-02 | — | Pending |
+| AGENT-01 | — | Pending |
+| AGENT-02 | — | Pending |
+| AGENT-03 | — | Pending |
+| AGENT-04 | — | Pending |
+| AGENT-05 | — | Pending |
+| AGENT-06 | — | Pending |
+| AGENT-07 | — | Pending |
+| AGENT-08 | — | Pending |
+
+**Coverage:**
+- v1.3 requirements: 16 total
+- Mapped to phases: 0
+- Unmapped: 16 ⚠️
+
+---
+*Requirements defined: 2026-03-16*
+*Last updated: 2026-03-16 after initial definition*
