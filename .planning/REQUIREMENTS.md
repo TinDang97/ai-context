@@ -26,11 +26,11 @@ Requirements for milestone v1.3. Each maps to roadmap phases.
 
 ### Agent Workspace
 
-- [ ] **AGENT-01**: All agent workspace components use consistent design tokens (spacing, typography, colors) matching Modern SaaS aesthetic
-- [ ] **AGENT-02**: Sentiment badge displays intensity bar (0-1) and trend direction arrow (improving/stable/escalating)
-- [ ] **AGENT-03**: Suggested responses show tone label (empathetic/professional/casual) and copy-to-clipboard button
-- [ ] **AGENT-04**: Next best actions display priority-based visual treatment (high=prominent, medium=standard, low=muted)
-- [ ] **AGENT-05**: Conversation list rows show sentiment trend chip (improving/stable/escalating arrow)
+- [x] **AGENT-01**: All agent workspace components use consistent design tokens (spacing, typography, colors) matching Modern SaaS aesthetic
+- [x] **AGENT-02**: Sentiment badge displays intensity bar (0-1) and trend direction arrow (improving/stable/escalating)
+- [x] **AGENT-03**: Suggested responses show tone label (empathetic/professional/casual) and copy-to-clipboard button
+- [x] **AGENT-04**: Next best actions display priority-based visual treatment (high=prominent, medium=standard, low=muted)
+- [x] **AGENT-05**: Conversation list rows show sentiment trend chip (improving/stable/escalating arrow)
 - [x] **AGENT-06**: Persistent connection status indicator in assist panel header (Live/Stale/Degraded)
 - [x] **AGENT-07**: All views have descriptive empty states with icon and guidance text
 - [x] **AGENT-08**: All async-loaded components have proper skeleton loading states (no spinners or blank spaces)
@@ -83,11 +83,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 | MKPI-04 | Phase 19 | Complete |
 | MCONV-01 | Phase 19 | Complete |
 | MCONV-02 | Phase 19 | Complete |
-| AGENT-01 | Phase 20 | Pending |
-| AGENT-02 | Phase 20 | Pending |
-| AGENT-03 | Phase 20 | Pending |
-| AGENT-04 | Phase 20 | Pending |
-| AGENT-05 | Phase 20 | Pending |
+| AGENT-01 | Phase 20 | Complete |
+| AGENT-02 | Phase 20 | Complete |
+| AGENT-03 | Phase 20 | Complete |
+| AGENT-04 | Phase 20 | Complete |
+| AGENT-05 | Phase 20 | Complete |
 | AGENT-06 | Phase 20 | Complete |
 | AGENT-07 | Phase 20 | Complete |
 | AGENT-08 | Phase 20 | Complete |
