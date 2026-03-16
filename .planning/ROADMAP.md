@@ -128,5 +128,5 @@ Plans:
 | 16. Task Queue Migration | v1.2 | 2/2 | Complete | 2026-03-14 |
 | 17. Cleanup + Validation | v1.2 | 2/2 | Complete | 2026-03-14 |
 | 18. Navigation + Design Foundation | 2/2 | Complete    | 2026-03-16 | - |
-| 19. Manager Analytics + Conversation Intelligence | 1/3 | In Progress|  | - |
+| 19. Manager Analytics + Conversation Intelligence | 2/3 | In Progress|  | - |
 | 20. Agent Workspace Polish | 3/3 | Complete   | 2026-03-16 | - |

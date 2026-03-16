@@ -15,8 +15,8 @@ Requirements for milestone v1.3. Each maps to roadmap phases.
 ### Manager KPI & Analytics
 
 - [x] **MKPI-01**: Manager sees KPI summary strip showing today's conversation volume, frustrated count, and negative+frustrated percentage
-- [ ] **MKPI-02**: Volume trend chart upgraded to professional quality with consistent color system, tooltips, and responsive sizing
-- [ ] **MKPI-03**: Sentiment distribution chart upgraded to professional quality matching volume chart style
+- [x] **MKPI-02**: Volume trend chart upgraded to professional quality with consistent color system, tooltips, and responsive sizing
+- [x] **MKPI-03**: Sentiment distribution chart upgraded to professional quality matching volume chart style
 - [x] **MKPI-04**: AI-extracted top issues leaderboard shows most common issue categories ranked by frequency
 
 ### Manager Conversation Intelligence
@@ -78,8 +78,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | NAV-01 | Phase 18 | Complete |
 | NAV-02 | Phase 18 | Complete |
 | MKPI-01 | Phase 19 | Complete |
-| MKPI-02 | Phase 19 | Pending |
-| MKPI-03 | Phase 19 | Pending |
+| MKPI-02 | Phase 19 | Complete |
+| MKPI-03 | Phase 19 | Complete |
 | MKPI-04 | Phase 19 | Complete |
 | MCONV-01 | Phase 19 | Complete |
 | MCONV-02 | Phase 19 | Complete |
