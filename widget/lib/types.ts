@@ -57,6 +57,7 @@ export interface ConversationSummaryItem {
   contact_name: string;
   channel: string;
   sentiment_label: string | null;
+  sentiment_trend: "escalating" | "stable" | "improving" | null;
   last_message_preview: string;
   last_activity: string;
 }

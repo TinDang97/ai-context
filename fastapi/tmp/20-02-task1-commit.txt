@@ -1,0 +1,11 @@
+feat(20-02): extend API + types with sentiment_trend and add SentimentBadgeV2 + ConversationItemV2
+
+- Add sentiment_trend: str | None field to FastAPI ConversationItem Pydantic model
+- Extract sentiment_trend from kv_cache in list_conversations endpoint
+- Add sentiment_trend to ConversationSummaryItem TypeScript interface
+- Create SentimentBadgeV2 with intensity progress bar (color thresholds: destructive>0.7, amber>=0.4, muted<0.4)
+- Create ConversationItemV2 with TrendChip component (TrendingUp/Minus/TrendingDown icons per trend value)
+- Update ConversationList test fixtures to include sentiment_trend field
+- Add SentimentBadge.test.tsx and ConversationItem.test.tsx covering V2 behaviour
+
+author: Tin Dang

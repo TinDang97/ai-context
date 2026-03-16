@@ -32,6 +32,7 @@ class ConversationItem(BaseModel):
     contact_name: str
     channel: str
     sentiment_label: str | None
+    sentiment_trend: str | None = None
     last_message_preview: str
     last_activity: str
     message_count: int
@@ -98,10 +99,12 @@ async def list_conversations(
             )
         )
         card_raw = kv_result.scalar_one_or_none()
+        sentiment_trend: str | None = None
         if card_raw is not None:
             try:
                 card = json.loads(card_raw)
                 sentiment_label = card.get("sentiment", {}).get("label")
+                sentiment_trend = card.get("sentiment", {}).get("trend")
             except (json.JSONDecodeError, AttributeError):
                 logger.warning("Failed to parse assist:card for conv %s", conv_id)
 
@@ -110,6 +113,7 @@ async def list_conversations(
             contact_name=meta.name or "Unknown",
             channel=meta.channel or "unknown",
             sentiment_label=sentiment_label,
+            sentiment_trend=sentiment_trend,
             last_message_preview=last_message_preview,
             last_activity=last_activity,
             message_count=message_count,
