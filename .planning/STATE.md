@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.3
 milestone_name: UI/UX Redesign
 status: planning
-stopped_at: Completed 20-02-PLAN.md — V2 component variants with design token alignment
-last_updated: "2026-03-16T12:10:06.366Z"
+stopped_at: Checkpoint — awaiting human verify of 20-03 V2 integration
+last_updated: "2026-03-16T12:14:26.310Z"
 last_activity: 2026-03-16 — Roadmap created, 16 requirements mapped to 3 phases
 progress:
   total_phases: 3
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 8
-  completed_plans: 5
+  completed_plans: 6
   percent: 0
 ---
 
@@ -60,6 +60,8 @@ Progress: [░░░░░░░░░░] 0%
 - [Phase 19]: KPI endpoint returns raw counts (not percentages) — avoids zero-division, client computes
 - [Phase 20-agent-workspace-polish]: V2 parallel variant pattern: all 4 originals untouched — SentimentBadge, ConversationItem, NextBestActions, SuggestedResponses
 - [Phase 20-agent-workspace-polish]: sentiment_trend flows FastAPI kv_cache → ConversationItem Pydantic → TypeScript ConversationSummaryItem → ConversationItemV2 TrendChip
+- [Phase 20-agent-workspace-polish]: DegradedBanner shown in both no-data and has-data branches for degraded status — ensures alert visibility regardless of data availability
+- [Phase 20-agent-workspace-polish]: AssistPanel V2 switch: persistent header (shrink-0) outside overflow-y-auto — prevents header clipping on scroll
 
 ### Pending Todos
 
@@ -74,8 +76,8 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-16T12:10:06.364Z
-Stopped at: Completed 20-02-PLAN.md — V2 component variants with design token alignment
+Last session: 2026-03-16T12:14:26.308Z
+Stopped at: Checkpoint — awaiting human verify of 20-03 V2 integration
 Resume: Run /gsd:plan-phase 18
 
 ### Quick Tasks Completed

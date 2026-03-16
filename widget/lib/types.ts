@@ -84,6 +84,37 @@ export interface AnalyticsData {
   sentiment: SentimentPoint[];
 }
 
+export interface ContactInfo {
+  name: string;
+  email: string | null;
+}
+
+export interface MessageItem {
+  role: string;
+  content: string;
+  timestamp: string;
+}
+
+export interface ConversationAnalysis {
+  final_sentiment: string | null;
+  sentiment_intensity: number | null;
+  sentiment_trend: string | null;
+  conversation_summary: string[];
+  issue_category: string | null;
+  intent: string | null;
+  key_facts: string[];
+}
+
+export interface ConversationDetail {
+  conversation_id: string;
+  contact: ContactInfo;
+  channel: string;
+  started_at: string;
+  message_count: number;
+  messages: MessageItem[];
+  analysis: ConversationAnalysis;
+}
+
 export interface KpiSummary {
   total_today: number;
   frustrated_count: number;

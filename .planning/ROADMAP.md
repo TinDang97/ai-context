@@ -56,7 +56,7 @@ Full details: `milestones/v1.2-ROADMAP.md`
 
 - [x] **Phase 18: Navigation + Design Foundation** - App Router route split and design token system; prerequisite for all v1.3 work (completed 2026-03-16)
 - [ ] **Phase 19: Manager Analytics + Conversation Intelligence** - Backend API endpoints, manager KPI strip, charts, conversation drill-down, and escalation feed
-- [ ] **Phase 20: Agent Workspace Polish** - Visual redesign of all agent components using established design tokens
+- [x] **Phase 20: Agent Workspace Polish** - Visual redesign of all agent components using established design tokens (completed 2026-03-16)
 
 ## Phase Details
 
@@ -129,4 +129,4 @@ Plans:
 | 17. Cleanup + Validation | v1.2 | 2/2 | Complete | 2026-03-14 |
 | 18. Navigation + Design Foundation | 2/2 | Complete    | 2026-03-16 | - |
 | 19. Manager Analytics + Conversation Intelligence | 1/3 | In Progress|  | - |
-| 20. Agent Workspace Polish | 2/3 | In Progress|  | - |
+| 20. Agent Workspace Polish | 3/3 | Complete   | 2026-03-16 | - |
