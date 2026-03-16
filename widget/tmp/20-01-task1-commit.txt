@@ -1,0 +1,11 @@
+feat(20-01): add ConnectionStatus and EmptyState components with tests
+
+- ConnectionStatus: 5-state chip (idle/connecting/live/stale/degraded) using
+  semantic design tokens and statusConfig record pattern
+- connecting state uses animate-pulse amber dot; live uses bg-green-500;
+  degraded uses bg-destructive for token consistency
+- EmptyState: reusable centered layout accepting icon, title, description props
+  with muted icon circle, py-12 px-6 spacing
+- TDD: 11 ConnectionStatus tests + 5 EmptyState tests, all passing
+
+author: Tin Dang
