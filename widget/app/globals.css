@@ -45,6 +45,18 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+  /* Sentiment color utilities */
+  --color-sentiment-positive:   var(--sentiment-positive);
+  --color-sentiment-neutral:    var(--sentiment-neutral);
+  --color-sentiment-negative:   var(--sentiment-negative);
+  --color-sentiment-frustrated: var(--sentiment-frustrated);
+  --color-sentiment-improving:  var(--sentiment-improving);
+  --color-sentiment-escalating: var(--sentiment-escalating);
+  --color-sentiment-stable:     var(--sentiment-stable);
+  /* Priority color utilities */
+  --color-priority-high:   var(--priority-high);
+  --color-priority-medium: var(--priority-medium);
+  --color-priority-low:    var(--priority-low);
 }
 
 :root {
@@ -80,6 +92,48 @@
   --sidebar-accent-foreground: oklch(0.30 0.06 264);
   --sidebar-border: oklch(0.91 0.008 260);
   --sidebar-ring: oklch(0.51 0.18 264);
+  /* Spacing scale */
+  --space-1:  0.25rem;
+  --space-2:  0.5rem;
+  --space-3:  0.75rem;
+  --space-4:  1rem;
+  --space-5:  1.25rem;
+  --space-6:  1.5rem;
+  --space-8:  2rem;
+  --space-10: 2.5rem;
+  /* Typography scale */
+  --text-xs:   0.75rem;
+  --text-sm:   0.875rem;
+  --text-base: 1rem;
+  --text-lg:   1.125rem;
+  --text-xl:   1.25rem;
+  --text-2xl:  1.5rem;
+  /* Font weight tokens */
+  --font-normal:   400;
+  --font-medium:   500;
+  --font-semibold: 600;
+  --font-bold:     700;
+  /* Line height tokens */
+  --leading-tight:   1.25;
+  --leading-normal:  1.5;
+  --leading-relaxed: 1.625;
+  /* Semantic surface tokens */
+  --surface-page:    var(--background);
+  --surface-card:    var(--card);
+  --surface-sidebar: var(--sidebar);
+  --surface-muted:   var(--muted);
+  /* Sentiment color tokens */
+  --sentiment-positive:   oklch(0.65 0.16 175);
+  --sentiment-neutral:    oklch(0.63 0.01 260);
+  --sentiment-negative:   oklch(0.68 0.14 30);
+  --sentiment-frustrated: oklch(0.58 0.22 27);
+  --sentiment-improving:  oklch(0.65 0.16 175);
+  --sentiment-escalating: oklch(0.58 0.22 27);
+  --sentiment-stable:     oklch(0.63 0.01 260);
+  /* Priority color tokens */
+  --priority-high:   oklch(0.58 0.22 27);
+  --priority-medium: oklch(0.68 0.14 30);
+  --priority-low:    oklch(0.55 0.015 260);
 }
 
 .dark {
@@ -114,6 +168,18 @@
   --sidebar-accent-foreground: oklch(0.90 0.08 264);
   --sidebar-border: oklch(0.27 0.015 260);
   --sidebar-ring: oklch(0.70 0.15 264);
+  /* Sentiment color tokens — dark mode (brighter for readability) */
+  --sentiment-positive:   oklch(0.72 0.14 175);
+  --sentiment-neutral:    oklch(0.70 0.01 260);
+  --sentiment-negative:   oklch(0.75 0.12 30);
+  --sentiment-frustrated: oklch(0.70 0.19 22);
+  --sentiment-improving:  oklch(0.72 0.14 175);
+  --sentiment-escalating: oklch(0.70 0.19 22);
+  --sentiment-stable:     oklch(0.70 0.01 260);
+  /* Priority color tokens — dark mode */
+  --priority-high:   oklch(0.70 0.19 22);
+  --priority-medium: oklch(0.75 0.12 30);
+  --priority-low:    oklch(0.63 0.01 260);
 }
 
 @layer base {
