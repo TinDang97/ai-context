@@ -3,7 +3,12 @@
 Provides:
 - GET /api/v1/analytics?range=7d|30d — conversation volume by channel/day
   and sentiment distribution by day, zero-filled for all days in range.
+- GET /api/v1/analytics/summary — today's KPI strip (total, frustrated, negative)
+  and top issues list for the last 30 days.
+- GET /api/v1/analytics/escalations — frustrated/escalating conversations sorted
+  by sentiment intensity descending.
 """
+import json
 import logging
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -50,6 +55,45 @@ class AnalyticsResponse(BaseModel):
     range: str
     volume: list[VolumePoint]
     sentiment: list[SentimentPoint]
+
+
+class KpiSummaryItem(BaseModel):
+    """Today's KPI counts for the manager analytics strip."""
+
+    total_today: int
+    frustrated_count: int
+    negative_or_frustrated_count: int
+
+
+class TopIssueItem(BaseModel):
+    """Single issue category with frequency count for the top-issues list."""
+
+    issue_category: str
+    frequency: int
+
+
+class SummaryResponse(BaseModel):
+    """Analytics summary payload: KPI strip + top issues."""
+
+    kpi: KpiSummaryItem
+    top_issues: list[TopIssueItem]
+
+
+class EscalationItem(BaseModel):
+    """Single escalating/frustrated conversation for the escalations feed."""
+
+    conversation_id: str
+    contact_name: str
+    channel: str
+    sentiment_label: str
+    sentiment_intensity: float
+    sentiment_trend: str
+
+
+class EscalationsResponse(BaseModel):
+    """Escalations feed payload sorted by intensity descending."""
+
+    escalations: list[EscalationItem]
 
 
 # ---------------------------------------------------------------------------
@@ -115,6 +159,133 @@ async def get_analytics(range: str = "7d") -> AnalyticsResponse:
         ).all()
 
     return _build_response(range, days, cutoff, volume_rows, sentiment_rows)
+
+
+@router.get("/api/v1/analytics/summary", response_model=SummaryResponse)
+async def get_analytics_summary() -> SummaryResponse:
+    """Return today's KPI strip and top issues for the last 30 days.
+
+    KPI query uses date_trunc range filter (not DATE(last_seen)) to allow
+    PostgreSQL index use (avoids Pitfall 3 from research).
+
+    Top issues uses a 30-day lookback with GROUP BY issue_category, ordered
+    by frequency descending (limit 10).
+
+    Returns raw counts — client computes percentages to avoid zero-division on server.
+
+    Returns:
+        SummaryResponse with kpi (total_today, frustrated_count,
+        negative_or_frustrated_count) and top_issues list.
+    """
+    async with async_session() as session:
+        kpi_rows = (
+            await session.execute(
+                text("""
+                    SELECT sentiment, COUNT(*) AS cnt
+                    FROM customer_profiles
+                    WHERE last_seen >= date_trunc('day', now())
+                      AND last_seen < date_trunc('day', now()) + interval '1 day'
+                      AND sentiment IS NOT NULL
+                    GROUP BY sentiment
+                """),
+            )
+        ).all()
+
+        top_issues_rows = (
+            await session.execute(
+                text("""
+                    SELECT issue_category, COUNT(*) AS frequency
+                    FROM customer_profiles
+                    WHERE issue_category IS NOT NULL
+                      AND last_seen >= NOW() - INTERVAL '30 days'
+                    GROUP BY issue_category
+                    ORDER BY frequency DESC
+                    LIMIT 10
+                """),
+            )
+        ).all()
+
+    # Compute KPI counts from sentiment rows
+    total_today = 0
+    frustrated_count = 0
+    negative_or_frustrated_count = 0
+    for row in kpi_rows:
+        sentiment, cnt = row[0], int(row[1])
+        total_today += cnt
+        if sentiment == "frustrated":
+            frustrated_count += cnt
+            negative_or_frustrated_count += cnt
+        elif sentiment == "negative":
+            negative_or_frustrated_count += cnt
+
+    kpi = KpiSummaryItem(
+        total_today=total_today,
+        frustrated_count=frustrated_count,
+        negative_or_frustrated_count=negative_or_frustrated_count,
+    )
+
+    top_issues = [
+        TopIssueItem(issue_category=row[0], frequency=int(row[1]))
+        for row in top_issues_rows
+    ]
+
+    return SummaryResponse(kpi=kpi, top_issues=top_issues)
+
+
+@router.get("/api/v1/analytics/escalations", response_model=EscalationsResponse)
+async def get_analytics_escalations() -> EscalationsResponse:
+    """Return frustrated/escalating conversations sorted by intensity descending.
+
+    JOINs conversation_meta with kv_cache on key = 'assist:card:{conversation_id}'.
+    Filters for:
+        - sentiment.label = 'frustrated' OR sentiment.trend = 'escalating'
+        - kv entry not expired (expires_at IS NULL OR expires_at > NOW())
+
+    Orders by sentiment.intensity (cast from JSONB text) descending, LIMIT 20.
+
+    Returns:
+        EscalationsResponse with escalations list of EscalationItem.
+    """
+    async with async_session() as session:
+        rows = (
+            await session.execute(
+                text("""
+                    SELECT
+                        cm.conversation_id,
+                        cm.name,
+                        cm.channel,
+                        kv.value
+                    FROM conversation_meta cm
+                    JOIN kv_cache kv ON kv.key = 'assist:card:' || cm.conversation_id
+                    WHERE (
+                        kv.value::jsonb -> 'sentiment' ->> 'label' = 'frustrated'
+                        OR kv.value::jsonb -> 'sentiment' ->> 'trend' = 'escalating'
+                    )
+                      AND (kv.expires_at IS NULL OR kv.expires_at > NOW())
+                    ORDER BY (kv.value::jsonb -> 'sentiment' ->> 'intensity')::float DESC
+                    LIMIT 20
+                """),
+            )
+        ).all()
+
+    escalations: list[EscalationItem] = []
+    for row in rows:
+        conv_id, name, channel, value_raw = row[0], row[1], row[2], row[3]
+        try:
+            card = json.loads(value_raw) if isinstance(value_raw, str) else value_raw
+            sentiment = card.get("sentiment", {})
+            escalations.append(EscalationItem(
+                conversation_id=conv_id,
+                contact_name=name or "Unknown",
+                channel=channel or "unknown",
+                sentiment_label=sentiment.get("label", ""),
+                sentiment_intensity=float(sentiment.get("intensity", 0.0)),
+                sentiment_trend=sentiment.get("trend", ""),
+            ))
+        except (json.JSONDecodeError, AttributeError, ValueError):
+            logger.warning("Failed to parse kv_cache for escalation conv %s", conv_id)
+
+    return EscalationsResponse(escalations=escalations)
 
 
 # ---------------------------------------------------------------------------

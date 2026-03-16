@@ -293,3 +293,159 @@ def test_build_response_volume_aggregates_same_day_same_channel():
     today_str = today.isoformat()
     today_point = next(p for p in result.volume if p.date == today_str)
     assert today_point.chat == 5
+
+
+# ---------------------------------------------------------------------------
+# Tests: GET /api/v1/analytics/summary endpoint
+# ---------------------------------------------------------------------------
+
+
+def _make_summary_mock_session(kpi_rows, top_issues_rows):
+    """Build a mock async_session for summary endpoint (2 execute calls)."""
+    mock_session = AsyncMock()
+    mock_session.execute.side_effect = [
+        MagicMock(all=lambda: kpi_rows),
+        MagicMock(all=lambda: top_issues_rows),
+    ]
+    mock_ctx = AsyncMock()
+    mock_ctx.__aenter__.return_value = mock_session
+    mock_ctx.__aexit__.return_value = None
+    return mock_ctx
+
+
+def _make_escalations_mock_session(escalation_rows):
+    """Build a mock async_session for escalations endpoint (1 execute call)."""
+    mock_session = AsyncMock()
+    mock_session.execute.return_value = MagicMock(all=lambda: escalation_rows)
+    mock_ctx = AsyncMock()
+    mock_ctx.__aenter__.return_value = mock_session
+    mock_ctx.__aexit__.return_value = None
+    return mock_ctx
+
+
+@pytest.mark.asyncio
+async def test_summary_returns_kpi_fields():
+    """GET /api/v1/analytics/summary returns total_today, frustrated_count, negative_or_frustrated_count."""
+    # 3 profiles: 1 frustrated, 1 negative, 1 positive (last_seen=today)
+    kpi_rows = [
+        ("frustrated", 1),
+        ("negative", 1),
+        ("positive", 1),
+    ]
+    with patch("routers.analytics.async_session") as mock_cls:
+        mock_cls.return_value = _make_summary_mock_session(kpi_rows, [])
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/api/v1/analytics/summary")
+
+    assert response.status_code == 200
+    body = response.json()
+    kpi = body["kpi"]
+    assert kpi["total_today"] == 3
+    assert kpi["frustrated_count"] == 1
+    assert kpi["negative_or_frustrated_count"] == 2
+
+
+@pytest.mark.asyncio
+async def test_summary_returns_top_issues():
+    """GET /api/v1/analytics/summary top_issues returns categories ordered by frequency desc."""
+    kpi_rows = [("positive", 5)]
+    top_issues_rows = [
+        ("billing", 2),
+        ("shipping", 2),
+        ("login", 1),
+    ]
+    with patch("routers.analytics.async_session") as mock_cls:
+        mock_cls.return_value = _make_summary_mock_session(kpi_rows, top_issues_rows)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/api/v1/analytics/summary")
+
+    assert response.status_code == 200
+    body = response.json()
+    issues = body["top_issues"]
+    assert len(issues) == 3
+    assert issues[0]["issue_category"] == "billing"
+    assert issues[0]["frequency"] == 2
+    assert issues[1]["issue_category"] == "shipping"
+    assert issues[1]["frequency"] == 2
+    assert issues[2]["issue_category"] == "login"
+    assert issues[2]["frequency"] == 1
+
+
+@pytest.mark.asyncio
+async def test_summary_zero_division():
+    """GET /api/v1/analytics/summary returns zero counts when no profiles today."""
+    with patch("routers.analytics.async_session") as mock_cls:
+        mock_cls.return_value = _make_summary_mock_session([], [])
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/api/v1/analytics/summary")
+
+    assert response.status_code == 200
+    body = response.json()
+    kpi = body["kpi"]
+    assert kpi["total_today"] == 0
+    assert kpi["frustrated_count"] == 0
+    assert kpi["negative_or_frustrated_count"] == 0
+
+
+# ---------------------------------------------------------------------------
+# Tests: GET /api/v1/analytics/escalations endpoint
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_escalations_returns_sorted_by_intensity():
+    """GET /api/v1/analytics/escalations returns frustrated items sorted by intensity desc."""
+    import json
+
+    escalation_rows = [
+        ("conv-1", "Alice", "email", json.dumps({"sentiment": {"label": "frustrated", "intensity": 0.9, "trend": "escalating"}})),
+        ("conv-2", "Bob", "chat", json.dumps({"sentiment": {"label": "frustrated", "intensity": 0.5, "trend": "stable"}})),
+    ]
+    with patch("routers.analytics.async_session") as mock_cls:
+        mock_cls.return_value = _make_escalations_mock_session(escalation_rows)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/api/v1/analytics/escalations")
+
+    assert response.status_code == 200
+    body = response.json()
+    items = body["escalations"]
+    assert len(items) == 2
+    assert items[0]["conversation_id"] == "conv-1"
+    assert items[0]["sentiment_intensity"] == 0.9
+    assert items[1]["conversation_id"] == "conv-2"
+    assert items[1]["sentiment_intensity"] == 0.5
+
+
+@pytest.mark.asyncio
+async def test_escalations_includes_escalating_trend():
+    """GET /api/v1/analytics/escalations includes entries with trend='escalating' even if label='negative'."""
+    import json
+
+    escalation_rows = [
+        ("conv-3", "Carol", "voice", json.dumps({"sentiment": {"label": "negative", "intensity": 0.7, "trend": "escalating"}})),
+    ]
+    with patch("routers.analytics.async_session") as mock_cls:
+        mock_cls.return_value = _make_escalations_mock_session(escalation_rows)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/api/v1/analytics/escalations")
+
+    assert response.status_code == 200
+    body = response.json()
+    items = body["escalations"]
+    assert len(items) == 1
+    assert items[0]["conversation_id"] == "conv-3"
+    assert items[0]["sentiment_label"] == "negative"
+    assert items[0]["sentiment_trend"] == "escalating"
+
+
+@pytest.mark.asyncio
+async def test_escalations_empty():
+    """GET /api/v1/analytics/escalations returns empty list when no frustrated/escalating entries."""
+    with patch("routers.analytics.async_session") as mock_cls:
+        mock_cls.return_value = _make_escalations_mock_session([])
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/api/v1/analytics/escalations")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["escalations"] == []
