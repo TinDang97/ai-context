@@ -50,7 +50,7 @@ Full details: `milestones/v1.2-ROADMAP.md`
 
 </details>
 
-### 🚧 v1.3 UI/UX Redesign (In Progress)
+### v1.3 UI/UX Redesign (In Progress)
 
 **Milestone Goal:** Transform the dashboard from a basic functional UI into a professional Modern SaaS command center for agents and managers, with deep conversation intelligence and team oversight capabilities.
 
@@ -84,10 +84,11 @@ Plans:
   3. The top issues leaderboard displays AI-extracted issue categories ranked by frequency, sourced from `GET /api/v1/analytics/summary`
   4. Clicking any conversation in the manager view opens a drill-down showing the emotion journey arc, intent, issue category, key facts, conversation summary, and message thread — all sourced from `GET /api/v1/conversations/{id}/detail`
   5. The escalation feed lists conversations with frustrated sentiment or escalating trend sorted by intensity; clicking any row navigates to that conversation's drill-down
-**Plans**: 2 plans
+**Plans**: 3 plans
 Plans:
-- [ ] 18-01-PLAN.md — App Router route split, NavBar migration, ManagerSidebar, test migration (NAV-01)
-- [ ] 18-02-PLAN.md — Design token system: spacing, typography, surface, sentiment, priority tokens (NAV-02)
+- [ ] 19-01-PLAN.md — Backend API endpoints: analytics/summary, conversations/{id}/detail, analytics/escalations (MKPI-01, MKPI-04, MCONV-01, MCONV-02)
+- [ ] 19-02-PLAN.md — Manager trends page: KPI strip, volume/sentiment charts, top issues leaderboard (MKPI-01, MKPI-02, MKPI-03, MKPI-04)
+- [ ] 19-03-PLAN.md — Conversation intelligence: detail drill-down page, escalation feed (MCONV-01, MCONV-02)
 
 ### Phase 20: Agent Workspace Polish
 **Goal**: Every agent workspace component uses the v1.3 design token system and surfaces AI-extracted data (sentiment intensity, tone, priority) in clear visual treatments — with no regressions to SSE streaming behavior
@@ -95,14 +96,11 @@ Plans:
 **Requirements**: AGENT-01, AGENT-02, AGENT-03, AGENT-04, AGENT-05, AGENT-06, AGENT-07, AGENT-08
 **Success Criteria** (what must be TRUE):
   1. All agent workspace components (context card, sentiment badge, suggested responses, next best actions, conversation list) use design tokens exclusively — spacing, typography, and colors are visually consistent with the manager shell
-  2. The sentiment badge displays a 0–1 intensity bar and a trend direction arrow (improving / stable / escalating) derived from live SSE data — and SSE streaming continues to function correctly after the visual redesign
+  2. The sentiment badge displays a 0-1 intensity bar and a trend direction arrow (improving / stable / escalating) derived from live SSE data — and SSE streaming continues to function correctly after the visual redesign
   3. Each suggested response shows a tone label (empathetic / professional / casual) and a copy-to-clipboard button that copies the response text to the clipboard
   4. Next best actions render high-priority items prominently, medium items at standard weight, and low-priority items visually muted — priority sourced from `kv_cache.next_best_actions[].priority`
   5. Every async-loaded section shows a skeleton loading state on first load; every view with no data shows a descriptive empty state with an icon and guidance text; the assist panel header always shows the current connection status (Live / Stale / Degraded)
-**Plans**: 2 plans
-Plans:
-- [ ] 18-01-PLAN.md — App Router route split, NavBar migration, ManagerSidebar, test migration (NAV-01)
-- [ ] 18-02-PLAN.md — Design token system: spacing, typography, surface, sentiment, priority tokens (NAV-02)
+**Plans**: TBD
 
 ## Progress
 
@@ -126,5 +124,5 @@ Plans:
 | 16. Task Queue Migration | v1.2 | 2/2 | Complete | 2026-03-14 |
 | 17. Cleanup + Validation | v1.2 | 2/2 | Complete | 2026-03-14 |
 | 18. Navigation + Design Foundation | v1.3 | 0/2 | In progress | - |
-| 19. Manager Analytics + Conversation Intelligence | v1.3 | 0/TBD | Not started | - |
+| 19. Manager Analytics + Conversation Intelligence | v1.3 | 0/3 | Not started | - |
 | 20. Agent Workspace Polish | v1.3 | 0/TBD | Not started | - |
