@@ -115,6 +115,19 @@ export interface ConversationDetail {
   analysis: ConversationAnalysis;
 }
 
+export interface EscalationItem {
+  conversation_id: string;
+  contact_name: string;
+  channel: string;
+  sentiment_label: string;
+  sentiment_intensity: number;
+  sentiment_trend: string;
+}
+
+export interface EscalationsData {
+  escalations: EscalationItem[];
+}
+
 export interface KpiSummary {
   total_today: number;
   frustrated_count: number;

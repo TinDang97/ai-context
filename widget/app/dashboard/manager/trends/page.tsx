@@ -19,8 +19,10 @@ import type { ChartConfig } from "@/components/ui/chart";
 import { cn } from "@/lib/utils";
 import { useAnalytics } from "@/hooks/useAnalytics";
 import { useAnalyticsSummary } from "@/hooks/useAnalyticsSummary";
+import { useEscalations } from "@/hooks/useEscalations";
 import { TrendKpiRow } from "@/components/manager/trends/TrendKpiRow";
 import { TopIssuesChart } from "@/components/manager/trends/TopIssuesChart";
+import { EscalationFeed } from "@/components/manager/trends/EscalationFeed";
 
 const volumeConfig: ChartConfig = {
   chat: { label: "Chat", color: "var(--chart-1)" },
@@ -45,6 +47,7 @@ export default function TrendsPage() {
   const [range, setRange] = useState<"7d" | "30d">("7d");
   const { data: summaryData, loading: summaryLoading } = useAnalyticsSummary();
   const { data: analyticsData, loading: analyticsLoading, error: analyticsError } = useAnalytics(range);
+  const { data: escalationsData, loading: escalationsLoading } = useEscalations();
 
   return (
     <div className="p-6 space-y-5 max-w-5xl mx-auto overflow-y-auto h-full">
@@ -142,6 +145,12 @@ export default function TrendsPage() {
       <TopIssuesChart
         issues={summaryData?.top_issues ?? []}
         loading={summaryLoading}
+      />
+
+      {/* Escalation feed */}
+      <EscalationFeed
+        escalations={escalationsData?.escalations ?? []}
+        loading={escalationsLoading}
       />
     </div>
   );
