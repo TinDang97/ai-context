@@ -127,6 +127,6 @@ Plans:
 | 15. Pub/Sub Migration | v1.2 | 2/2 | Complete | 2026-03-14 |
 | 16. Task Queue Migration | v1.2 | 2/2 | Complete | 2026-03-14 |
 | 17. Cleanup + Validation | v1.2 | 2/2 | Complete | 2026-03-14 |
-| 18. Navigation + Design Foundation | v1.3 | 0/2 | In progress | - |
+| 18. Navigation + Design Foundation | 1/2 | In Progress|  | - |
 | 19. Manager Analytics + Conversation Intelligence | v1.3 | 0/3 | Not started | - |
 | 20. Agent Workspace Polish | v1.3 | 0/3 | Not started | - |

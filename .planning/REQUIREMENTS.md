@@ -10,7 +10,7 @@ Requirements for milestone v1.3. Each maps to roadmap phases.
 ### Navigation & Design Foundation
 
 - [ ] **NAV-01**: Dashboard uses App Router nested routes (`/agent/*`, `/manager/*`) instead of view-mode toggle
-- [ ] **NAV-02**: Design token system defines spacing, typography, color palette, and border radius tokens used consistently across all components
+- [x] **NAV-02**: Design token system defines spacing, typography, color palette, and border radius tokens used consistently across all components
 
 ### Manager KPI & Analytics
 
@@ -76,7 +76,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | Requirement | Phase | Status |
 |-------------|-------|--------|
 | NAV-01 | Phase 18 | Pending |
-| NAV-02 | Phase 18 | Pending |
+| NAV-02 | Phase 18 | Complete |
 | MKPI-01 | Phase 19 | Pending |
 | MKPI-02 | Phase 19 | Pending |
 | MKPI-03 | Phase 19 | Pending |
