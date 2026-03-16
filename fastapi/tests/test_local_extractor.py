@@ -87,7 +87,7 @@ async def test_invalid_sentiment_raises_validation_error(caplog):
     with (
         patch("services.local_extractor.AsyncClient") as mock_cls,
         patch("services.local_extractor.extract_customer_profile", mock_gemini),
-        caplog.at_level(logging.WARNING, logger="services.local_extractor"),
+        caplog.at_level(logging.WARNING),
     ):
         mock_client = MagicMock()
         mock_client.chat = mock_chat
@@ -97,7 +97,7 @@ async def test_invalid_sentiment_raises_validation_error(caplog):
 
     mock_gemini.assert_awaited_once_with(CONVERSATION_TEXT)
     assert isinstance(result, ExtractionResult)
-    assert any("fallback" in record.message.lower() for record in caplog.records)
+    assert "falling back" in caplog.text.lower()
     assert any(record.levelno == logging.WARNING for record in caplog.records)
 
 
@@ -167,7 +167,7 @@ async def test_gemini_fallback_on_validation_error(caplog):
     with (
         patch("services.local_extractor.AsyncClient") as mock_cls,
         patch("services.local_extractor.extract_customer_profile", mock_gemini),
-        caplog.at_level(logging.WARNING, logger="services.local_extractor"),
+        caplog.at_level(logging.WARNING),
     ):
         mock_client = MagicMock()
         mock_client.chat = mock_chat
@@ -177,7 +177,7 @@ async def test_gemini_fallback_on_validation_error(caplog):
 
     mock_gemini.assert_awaited_once_with(CONVERSATION_TEXT)
     assert isinstance(result, ExtractionResult)
-    assert any("fallback" in record.message.lower() for record in caplog.records)
+    assert "falling back" in caplog.text.lower()
 
 
 # --- Model configurable via OLLAMA_EXTRACTION_MODEL env var ---
