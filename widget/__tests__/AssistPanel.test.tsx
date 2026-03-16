@@ -81,13 +81,14 @@ describe("AssistPanel", () => {
     expect(screen.getByText("Issue about billing")).toBeInTheDocument();
   });
 
-  it("renders DegradedBanner when status is 'stale'", () => {
+  it("renders ConnectionStatus 'Stale' chip when status is 'stale' (no DegradedBanner)", () => {
     render(<AssistPanel state={staleState} />);
-    expect(screen.getByText("AI assist temporarily unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Stale")).toBeInTheDocument();
   });
 
-  it("renders DegradedBanner when status is 'degraded'", () => {
+  it("renders DegradedBanner AND ConnectionStatus 'Degraded' chip when status is 'degraded'", () => {
     render(<AssistPanel state={degradedState} />);
+    expect(screen.getByText("Degraded")).toBeInTheDocument();
     expect(screen.getByText("AI assist temporarily unavailable")).toBeInTheDocument();
   });
 
@@ -102,8 +103,33 @@ describe("AssistPanel", () => {
     expect(container.querySelector(".opacity-60")).toBeTruthy();
   });
 
-  it("shows idle prompt when status is 'idle'", () => {
+  it("shows idle EmptyState with title and guidance text when status is 'idle'", () => {
     render(<AssistPanel state={idleState} />);
     expect(screen.getByText("Select a conversation")).toBeInTheDocument();
+    expect(screen.getByText("Choose a conversation from the list to see AI-powered insights and suggestions")).toBeInTheDocument();
+  });
+
+  it("renders ConnectionStatus 'Live' chip when status is 'live'", () => {
+    render(<AssistPanel state={liveState} />);
+    expect(screen.getByText("Live")).toBeInTheDocument();
+  });
+
+  it("renders ConnectionStatus 'Connecting' chip in header when status is 'connecting'", () => {
+    render(<AssistPanel state={connectingState} />);
+    expect(screen.getByText("Connecting")).toBeInTheDocument();
+  });
+
+  it("renders ConnectionStatus 'Idle' chip in header when status is 'idle'", () => {
+    render(<AssistPanel state={idleState} />);
+    expect(screen.getByText("Idle")).toBeInTheDocument();
+  });
+
+  it("renders persistent header with 'AI Assist' label for all states", () => {
+    const states = [idleState, connectingState, liveState, staleState, degradedState];
+    for (const state of states) {
+      const { unmount } = render(<AssistPanel state={state} />);
+      expect(screen.getByText("AI Assist")).toBeInTheDocument();
+      unmount();
+    }
   });
 });

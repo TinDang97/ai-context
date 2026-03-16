@@ -2,7 +2,7 @@
 
 import { MessageCircle } from "lucide-react";
 import { useConversationList } from "@/hooks/useConversationList";
-import { ConversationItem } from "@/components/ConversationItem";
+import { ConversationItemV2 } from "@/components/ConversationItemV2";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/EmptyState";
@@ -64,7 +64,7 @@ export function ConversationList({ selectedId, onSelect }: ConversationListProps
       </div>
       <div className="flex-1 overflow-y-auto">
         {conversations.map((item) => (
-          <ConversationItem
+          <ConversationItemV2
             key={item.conversation_id}
             item={item}
             selected={item.conversation_id === selectedId}
