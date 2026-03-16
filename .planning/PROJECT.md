@@ -53,7 +53,7 @@ An agent handling any conversation instantly knows who the customer is, what the
 
 ### Active
 
-(No active requirements — define next milestone with `/gsd:new-milestone`)
+(Defining requirements for v1.3 — UI/UX Redesign)
 
 ### Out of Scope
 
@@ -127,5 +127,19 @@ See MILESTONES.md for per-milestone breakdown.
 | psycopg (not asyncpg) for Procrastinate | Procrastinate 3.x requires psycopg3; asyncpg used separately for LISTEN/NOTIFY | ✓ Good — clean separation of concerns |
 | Redis retained for Chatwoot | Third-party dependency; outside aictx scope | — Pending — remove when Chatwoot migrates off Redis |
 
+## Current Milestone: v1.3 UI/UX Redesign
+
+**Goal:** Transform the dashboard from a basic functional UI into a professional Modern SaaS command center for both agents and managers, with deep conversation analysis and team oversight capabilities.
+
+**Target features:**
+- Manager command center: team overview, conversation explorer, trends dashboard, alerts & escalations
+- Agent workspace visual polish: unified professional look matching Modern SaaS aesthetic (Linear/Vercel style)
+- Conversation drill-down: full AI analysis per conversation (sentiment arc, topics, resolution, customer satisfaction)
+- Aggregate intelligence: trends across all conversations — top issues, sentiment patterns, volume, resolution rates
+- Live SSE-powered updates for active monitoring + historical dashboards for trend analysis
+- Leverage existing Gemini-extracted data in PostgreSQL (no new AI analysis passes)
+
+**Scope strategy:** Focused milestone (3-5 phases) — ship fast, all 4 manager screens + agent polish
+
 ---
-*Last updated: 2026-03-14 after v1.2 milestone*
+*Last updated: 2026-03-16 after v1.3 milestone started*
