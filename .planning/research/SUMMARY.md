@@ -1,249 +1,218 @@
 # Project Research Summary
 
-**Project:** AI Context Platform v1.3 — Modern SaaS UI/UX Redesign
-**Domain:** Customer Support Command Center (manager oversight + agent workspace)
-**Researched:** 2026-03-16
-**Confidence:** HIGH
+**Project:** AI Context (aictx) — v2.0 Enterprise Foundation
+**Domain:** Enterprise auth, RBAC, observability, API security, CI/CD, TLS — layered onto existing FastAPI/Next.js/PostgreSQL platform
+**Researched:** 2026-03-17
+**Confidence:** MEDIUM-HIGH (JWT/RLS/Traefik patterns HIGH; Supabase self-hosted external-DB path MEDIUM due to community-only documentation)
 
 ## Executive Summary
 
-The v1.3 milestone is a UI/UX redesign over a fully operational v1.2 backend — no new AI processing, no schema overhaul, no infrastructure replacement. The entire feature set is buildable by querying data already captured in PostgreSQL via the existing Gemini extraction pipeline. The recommended approach is to extend the stack minimally (3 new npm packages: `@tanstack/react-table`, `@tanstack/react-virtual`, `nuqs`), install shadcn/ui layout primitives via CLI, and restructure navigation from a view-mode toggle into proper Next.js App Router nested routes. The core architectural decision that unlocks everything else is splitting the manager view into its own route subtree (`/dashboard/manager/*`) before building any manager screen.
+This milestone adds the enterprise security and observability layer to a working v1.3 platform. The platform already has FastAPI, PostgreSQL 16, Procrastinate, Next.js 15, and a 9-container Docker Compose stack — all production-validated. v2.0 does not change any of that. It surgically adds: Supabase Auth (GoTrue only — one container), Traefik replacing Nginx (one swap), a 4-container PLG observability stack (Prometheus + Loki + Grafana + Alloy), GlitchTip for error tracking, and a GitHub Actions CI pipeline. Net result: 9 containers grow to 15. Total estimated idle RAM added: ~1.2GB on top of existing usage.
 
-The platform has a genuine competitive differentiator: automatic AI sentiment intensity, trend direction, per-response tone/confidence, and issue category extraction that Zendesk Explore and Intercom Reports cannot match without expensive add-ons. The four manager screens (Team Overview, Conversation Explorer, Trends Dashboard, Alerts) deliver these capabilities to managers in a format they expect. Three new FastAPI routers and two new SSE channels are required; all other features are frontend-only or extend existing endpoints. The agent workspace upgrade is entirely visual — no backend changes — and is independent of manager screen work.
+The recommended approach is minimal Supabase — deploy only the `supabase/auth` GoTrue container against the existing PostgreSQL 16 instance. Skip Kong, PostgREST, Studio, Realtime, Storage, and all analytics containers. Full Supabase self-hosted adds 11 containers and consumes 4+ GB RAM at idle — an immediate OOM risk on a 16GB host also running Chatwoot, Langflow, and Ollama. JWT validation in FastAPI via PyJWT (not python-jose, which has CVEs and is abandoned) with application-layer RBAC via `Depends()` is the correct approach for v2.0. RLS is a phase-4 hardening option, not an MVP requirement, because it requires non-trivial plumbing (`SET LOCAL` per transaction, three-role separation, `FORCE ROW LEVEL SECURITY`) that must be tested exhaustively before enabling on production tables.
 
-The highest-risk areas are the two new SSE broadcast channels (`team_updates`, `alert_updates`) and the analytics query layer. Both require adherence to established patterns already present in the codebase: the INSERT-before-NOTIFY pattern for NOTIFY payloads (8KB hard limit) and the REST-hydrate + SSE-update pattern for real-time data. The agent workspace visual redesign carries its own risk: modifying SSE-rendering components in-place (without parallel `-v2` variants) can silently break the assist stream while appearing visually correct. The build sequence must be: route architecture first, design tokens second, component redesigns third.
+The critical risks are: (1) GoTrue requires specific PostgreSQL roles and the `pgjwt` extension — missing these cause GoTrue to exit immediately with cryptic errors; (2) the `SET LOCAL` vs `SET` distinction for RLS context injection is a silent data-leak footgun if implemented incorrectly; (3) the native `EventSource` API cannot send `Authorization` headers — SSE auth must use cookie-based auth or short-lived one-time tickets, never tokens in URL query parameters; (4) Alembic must be restricted to the `public` schema before GoTrue starts, or `--autogenerate` will attempt to drop GoTrue-managed `auth.*` tables. All four risks are addressed through a 5-step incremental migration sequence: infrastructure swap first, additive auth second, enforcement third, RLS fourth, hardening fifth.
 
 ## Key Findings
 
 ### Recommended Stack
 
-The existing v1.2 stack (Next.js 16.1.6, React 19, shadcn/ui, Tailwind v4, Recharts 2.15.4, SWR, TypeScript 5) requires no changes. Three new npm packages are added: `@tanstack/react-table` for headless sort/filter/pagination logic on the Conversation Explorer, `@tanstack/react-virtual` for virtualized row rendering at 200+ conversations, and `nuqs` for URL-persisted filter state (survives refresh, enables shareable filtered views). Fifteen shadcn/ui component files are installed via CLI, adding zero npm entries. No second charting library, no global state manager, no animation library — the existing stack covers all requirements.
+The v2.0 stack adds 7 new containers and removes 1 (Nginx), resulting in 15 total. Every component was selected for minimal resource footprint and maximum reuse of existing infrastructure. The guiding principle: no component duplicates what another component already provides.
 
-**Core technologies (additions only):**
-- `@tanstack/react-table ^8.21.3`: headless table state machine for Conversation Explorer — the explicit shadcn/ui data table recommendation; no CSS conflict with Tailwind v4
-- `@tanstack/react-virtual ^3.13.22`: row virtualization for 200+ conversation lists — prevents scroll jank, co-exists with TanStack Table
-- `nuqs ^2.8.9`: type-safe URL search params as React state — filter state survives refresh, enables URL sharing; requires `NuqsAdapter` in `app/layout.tsx`
-- shadcn/ui `sidebar`, `command`, `sonner`, and 12 layout primitives: installed via CLI, zero npm additions
+**Core technologies:**
+- `supabase/auth:v2.184.0` (GoTrue): JWT issuance, session management, TOTP MFA — eliminates all custom auth code; connects to existing PostgreSQL 16 via `DATABASE_URL`; creates its own `auth` schema without touching `public`; ~100MB RAM
+- `traefik:v3.6`: Replaces Nginx; provides auto-TLS via Let's Encrypt ACME, built-in rate limiting middleware, security headers middleware, and Docker label-based service discovery; ~50MB RAM — Caddy rejected (no built-in rate limiting, requires custom image build)
+- `prom/prometheus:v3.10.0` + `grafana/loki:3.6.7` + `grafana/grafana:12.4.0` + `grafana/alloy:latest`: PLG observability stack at ~600MB combined — SigNoz rejected (ClickHouse + 4GB RAM minimum), full LGTM rejected (Tempo/Mimir is over-engineering for single-tenant)
+- `glitchtip/glitchtip:latest`: Sentry-SDK-compatible error tracking at 256MB in all-in-one mode using existing PostgreSQL — Sentry self-hosted rejected (15+ containers, Kafka, 32GB RAM)
+- `pyjwt[crypto]:2.12.1`: JWT validation in FastAPI — `python-jose` rejected (CVE-2022-29217, abandoned since 2022)
+- `structlog:25.5.0`: Structured JSON logging with native OTel trace ID injection — loguru rejected (no first-class OTel support, loses async context propagation)
+- `@supabase/ssr`: Next.js 15 App Router auth client — legacy `@supabase/auth-helpers-nextjs` is deprecated and breaks Server Components
 
-**Explicitly excluded:** Framer Motion (tw-animate-css covers transitions), Zustand/Jotai (nuqs covers filter state, useState covers local), TanStack Query (SWR is sufficient), AG Grid (CSS system conflicts with Tailwind v4), Tremor (duplicates Recharts), React Hot Toast (Sonner is shadcn's official toast since 2024).
+**Version pin critical:** `prom/prometheus:latest` currently resolves to v2.x, not v3.x. Always pin `v3.10.0` explicitly.
 
-See `.planning/research/STACK.md` for full rationale and version compatibility table.
+See `.planning/research/STACK.md` for full rationale, Docker Compose snippets, and version compatibility table.
 
 ### Expected Features
 
-All v1.3 features derive from data already in PostgreSQL. No new AI pipeline work is required.
+**Must have (table stakes for enterprise label):**
+- Email/password login with TOTP MFA — GoTrue built-in, env vars only, zero custom code
+- JWT session management with automatic refresh token rotation — GoTrue built-in
+- Password minimum length + complexity policy — `GOTRUE_PASSWORD_MIN_LENGTH` + `GOTRUE_PASSWORD_REQUIRED_CHARACTERS`
+- HTTPS/TLS on all endpoints — Traefik ACME, zero code
+- Role-based access enforcement (agent/manager/admin) — JWT custom claims via Auth Hook + FastAPI `Depends()`
+- Structured request logging with request IDs — structlog in FastAPI middleware
+- Health check endpoint with DB + queue status — single FastAPI route
+- Prometheus metrics + Grafana dashboard (request rate, error rate, p95 latency)
+- GitHub Actions CI: lint + typecheck + test + Docker build on PR
+- Trivy container vulnerability scan in CI
+- WAL-G daily backup with continuous WAL archiving (enables PITR)
+- Rate limiting on auth endpoints — GoTrue built-in `GOTRUE_RATE_LIMIT_*`
+- Security headers (HSTS, X-Frame-Options, CSP) — Traefik middleware
 
-**Must have — Manager command center (table stakes):**
-- KPI summary strip (today's volume, frustrated count, negative+frustrated %) — requires new `GET /api/v1/analytics/summary`
-- Conversation explorer with channel + sentiment filter — unfiltered list unusable beyond 20 conversations; requires extending `GET /api/v1/conversations` with query params
-- Conversation drill-down view — AI analysis per conversation for manager auditing; requires new `GET /api/v1/conversations/{id}/detail`; gates the escalation feed
-- Frustration escalation feed — real-time list sorted by sentiment intensity, links to drill-down; requires new `GET /api/v1/analytics/escalations`
-- Volume + sentiment charts (visual upgrade only) — existing charts need polish, not replacement
+**Should have (enterprise polish — add after v2.0 validation):**
+- HaveIBeenPwned password breach detection — `GOTRUE_PASSWORD_HIBP_ENABLED=true`, one env var
+- Grafana alerting rules (error rate threshold, p95 latency budget)
+- Distributed tracing with OpenTelemetry — defer until specific latency mysteries require correlation
+- PKCE OAuth flow for future external provider support
+- Point-in-time recovery automation testing (WAL-G restore verification)
 
-**Must have — Agent workspace (table stakes):**
-- Design token system applied to all components — foundation for all agent component upgrades; must ship first in this workstream
-- Sentiment badge with intensity bar + trend arrow — data already in `kv_cache.sentiment.intensity` and `kv_cache.sentiment.trend`
-- Suggested responses with tone labels + copy-to-clipboard — tone and confidence already in `kv_cache`; copy-to-clipboard is a basic usability gap
-- Next best actions with priority-based visual treatment — priority already in `kv_cache.next_best_actions[].priority`
-- Persistent connection status chip — agents need live/stale/degraded indicator at all times
+**Defer to v2.x/v3+:**
+- WebAuthn/passkeys — when enterprise customers explicitly request passwordless
+- SAML SSO — requires Authentik/Keycloak as IdP, high complexity
+- Multi-tenancy at auth layer
+- OAuth social providers (Google, GitHub) — when external user onboarding is designed
+- Compliance logging (SOC2/ISO27001 audit trail)
 
-**Should have — Manager differentiators (v1.3.x after core screens validated):**
-- AI top issues leaderboard — automatic `issue_category` aggregation unavailable in Zendesk/Intercom without manual tag taxonomy setup
-- Sentiment intensity by channel — 0.0–1.0 intensity per channel, not binary positive/negative
-- Customer tier distribution chart — low complexity, add when bandwidth allows
+**Anti-features (commonly requested, reject explicitly):**
+- Account lockout via GoTrue — not built in; GoTrue rate limiting on auth endpoints achieves the same result without custom code
+- SMS MFA for all users — Twilio cost + GDPR complexity; TOTP is stronger, free, works offline
+- Kong API Gateway — requires own PostgreSQL + 280MB RAM, duplicates everything Traefik already provides
+- ELK Stack — Elasticsearch needs 1-4GB RAM; Loki achieves the same result at 200MB
+- Full Supabase stack (Kong + PostgREST + Studio + Realtime + Storage + Analytics) — 11 extra containers, 4GB RAM, immediate OOM risk
 
-**Defer to v2+:**
-- Per-agent performance metrics (requires agent identity milestone — no `assignee_agent_id` in current data model)
-- CSAT collection system (requires separate outbound infrastructure)
-- SLA breach alerts (requires SLA policy model)
-- Customizable dashboard layout (after core value proven)
-- Push notifications via email/Slack/webhook (separate infrastructure milestone)
-
-See `.planning/research/FEATURES.md` for full feature dependency graph and competitor analysis table.
+See `.planning/research/FEATURES.md` for full feature dependency graph and prioritization matrix.
 
 ### Architecture Approach
 
-The v1.3 architecture extends v1.2 without structural replacement. The key change is converting the single-page view-mode toggle into Next.js App Router nested routes under `app/dashboard/manager/`, with five discrete page files (team, explorer, explorer/[id], trends, alerts). The manager layout shell provides a persistent `ManagerSidebar` with a live alert badge count. Two new SSE broadcast channels (`team_updates`, `alert_updates`) reuse the existing `PostgresListener` singleton without any code changes to it — new channels subscribe via the existing `subscribe()` API. All real-time data follows the REST-hydrate + SSE-update pattern established in v1.2.
+The v2.0 architecture is an integration exercise, not greenfield design. Nginx is swapped for Traefik (identical routing, adds TLS and middleware). GoTrue is added as a standalone container routing through Traefik at `/auth/v1/*`. The existing PostgreSQL 16 instance gains an `auth` schema (GoTrue-managed) and three new application roles (`aictx_admin` for migrations, `aictx_service` for workers, `aictx_user` for request handlers). FastAPI gains PyJWT dependency and selective `Depends(get_current_user)` on dashboard endpoints — webhooks and Langflow callbacks retain their existing auth (HMAC and static bearer respectively). SSE authentication uses the Supabase session cookie (SameSite=Lax, same-origin), which browsers send automatically with `EventSource` without any JavaScript changes.
 
 **Major components:**
-1. `app/dashboard/manager/layout.tsx` — manager shell with `ManagerSidebar`; navigation and alert badge live here
-2. `GET /api/v1/team/agents` + `GET /api/v1/team/agents/stream` — REST snapshot + SSE for live agent workload
-3. `GET /api/v1/conversations/search` + `GET /api/v1/conversations/{id}/detail` — paginated explorer with full AI drill-down
-4. `GET /api/v1/analytics/trends` + `GET /api/v1/analytics/summary` — historical aggregates extending existing analytics endpoint
-5. `GET|POST|PATCH /api/v1/alerts` + `GET /api/v1/alerts/stream` — alert CRUD + SSE delivery for auto-escalations
-6. `conversation_alerts` table (new durable) + `conversation_meta` migration (add `agent_id`, `agent_name`, `status`)
-7. `v_conversation_detail` + `v_top_issues` PostgreSQL views — materialize join logic for read-heavy queries
-8. Agent workspace components — visual polish only; no structural or data changes
+1. **GoTrue:9999** — JWT issuance and session management; runs its own migrations against `auth` schema at startup; routes through Traefik at `/auth/v1/*`; requires `postgres` superuser role and `pgjwt` extension on existing PostgreSQL
+2. **Traefik:443** — TLS termination via Let's Encrypt ACME; rate limiting and security headers as composable middleware per-service via Docker labels; Docker label routing replaces nginx.conf entirely
+3. **FastAPI (modified)** — PyJWT `Depends(get_current_user)` on all dashboard endpoints; `Depends(get_optional_user)` on endpoints during migration window; `SET LOCAL "request.jwt.claims"` injection via `rls_session` context manager for Phase 4 RLS
+4. **Next.js 15 (modified)** — `@supabase/ssr` middleware.ts protecting `/dashboard/*` routes; session cookie set on login; Bearer token forwarded to FastAPI on all API calls; same-origin SSE auth via session cookie
+5. **PLG Observability** — Alloy scrapes Docker stdout/stderr via Docker socket → Loki; FastAPI `/metrics` → Prometheus; Grafana dashboards both sources; all containers on internal network only
+6. **GlitchTip** — Sentry-SDK error capture pointing to separate `glitchtip` database on existing PostgreSQL; `sentry-sdk` with `FastApiIntegration` + `SqlalchemyIntegration`
+7. **GitHub Actions CI** — parallel lint/typecheck/test jobs + Trivy scan + Docker build validation; uses GitHub-hosted runners (free tier sufficient, no customer data in CI)
 
 **Key patterns to follow:**
-- REST-hydrate + SSE-update: page loads with REST snapshot, SSE delivers live changes (existing pattern from `useAssistStream`)
-- INSERT-before-NOTIFY: all NOTIFY payloads carry only integer row IDs — never full JSON (8KB PostgreSQL limit)
-- Debounced fetch + AbortController: conversation search uses 300ms debounce and cancels in-flight requests on filter change
-- Bounded `asyncio.Queue(maxsize=50)`: prevents stale SSE subscriber memory accumulation
-- Parallel `-v2` component variants: visual redesign never modifies SSE-rendering components in-place
+- 5-step incremental auth migration: infrastructure swap → additive auth → enforcement → RLS → hardening
+- `SET LOCAL` (not `SET`) for all RLS claims injection — implemented via SQLAlchemy `after_begin` event listener
+- Route templates (not resolved paths) as Prometheus label values
+- Structural labels only in Loki (not conversation IDs or user IDs)
+- GoTrue version pinned in docker-compose (not `latest`), tested before upgrade
 
-See `.planning/research/ARCHITECTURE.md` for full data flow diagrams, SQL schemas, and anti-patterns.
+See `.planning/research/ARCHITECTURE.md` for complete data flow diagrams, endpoint protection matrix, and migration sequence.
 
 ### Critical Pitfalls
 
-1. **Creating a second PostgresListener for new SSE channels** — always inject `request.app.state.pg_listener`; never call `asyncpg.connect()` in a router. The singleton handles all channel names uniformly via its existing `subscribe()` API.
+1. **Full Supabase stack OOM** — Deploy only `supabase/auth` container. Skip Kong, PostgREST, Studio, Realtime, Storage, Analytics, Vector. Full stack = 4GB RAM at idle. Add Docker `deploy.resources.limits` to every container before first deployment.
 
-2. **Passing full JSON to `pg_notify()` for alert or team payloads** — PostgreSQL NOTIFY has an 8KB hard limit; silent truncation delivers garbage JSON to SSE clients with no error. Use INSERT-before-NOTIFY: store full payload in `assist_notification`, NOTIFY carries only the integer row ID.
+2. **GoTrue PostgreSQL setup prerequisites** — Stock PostgreSQL 16 needs 5 roles created (`supabase_auth_admin`, `authenticator`, `anon`, `authenticated`, `service_role`) and the `pgjwt` extension installed before GoTrue starts. GoTrue exits immediately without them. The existing `POSTGRES_USER=postgres_admin` conflicts with GoTrue migration files that hardcode the `postgres` role — create a `postgres` superuser role as the fix.
 
-3. **Modifying SSE-rendering components in-place during visual redesign** — create `-v2` parallel variants, switch after visual review, delete old variant. Wrapping `DegradedBanner` in a new container with `overflow-hidden` silently hides it while appearing visually correct in a static render.
+3. **RLS `SET` vs `SET LOCAL` silent data leak** — `SET "request.jwt.claims"` (session-scoped) poisons the connection pool. The next user on the same connection inherits the previous user's claims. Always use `SET LOCAL` inside a transaction via SQLAlchemy `after_begin` event listener. Add integration test: two concurrent users must never see each other's rows.
 
-4. **Sharing view state between agent and manager in a single page component** — the route split to `/dashboard/manager/*` must happen before any manager screen is built. Shared `selectedId` state causes cross-role data leakage and permanently blocks future per-route auth gating.
+4. **JWT middleware big-bang breakage** — Adding JWT middleware globally breaks Langflow callbacks (static bearer) and Chatwoot webhooks (HMAC-only) simultaneously on deploy. Use `AUTH_REQUIRED=false` permissive mode first, then migrate callers incrementally, then enable enforcement. Maintain an explicit `AUTH_EXEMPT_PATHS` list throughout.
 
-5. **Analytics JSONB unnesting without query benchmarking** — `jsonb_array_elements(channel_history)` degrades to sequential scan at 500+ customer profiles. Run `EXPLAIN ANALYZE` for every new analytics query; add GIN index or normalize to a `conversation_events` table if query exceeds 200ms.
+5. **SSE `EventSource` cannot send `Authorization` headers** — Hard W3C spec constraint. Use the Supabase session cookie (SameSite=Lax) which browsers send automatically for same-origin `EventSource`. Never put JWT tokens in SSE URL query parameters — they persist in access logs, browser history, and proxy logs indefinitely.
 
-6. **Missing `X-Accel-Buffering: no` on new SSE endpoints** — nginx buffers SSE by default; events are delayed or batched instead of streaming. Create a helper wrapping `EventSourceResponse` with this header so it cannot be omitted on new endpoints.
+6. **Alembic + GoTrue schema conflict** — GoTrue manages the `auth.*` schema via its own internal migrations. Alembic `--autogenerate` will detect `auth.*` tables and generate DROP TABLE statements. Restrict Alembic's schema scan to `['public']` in `env.py` before GoTrue first starts.
 
-7. **Recharts re-animating on every 30s poll cycle** — set `isAnimationActive={false}` on Bar/Line/Area in auto-refreshing charts; deep-compare data before calling `setData` to skip referentially new but semantically unchanged payloads.
+7. **Prometheus label cardinality explosion** — Never use conversation IDs, user IDs, or request IDs as Prometheus label values. Use route templates not resolved paths. Same applies to Loki — structural labels only; dynamic IDs go in log message body.
 
-See `.planning/research/PITFALLS.md` for the full catalog including recovery strategies and a "looks done but isn't" verification checklist.
+See `.planning/research/PITFALLS.md` for the full 12-pitfall catalog with recovery strategies, warning signs, and a "looks done but isn't" verification checklist.
 
 ## Implications for Roadmap
 
-The build order is driven by three hard dependencies: (1) route architecture must precede all manager screens to achieve state isolation; (2) backend endpoints must exist before frontend screens can render real data and query plans can be validated; (3) design tokens must precede individual agent component upgrades so components are built on a consistent foundation.
+A 5-phase incremental approach is the only safe path. The incremental structure is dictated by the big-bang breakage risk (PITFALLS Pitfall 7) and the dependency chain where auth must exist before RLS, and RLS before hardening. Attempting to deploy auth + RLS + observability simultaneously guarantees a production outage on a platform with existing active callers.
 
-### Phase 1: Foundation — Navigation Architecture and Design System
+### Phase 1: Infrastructure Foundation (Zero Behavior Change)
+**Rationale:** All infrastructure changes that produce zero behavior change to existing users. Establishes the base every subsequent phase depends on. If Traefik breaks something, nginx config can be restored with a single docker-compose revert. This is the right time to discover the GoTrue PostgreSQL prerequisite issues (Pitfall 2) because auth enforcement is not yet enabled.
+**Delivers:** Traefik replacing Nginx (identical routing + automatic TLS), GoTrue container running and issuing JWTs, PostgreSQL roles and `auth` schema created, PLG observability stack (Prometheus + Loki + Grafana + Alloy) collecting data, GlitchTip receiving errors, GitHub Actions CI pipeline running on PRs
+**Addresses:** All table-stakes observability features, TLS requirement, CI requirement
+**Avoids:** Container bloat (Pitfall 1), GoTrue PostgreSQL prerequisites (Pitfall 2), Alembic schema conflict must be addressed here (Pitfall 6), SSE buffering regression when swapping Nginx (Pitfall 10)
 
-**Rationale:** The route split (`/dashboard/manager/*`) is a prerequisite for all manager screens. Shared view state between agent and manager views becomes unmigrateable once 4 manager screens are built on top of the toggle. The design token system is equally foundational — all agent component upgrades depend on consistent color/spacing/typography. Neither can be retrofitted cheaply later.
+### Phase 2: Auth Surface — Additive (Non-Breaking)
+**Rationale:** Additive-only changes. Existing callers (Langflow, Chatwoot) continue working unchanged. New auth plumbing is deployed but not enforced. Provides the validation window to confirm the JWT flow works end-to-end before any enforcement gate is applied.
+**Delivers:** Login page in Next.js (Supabase UI Library or custom shadcn/ui), `@supabase/ssr` middleware.ts protecting `/dashboard/*` routes, `get_optional_user` dependency on dashboard FastAPI endpoints (logs but does not reject missing tokens), Bearer token forwarded from Next.js to FastAPI, session cookie set after login
+**Uses:** `@supabase/ssr`, PyJWT, structlog
+**Implements:** GoTrue JWT flow end-to-end; session cookie established for subsequent SSE auth
+**Avoids:** Big-bang breakage (Pitfall 7), CORS wildcard + credentials conflict (Pitfall 12)
 
-**Delivers:** Next.js App Router nested route structure for all manager screens; `ManagerSidebar` shell component; `NavBar` routing behavior changed from toggle to navigation; design token system (CSS variables) applied to existing components with no visual regressions verified; `NuqsAdapter` and all shadcn/ui component library primitives installed.
+### Phase 3: Auth Enforcement
+**Rationale:** Switch optional JWT to mandatory on all dashboard endpoints. Migrate Langflow callback to service JWT. Confirm webhook exemptions hold. Must be preceded by verified Phase 2 success.
+**Delivers:** Mandatory JWT on `GET /api/v1/assist/*`, `GET /api/v1/conversations/*`, `GET /api/v1/analytics*`; SSE auth via Supabase session cookie; `user_roles` table + `custom_access_token_hook` PostgreSQL function for role claims (agent/manager/admin); role enforcement at application layer via `require_manager` dependency pattern
+**Implements:** `AuthenticatedUser` dependency, SSE cookie auth, `custom_access_token_hook`
+**Avoids:** JWT async event loop blocking — implement JWKS caching at startup (Pitfall 5), SSE token-in-URL exposure (Pitfall 6)
 
-**Features addressed:** Navigation architecture, design token foundation, shadcn/ui component installs.
+### Phase 4: RLS Hardening (Table-by-Table)
+**Rationale:** RLS is optional for v2.0 MVP — application-layer RBAC via `Depends()` already enforces roles. RLS is defense-in-depth at the database layer. Must be enabled one table at a time with verification at each step. Three-role separation (`aictx_admin`/`aictx_service`/`aictx_user`) and `FORCE ROW LEVEL SECURITY` must be established before the first table is RLS-enabled.
+**Delivers:** Three-role PostgreSQL separation, `rls_session` context manager with `SET LOCAL` claims injection, RLS policies on `customer_profiles` and `conversation_meta` with org isolation, Alembic migration credentials switched to `aictx_admin`, Procrastinate workers confirmed on `aictx_service` (BYPASSRLS)
+**Implements:** RLS architecture from ARCHITECTURE.md Decision 5
+**Avoids:** `SET` vs `SET LOCAL` data leak (Pitfall 3), RLS locking out Alembic and workers (Pitfall 4), superuser bypass via missing `FORCE ROW LEVEL SECURITY`
 
-**Pitfalls to avoid:** Manager/agent state coupling (Pitfall 5), visual redesign breaking SSE rendering path (Pitfall 4), Tailwind v4 + CSS variable theming conflicts.
-
-**Research flag:** Standard patterns — skip research-phase. Next.js App Router nested layouts and shadcn/ui sidebar are fully documented.
-
----
-
-### Phase 2: Backend Data Foundation
-
-**Rationale:** All four manager screens depend on API endpoints that do not yet exist. Building frontend screens against real endpoints validates query performance and response shapes before the UI is built. The `EXPLAIN ANALYZE` requirement on analytics queries means the query layer must be validated before frontend charts are built on top of it.
-
-**Delivers:** Alembic migration for `conversation_meta` (add `agent_id`, `agent_name`, `status` columns); Alembic migration for `conversation_alerts` durable table; PostgreSQL views `v_conversation_detail` and `v_top_issues`; ingest task extended to populate agent fields on `conversation_assigned` events; six new API endpoints: `GET /api/v1/team/agents`, `GET /api/v1/conversations/search`, `GET /api/v1/conversations/{id}/detail`, `GET /api/v1/analytics/trends`, `GET /api/v1/analytics/summary`, `GET/POST/PATCH /api/v1/alerts`.
-
-**Pitfalls to avoid:** JSONB analytics query degradation (Pitfall 2), N+1 queries in conversation explorer (Pitfall 7). Verification gate: every new analytics query must pass `EXPLAIN ANALYZE` at <200ms on a representative dataset before Phase 4 begins.
-
-**Research flag:** `EXPLAIN ANALYZE` validation required during implementation before proceeding to Phase 4.
-
----
-
-### Phase 3: Real-Time Channels (SSE)
-
-**Rationale:** The two new broadcast SSE channels (`team_updates`, `alert_updates`) depend on the tables from Phase 2 (NOTIFY writers INSERT into those tables before firing NOTIFY). SSE channels are isolated infrastructure work; pages can render with REST-only data and gain live updates once channels are wired.
-
-**Delivers:** `team_updates` SSE endpoint + NOTIFY writer in ingest task; `alert_updates` SSE endpoint + NOTIFY writer in assist task (auto-escalation on frustrated + escalating); bounded `asyncio.Queue(maxsize=50)` for all SSE subscribers with `QueueFull` stale-queue cleanup; `EventSourceResponse` wrapper utility enforcing `X-Accel-Buffering: no`; Nginx location blocks for `/api/v1/team/` and `/api/v1/alerts/`.
-
-**Pitfalls to avoid:** Second PostgresListener instance (Pitfall 1), INSERT-before-NOTIFY for 8KB limit (Pitfall 10), unbounded asyncio.Queue memory leak (Pitfall 8), missing nginx SSE header (Pitfall 6).
-
-**Research flag:** Standard patterns — existing `PostgresListener.subscribe()` API handles new channel names unchanged. Verification: infrastructure test asserting `X-Accel-Buffering: no` header on all SSE endpoint responses; only one asyncpg connection visible in `pg_stat_activity`.
-
----
-
-### Phase 4: Manager Feature Pages
-
-**Rationale:** With route shell (Phase 1), backend endpoints (Phase 2), and SSE channels (Phase 3) in place, the four manager pages can be built. Each page is independent of the others — they share only the `ManagerSidebar` layout shell.
-
-**Delivers four parallel workstreams:**
-
-- **Team Overview:** `useTeamStatus` hook (REST hydrate + SSE live updates), `AgentCard`, `TeamGrid` components
-- **Conversation Explorer:** `useConversationSearch` (debounced 300ms + AbortController), `ConversationTable` (TanStack Table + shadcn Table + TanStack Virtual for 200+ rows), nuqs `useQueryState` for filter state, `ConversationDetailPanel`, `SentimentArc`; cursor-based pagination required from day one
-- **Trends Dashboard:** `useTrends` + `useAnalyticsSummary` hooks with 30s polling, `TrendKpiRow`, `TopIssuesChart` (Recharts horizontal bar), `ResolutionChart` (stacked bar); `isAnimationActive={false}` on all poll-driven charts
-- **Alerts:** `useAlerts` (REST polling + SSE merge), `AlertList`, `AlertItem` with resolve/escalate/acknowledge actions, sidebar badge count
-
-**Pitfalls to avoid:** Polling hook cleanup on unmount / AbortController pattern (Pitfall 3), Recharts re-animation on poll cycle (Pitfall 9), conversation explorer full-table fetch without pagination.
-
-**Research flag:** TanStack Table + shadcn Table integration is documented at ui.shadcn.com/docs/components/data-table. TanStack Virtual integration requires implementation care for row height (fixed or dynamic measurement) — verify with realistic data volumes during development.
-
----
-
-### Phase 5: Agent Workspace Visual Polish
-
-**Rationale:** Agent workspace polish is independent of all manager phases — pure CSS/Tailwind token changes, no API or data model changes. It requires only Phase 1 (design tokens established). It can be parallelized with Phases 2–4 as a separate workstream.
-
-**Delivers:** Visual upgrade of `AssistPanel`, `ContextCard`, `SentimentBadge` (intensity bar + trend arrow), `SuggestedResponses` (tone labels + copy-to-clipboard via Browser Clipboard API), `NextBestActions` (priority visual treatment: high = red dot + bold, medium = amber, low = muted), `ConversationItem` (sentiment trend chip), persistent connection status chip in assist panel header; Chatwoot iframe embedding verified preserved.
-
-**Pitfalls to avoid:** Parallel `-v2` component variants required for any SSE-rendering component (Pitfall 4). Verification gate: all 5 `useAssistStream` status states (idle, connecting, live, stale, degraded) must render visually distinctly in the redesigned `AssistPanel`; postMessage iframe mode verified in Chatwoot Dashboard App context.
-
-**Research flag:** Standard patterns. Pure Tailwind v4 + shadcn/ui token work — no new stack elements.
-
----
-
-### Phase 6: Differentiator Analytics (Post-Validation)
-
-**Rationale:** AI Top Issues Leaderboard, Sentiment Intensity by Channel, and Customer Tier Distribution are v1.3.x additions — ship only after core manager screens are proven valuable in use.
-
-**Delivers:** `GET /api/v1/analytics/issues` endpoint (GROUP BY `issue_category`); horizontal ranked bar chart component; channel intensity aggregation endpoint; customer tier distribution chart.
-
-**Research flag:** Standard patterns. All data available from existing `customer_profiles` + `kv_cache`.
-
----
+### Phase 5: Security Hardening + Backup
+**Rationale:** Security posture refinements and data recovery capability. Can partially overlap Phase 4 for non-RLS items.
+**Delivers:** WAL-G daily backup + WAL archiving for PITR capability, Traefik rate limiting tuned per-route, CORS restricted to explicit origin list from environment variable, security headers CSP policy finalized, API key rotation for Langflow callback, gitleaks secrets detection in CI pipeline
+**Addresses:** All remaining table-stakes security features
+**Avoids:** CORS wildcard + credentials conflict (Pitfall 12)
 
 ### Phase Ordering Rationale
 
-- **Foundation before screens:** Route architecture and design tokens are cross-cutting. Building manager screens before the route split creates unmigrateable state coupling. Building agent component upgrades before design tokens creates visual inconsistency.
-- **Backend before frontend:** Three new endpoints are hard dependencies for manager screens. PITFALLS.md requires query performance validation before frontend analytics work begins.
-- **SSE parallel with backend:** SSE channels share the same INSERT/NOTIFY infrastructure as Phase 2 tables. They are separated as Phase 3 for clarity but can overlap.
-- **Manager pages in parallel:** ARCHITECTURE.md Phase 4 build order explicitly notes all four manager pages are independent of each other once the shell exists.
-- **Agent polish independent:** FEATURES.md dependency graph confirms agent workspace is the only workstream with no dependency on backend or manager work beyond design tokens from Phase 1.
-- **Differentiators last:** Validates core value before adding analytics depth. Prevents over-building features managers may not use.
+- **Phase 1 before everything:** Traefik must be verified against existing SSE endpoints before GoTrue starts. SSE buffering regression (Pitfall 10) found in Phase 1 costs hours to fix; found in Phase 3 during auth enforcement costs days. GoTrue PostgreSQL prerequisites (Pitfall 2) must be resolved while no auth enforcement is active.
+- **Phase 2 before Phase 3:** Opt-in auth provides a validation window. Skipping it means jumping directly to enforcement without confirming the JWT flow is correct — any bug causes an immediate platform outage.
+- **Phase 3 before Phase 4:** Application-layer RBAC must be verified working before adding database-layer RLS. Enabling RLS on a table where `SET LOCAL` is not injected causes all queries to silently return zero rows.
+- **Phase 4 can overlap Phase 5** for non-RLS hardening items (WAL-G backup, CORS, CI scanning), since backup and CI hardening have no dependency on RLS being live.
 
 ### Research Flags
 
-**Phases needing validation during execution:**
-- **Phase 2 (Backend):** `EXPLAIN ANALYZE` required for every new analytics query on representative data before proceeding to Phase 4. If query time exceeds 200ms, address with GIN index or `conversation_events` normalization table.
-- **Phase 3 (SSE):** Infrastructure test required asserting `X-Accel-Buffering: no` header on all new SSE routes before Docker Compose deployment. Verify only one asyncpg connection in `pg_stat_activity`.
-- **Phase 4 (Conversation Explorer):** TanStack Virtual row height approach (fixed vs dynamic measurement) must be prototyped before building the full table — STACK.md rates this MEDIUM confidence for the specific shadcn integration.
+Phases likely needing deeper research during planning:
+- **Phase 4 (RLS):** Complex multi-step database schema migration with role separation. Needs task-level research to define the exact migration sequence, org_id backfill strategy for existing data, and RLS policy definitions for all affected tables. Error recovery from partial RLS rollout needs explicit planning before work begins.
+- **Phase 1 (GoTrue + existing PostgreSQL):** The external-PostgreSQL path for GoTrue is community-documented, not officially documented. The `postgres` role conflict with `postgres_admin` container username and the `pgjwt` extension availability in `pgvector/pgvector:pg16` are both unverified in this specific environment. Budget investigation time in Phase 1 planning.
 
-**Phases with established patterns (no additional research needed):**
-- **Phase 1:** shadcn/ui sidebar and Next.js App Router nested layouts are fully documented.
-- **Phase 5:** Tailwind v4 token system and shadcn/ui component polish follow established codebase patterns.
-- **Phase 6:** All data available; query patterns follow Phase 2 analytics endpoint structure.
+Phases with standard patterns (skip research-phase):
+- **Phase 2 (Auth Surface):** `@supabase/ssr` with Next.js 15 App Router is the official current pattern. PyJWT HS256 validation is straightforward. Custom shadcn/ui login form is trivial for a project already using shadcn/ui.
+- **Phase 3 (Auth Enforcement):** SSE cookie auth decision is made. Custom access token hook SQL is well-documented in official Supabase RBAC guide. Route-level dependency injection follows established FastAPI patterns.
+- **Phase 5 (Hardening + Backup):** WAL-G + cron is a solved problem with documented Docker patterns. Traefik middleware configuration is fully documented. GitHub Actions CI pipeline patterns are standard.
 
 ## Confidence Assessment
 
 | Area | Confidence | Notes |
 |------|------------|-------|
-| Stack | HIGH | Existing stack verified from installed packages; 3 new packages confirmed on npm March 2026; shadcn/ui component list verified against official docs |
-| Features | HIGH | Sourced from direct codebase analysis of data models + official Zendesk/Intercom docs; all data availability claims verified against `db/models.py` and `lib/types.ts` |
-| Architecture | HIGH | Based on direct source inspection of all routers, services, models, and hooks; all integration points verified against running code |
-| Pitfalls | HIGH | Codebase read directly; SSE/nginx buffering verified against official docs; PostgreSQL NOTIFY scaling verified against documented post-mortems and asyncpg docs |
+| Stack | HIGH | Core library choices verified against official docs and PyPI. GoTrue container image and env vars verified via GitHub README. Version numbers verified (PyJWT 2.12.1 released March 13 2026; structlog 25.5.0; Traefik v3.6.10; Prometheus v3.10.0; GlitchTip v6.0.10). One caveat: Traefik v3.x breaking changes from v2.x need verification against current nginx config before cutover. |
+| Features | HIGH | GoTrue feature set verified via official docs and DeepWiki env var reference. Feature matrix cross-validated against multiple sources. Anti-features list is specific and well-evidenced. MVP definition is opinionated and actionable. |
+| Architecture | MEDIUM | JWT validation, RLS patterns, Traefik routing, observability integration: HIGH confidence from official docs. GoTrue + external PostgreSQL on same instance: MEDIUM confidence — community-confirmed via GitHub discussion #33843 but not in official Supabase docs. SSE cookie auth verified via W3C spec and architecture analysis. |
+| Pitfalls | HIGH | 12 pitfalls identified with verified warning signs and recovery strategies. Critical pitfalls (container bloat, SET vs SET LOCAL, big-bang auth, SSE auth, Alembic conflict) all verified via official docs, PostgreSQL documentation, or GitHub community discussions. |
 
-**Overall confidence: HIGH**
+**Overall confidence:** MEDIUM-HIGH
 
 ### Gaps to Address
 
-- **TanStack Virtual + shadcn Table row height:** STACK.md rates this MEDIUM confidence. The integration requires either fixed row height or dynamic measurement via `measureElement`. Prototype with realistic conversation data volumes during Phase 4 before building the full explorer.
-- **`conversation_meta` UNLOGGED + agent fields durability:** Adding `agent_id`/`agent_name` to an UNLOGGED table means agent assignment data is ephemeral (lost on crash). If agent workload history is needed beyond point-in-time snapshot, a separate durable `agent_workload_log` table may be required. Validate with stakeholders before Phase 2 migration.
-- **Alert auto-escalation threshold:** ARCHITECTURE.md mentions "frustrated + escalating sentiment for N consecutive messages, configurable via env var" but does not specify the default N or the env var name. Requires a product decision before Phase 3 ships.
-- **Nginx `proxy_read_timeout` for long-lived SSE connections:** Default is 60s. Long-lived team monitoring and alert SSE connections will be disconnected without a keepalive. The SSE `ping=15` parameter in `EventSourceResponse` should prevent this but must be confirmed in Docker Compose.
+- **GoTrue `postgres` role conflict:** The existing PostgreSQL container uses `POSTGRES_USER=postgres_admin`. GoTrue migrations hardcode the `postgres` role. Creating a `postgres` superuser role is the recommended fix but must be validated against the actual running database before Phase 1 task planning. This is the highest-risk unknown.
+
+- **`pgjwt` extension in `pgvector/pgvector:pg16`:** GoTrue requires the `pgjwt` PostgreSQL extension. Whether it is included in the `pgvector/pgvector:pg16` image (used by this project) is unverified. If absent, the options are: install from `postgresql-16-pgjwt` package (requires container customization) or switch to `supabase/postgres` image (requires migration). Must be verified in Phase 1 planning before GoTrue starts.
+
+- **Alloy vs Promtail discrepancy:** STACK.md recommends `grafana/alloy` (official Promtail replacement). ARCHITECTURE.md still references Promtail in some diagrams. Implementation should use Alloy throughout. Alloy config format is HCL (`.alloy` files), not YAML — any Promtail-style YAML configs need to be rewritten.
+
+- **`auth.jwt()` function availability:** ARCHITECTURE.md explicitly notes that `auth.jwt()` is NOT available without the full Supabase stack. RLS policies in Phase 4 must use `current_setting('request.jwt.claims', true)` instead. All Phase 4 task planning must use this function, not `auth.jwt()`.
+
+- **WAL-G Docker validation:** FEATURES.md rates the WAL-G recommendation as MEDIUM confidence because Docker-specific testing was not verified. Phase 5 should explicitly allocate time to validate the `archive_command` setup in the Docker Compose PostgreSQL configuration before claiming backup coverage.
 
 ## Sources
 
 ### Primary (HIGH confidence)
-- Direct codebase inspection — `fastapi/routers/`, `fastapi/services/`, `fastapi/db/models.py`, `widget/hooks/`, `widget/components/`, `widget/lib/types.ts`, `.planning/PROJECT.md`
-- shadcn/ui official docs — sidebar, command, data-table, sonner, charts (verified 2026-03-16): https://ui.shadcn.com/docs/components/
-- @tanstack/react-table v8.21.3 on npm (verified March 2026): https://www.npmjs.com/package/@tanstack/react-table
-- @tanstack/react-virtual v3.13.22 on npm (verified March 2026): https://www.npmjs.com/package/@tanstack/react-virtual
-- nuqs v2.8.9 (verified March 2026): https://nuqs.dev
-- Zendesk Explore official docs: https://support.zendesk.com/hc/en-us/articles/4408843771546
-- Intercom Inbox official docs: https://www.intercom.com/help/en/articles/6258745-the-inbox-explained
+- [Supabase Auth Docs](https://supabase.com/docs/guides/auth) — GoTrue features, JWT structure, RBAC patterns
+- [GoTrue GitHub README](https://github.com/supabase/auth) — `DATABASE_URL`, `GOTRUE_DB_DRIVER`, env vars
+- [GoTrue Environment Variables — DeepWiki](https://deepwiki.com/supabase/auth/2.1-environment-variables-reference) — Complete env var reference
+- [Supabase Custom Claims & RBAC Guide](https://supabase.com/docs/guides/database/postgres/custom-claims-and-role-based-access-control-rbac) — Auth hook pattern, JWT claims structure
+- [Supabase Self-Hosting Docker](https://supabase.com/docs/guides/self-hosting/docker) — Service list, optional vs required
+- [PyJWT PyPI](https://pypi.org/project/PyJWT/) — v2.12.1 released March 13 2026
+- [Traefik official docs](https://doc.traefik.io/traefik/) — v3.6.10, rate limiting, security headers, ACME
+- [Prometheus releases](https://github.com/prometheus/prometheus/releases) — v3.10.0 released February 24 2026
+- [GlitchTip v6 release blog](https://glitchtip.com/blog/2026-02-03-glitchtip-6-released/) — 256MB all-in-one mode, PostgreSQL 14+
+- [Grafana Alloy docs](https://grafana.com/docs/alloy/latest/) — official Promtail replacement, HCL config format
+- [Common Postgres RLS footguns — bytebase.com](https://www.bytebase.com/blog/postgres-row-level-security-footguns/) — SET vs SET LOCAL, FORCE ROW LEVEL SECURITY
+- [FastAPI CORS docs](https://fastapi.tiangolo.com/tutorial/cors/) — Wildcard + credentials incompatibility
 
 ### Secondary (MEDIUM confidence)
-- Postgres LISTEN/NOTIFY scaling post-mortem (recall.ai): https://www.recall.ai/blog/postgres-listen-notify-does-not-scale
-- nginx SSE buffering — surviving behind nginx proxy: https://medium.com/@dsherwin/surviving-sse-behind-nginx-proxy-manager-npm-a-real-world-deep-dive-69c5a6e8b8e5
-- JSONB TOAST performance cliff (pganalyze): https://pganalyze.com/blog/5mins-postgres-jsonb-toast
-- Recharts performance guide: https://recharts.github.io/en-US/guide/performance/
-- Memory leaks in React/Next.js: https://medium.com/@essaadani.yo/memory-leaks-in-react-next-js-what-nobody-tells-you-91c72b53d84d
-
-### Tertiary (LOW confidence)
-- SaaS dashboard design anatomy 2026 (industry blog, corroborated by higher-confidence sources): https://www.saasframe.io/blog/the-anatomy-of-high-performance-saas-dashboard-design-2026-trends-patterns
-- Modern SaaS dashboard design trends (industry blog): https://uitop.design/blog/design/top-dashboard-design-trends/
+- [External PostgreSQL for GoTrue — GitHub discussion #33843](https://github.com/orgs/supabase/discussions/33843) — Community-confirmed external PostgreSQL setup, role requirements
+- [Supabase self-hosted community feedback — GitHub discussion #39820](https://github.com/orgs/supabase/discussions/39820) — Analytics container resource issues, OOM reports
+- [Self-hosted Supabase + External PostgreSQL — dev.to](https://dev.to/arthurkay/self-hosted-supabase-with-external-postgresql-apd) — Env var setup, pg_hba.conf requirements
+- [Top PostgreSQL Backup Solutions 2026 — Bytebase](https://www.bytebase.com/blog/top-open-source-postgres-backup-solution/) — WAL-G recommendation rationale
+- [Traefik SSE community forum](https://community.traefik.io/t/help-with-proxying-a-server-sent-event/25812) — SSE buffering configuration for real-time streams
+- [Grafana high cardinality metrics guide](https://grafana.com/blog/2022/10/20/how-to-manage-high-cardinality-metrics-in-prometheus-and-kubernetes/) — Label cardinality best practices
+- [GitHub Actions self-hosted runner pitfalls — warpbuild.com](https://www.warpbuild.com/blog/self-hosting-github-actions) — DinD security and socket mounting
 
 ---
-*Research completed: 2026-03-16*
+*Research completed: 2026-03-17*
 *Ready for roadmap: yes*

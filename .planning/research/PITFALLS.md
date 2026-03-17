@@ -1,230 +1,366 @@
 # Pitfalls Research
 
-**Domain:** Customer Intelligence Platform — v1.3 UI/UX Redesign (Modern SaaS dashboard, conversation explorer, team monitoring, historical analytics, alert/escalation system)
-**Researched:** 2026-03-16
-**Confidence:** HIGH (codebase read directly; SSE/nginx buffering verified against official docs and community reports; PostgreSQL LISTEN/NOTIFY scaling verified against recall.ai post-mortem and asyncpg docs; Recharts performance verified against official docs and GitHub issues)
+**Domain:** Enterprise Foundation — Adding Supabase Auth, RBAC/RLS, Observability, API Security, CI/CD, and TLS to an existing FastAPI/Next.js/PostgreSQL self-hosted platform (v2.0)
+**Researched:** 2026-03-17
+**Confidence:** HIGH (Supabase official docs verified; RLS footguns verified via bytebase.com post-mortem; GoTrue architecture verified via supabase/auth GitHub; SSE/JWT gap verified via W3C spec; Nginx SSE buffering verified; RLS+pooling verified via pgbouncer docs; community discussion verified via GitHub orgs/supabase/discussions/39820)
 
 ---
 
 ## Critical Pitfalls
 
-### Pitfall 1: Adding New SSE Streams for Team Monitoring Breaks the Single PostgresListener Connection
+### Pitfall 1: Full Supabase Self-Hosted Adds 11 Containers to an Already 9-Container Stack
 
 **What goes wrong:**
-The existing `PostgresListener` singleton holds ONE dedicated asyncpg connection and fans out to multiple `asyncio.Queue` instances per channel. This works correctly for the current pattern where each conversation has one channel (`assist_{conversation_id}`) and a small number of concurrent agents. Adding team monitoring (agent status, live queue depth, active conversation count) requires subscribing to new NOTIFY channels (e.g., `team_status`, `queue_metrics`). If the new monitoring views open a second `PostgresListener` instance — or if developers call `asyncpg.connect()` directly in a new service instead of reusing `app.state.pg_listener` — the system ends up with two separate asyncpg connections both issuing `LISTEN` on overlapping channels. The second connection never receives notifications sent on the first connection's `NOTIFY`, causing the monitoring dashboard to show stale data while appearing live (the SSE connection is open but events never arrive).
+The project currently runs 9 containers. Full Supabase self-hosted adds: `studio`, `kong`, `auth` (GoTrue), `rest` (PostgREST), `realtime`, `storage`, `imgproxy`, `meta`, `supavisor`, `analytics` (Logflare), and `vector` — 11 additional containers. Adding the observability stack (Prometheus, Loki, Grafana, Promtail, Node Exporter) adds 5 more. Total: 25 containers on a single host.
+
+On a 16GB RAM machine, Supabase alone at startup requires ~4GB RAM (confirmed by official docs). Combined with the existing stack consuming ~4-6GB and the observability stack consuming ~2-3GB, the machine is at or past its limit at idle — before handling any real traffic. The `analytics` (Logflare) service is specifically documented by community users as the worst offender: excessive CPU, RAM consumption, and frequent startup failures (verified: GitHub orgs/supabase/discussions/39820).
 
 **Why it happens:**
-Developers adding a new monitoring feature create a new service file and don't know `app.state.pg_listener` exists. They look at how SSE works in `assist.py` and replicate the pattern without checking that `pg_listener` is a singleton attached to `app.state`. A second `asyncpg.connect()` creates a separate connection pool slot and receives no fan-out from the existing listener.
+Teams install Supabase self-hosted using the official `docker-compose.yml` unchanged because that is the path documented. They only need GoTrue for JWT auth + RLS, but the docker-compose bundles PostgREST, Realtime, Storage, Studio, and the analytics pipeline as defaults. It is not obvious which services can be safely removed without breaking the auth flow.
 
 **How to avoid:**
-Always inject `pg_listener` from `request.app.state.pg_listener` for any new SSE endpoint. Never call `asyncpg.connect()` directly in a router or service for LISTEN purposes. The `PostgresListener` in `services/pg_notify.py` already supports multiple channels — add team monitoring by subscribing to new channel names (`team_status`, `queue_depth`) on the same singleton instance. Any new channels requiring NOTIFY must be sent via the singleton's `notify()` method or via raw `pg_notify()` from the worker process.
+Run the minimum viable Supabase subset. For this project, the only required Supabase components are:
+- `auth` (GoTrue) — JWT issuance and user management
+- `kong` — required as the API gateway that GoTrue uses for routing (GoTrue exposes on port 9999 internally; Kong routes `/auth/v1/*` externally)
+- `db` (postgres) — GoTrue requires its `auth` schema in a PostgreSQL database
+
+Explicitly remove from docker-compose.yml before first deployment: `studio`, `realtime`, `storage`, `imgproxy`, `meta`, `supavisor`, `analytics`, `vector`. Test that `auth` container starts cleanly with only `kong` and the existing PostgreSQL instance (not a second Postgres — GoTrue can be pointed at the existing project database by configuring its schema). Add resource limits via Docker Compose `deploy.resources.limits` for every container: without limits, one OOM container can cascade and take down the whole stack.
 
 **Warning signs:**
-- New monitoring SSE endpoint connects successfully but never receives events
-- `pg_listener._queues` shows only `assist_*` channels, none for team monitoring
-- Two asyncpg connections visible in `pg_stat_activity` where one is expected
-- `assist_event_generator` receives events normally but team monitoring generator does not
+- `docker stats` showing total memory allocation approaching 12GB at idle on a 16GB host
+- `supabase-analytics` container restarting repeatedly in `docker compose ps`
+- All containers up but host swap usage visible in `free -h` output
+- First `docker compose up` takes >5 minutes to stabilize (healthchecks failing on analytics)
 
 **Phase to address:**
-Phase 1 (Team Monitoring) — before writing any new SSE endpoint, verify the endpoint uses `app.state.pg_listener` and add a test asserting the new channel receives events from a NOTIFY on the same connection.
+Auth Foundation phase — define the stripped-down Supabase compose file before standing up any services. Do not use the upstream `docker-compose.yml` unmodified.
 
 ---
 
-### Pitfall 2: Analytics Query Using `jsonb_array_elements` on `channel_history` Degrades as Customer Profiles Grow
+### Pitfall 2: GoTrue Requires Kong — Cannot Be Run Completely Standalone
 
 **What goes wrong:**
-The existing `/api/v1/analytics` endpoint runs `jsonb_array_elements(channel_history::jsonb)` on the `customer_profiles` table to unnest conversation history entries. For historical analytics covering 30 days or more, this query scans every row in `customer_profiles` that has entries within the date range. As the platform grows, `channel_history` JSONB arrays grow per customer (each conversation appends an entry). PostgreSQL's TOAST mechanism kicks in for JSONB values exceeding ~2KB, adding 2-10x query overhead per row. With 1,000+ customers, the 30-day analytics query can degrade from milliseconds to seconds. The new historical analytics dashboard (trends, resolution rates, top issues) will add 3-5 more queries with similar unnesting patterns, making the analytics page visibly slow.
+GoTrue (supabase/auth) is the only auth component needed, but it is not truly standalone. By default it expects to be accessed via Kong at `http://kong:8000/auth/v1/*`. Kong handles JWT validation headers and routes the `/auth/v1/` prefix. Running GoTrue on port 9999 directly (bypassing Kong) works but requires manually configuring `GOTRUE_SITE_URL`, `GOTRUE_JWT_SECRET`, and the SMTP settings without the Kong wrapper. The official self-hosting guide only documents the Kong-fronted path.
+
+More critically: GoTrue requires a PostgreSQL database with the `auth` schema pre-populated via its own migrations. Running GoTrue against the existing project Postgres is possible but carries risk: Supabase manages `auth.*` schema migrations internally. When you upgrade GoTrue's Docker image version, it auto-runs migrations against the `auth` schema. If the GoTrue version in docker-compose drifts from the migrations shipped in the image, the auth container fails to start and blocks authentication for the entire platform.
 
 **Why it happens:**
-The current analytics endpoint was built for 7/30-day volume and sentiment — two queries that are acceptable at small scale. Adding more analytics screens (resolution rates, top issue categories, agent performance) multiplies the number of JSONB unnesting queries without addressing the underlying indexing or normalization gap.
+The assumption is "just use GoTrue = just one container." In practice GoTrue + Kong is the minimum supported pair, and attaching GoTrue to an existing PostgreSQL adds a schema migration dependency that is opaque (no changelog for `auth.*` migrations in the standard self-hosting docs).
 
 **How to avoid:**
-Add a GIN index on `channel_history::jsonb` for path queries: `CREATE INDEX CONCURRENTLY idx_customer_profiles_channel_history ON customer_profiles USING gin(channel_history::jsonb)`. More importantly, for the new analytics screens, avoid unnesting `channel_history` at query time — instead create a separate `conversation_events` table that stores one row per conversation event (conversation_id, contact_id, channel, timestamp, sentiment, resolution_status). Analytics queries join against this normalized table using standard indexes. This is a schema migration but prevents compounding JSONB performance issues. If not migrating immediately, at minimum add `EXPLAIN ANALYZE` baselines for each new analytics query before shipping the screen.
+Two viable paths:
+1. **Minimum Supabase (auth + kong + existing postgres):** Configure GoTrue to use the existing `aictx` PostgreSQL instance by setting `GOTRUE_DB_DRIVER=postgres` and `GOTRUE_DB_DATABASE_URL` pointing at `postgresql://postgres:pass@db:5432/aictx`. GoTrue creates the `auth` schema on first start. Pin the GoTrue Docker image to a specific version tag (not `latest`) in docker-compose and document the version. When upgrading, test the migration in a separate Postgres volume before production.
+
+2. **Alternative — Logto (OIDC, ~2 containers):** Logto is a modern OIDC/OAuth2 provider with a single `logto` container + PostgreSQL. It provides JWT issuance, RBAC, and OIDC discovery endpoint. Smaller footprint than Supabase, but losing RLS integration means building RBAC manually in FastAPI middleware instead. Appropriate if Supabase RLS is not being used.
 
 **Warning signs:**
-- Analytics page takes >500ms on datasets with >500 customer profiles
-- `EXPLAIN ANALYZE` shows `Seq Scan on customer_profiles` with high row count estimates
-- Query time grows linearly with customer profile count (observable at >200 profiles)
-- `customer_profiles` rows with large `channel_history` arrays triggering TOAST decompression
+- GoTrue container in `Restarting` loop with `migration failed` in logs
+- Kong container starts but returns 503 on `/auth/v1/` (GoTrue not healthy yet)
+- `auth` schema missing from the PostgreSQL database after GoTrue crash
 
 **Phase to address:**
-Phase 2 (Historical Analytics Dashboard) — run `EXPLAIN ANALYZE` for every analytics query on a representative dataset before building the UI. If query time exceeds 200ms on test data, address the indexing or normalization before shipping. Do not build 4 analytics screens on top of a slow query foundation.
+Auth Foundation phase — pin GoTrue version, document migration dependency, and test auth schema creation against the existing database before any feature work begins.
 
 ---
 
-### Pitfall 3: New Polling Hooks for Conversation Explorer Don't Clean Up on Unmount, Causing Stale State Accumulation
+### Pitfall 3: RLS SET SESSION Leaks Tenant Context Across Connection Pool
 
 **What goes wrong:**
-The existing `useConversationList` hook polls every 5 seconds with correct `clearInterval` cleanup. The new conversation explorer adds search, filter, and sort state — each filter change triggers a new `useEffect` with a fresh `fetch`. If developers add multiple `useEffect` calls without corresponding cleanup or without a proper `cancelledRef` pattern (already used in `useAnalytics`), fetch responses that arrive after a filter change update stale state: the user types a search query, the previous query's response arrives 300ms later and overwrites the results from the newer query. At the same time, multiple concurrent polls for agent status (team monitoring), conversation list, and analytics all fire independently without any coordination, causing 3-5 simultaneous API calls every few seconds as the manager's view activates.
+The standard approach for RLS context injection in SQLAlchemy is to run `SET app.current_user_id = 'uuid'` before queries. Using `SET` (which defaults to `SET SESSION`) with any connection pooler (including SQLAlchemy's own built-in pool) poisons the connection: when the connection is returned to the pool after a request, the next request on the same connection inherits the previous user's `app.current_user_id`. User A's request inadvertently sees User B's rows if the pool hands User B the same connection that User A previously used.
+
+This is catastrophic in a multi-tenant context. It is also silent — no error is raised. The wrong data is returned and stored without any indication that cross-tenant access has occurred.
 
 **Why it happens:**
-Adding filter/search state to a polling hook is non-trivial. Developers add a new `useEffect` for the search query without cancelling in-flight requests from the previous query. The `cancelledRef` pattern from `useAnalytics` is correct but easy to miss or skip in new hooks. Without an `AbortController`, fetch calls from the previous render cannot be cancelled.
+Developers read examples showing `session.execute(text("SET app.current_user_id = :uid"), {"uid": user_id})` and don't qualify it with `LOCAL`. The difference between `SET` and `SET LOCAL` is a single word and easy to miss, especially when copying patterns from tutorials that run on single-connection test databases where the issue never surfaces.
 
 **How to avoid:**
-Every fetch inside a `useEffect` must use `AbortController`: create `const controller = new AbortController()`, pass `{ signal: controller.signal }` to `fetch()`, and call `controller.abort()` in the cleanup function. The `cancelledRef` pattern (checking `if (cancelledRef.current) return` after `await`) is already present in `useAnalytics` — extend this pattern to all new hooks. For the conversation explorer with search/filter, debounce the search input with a 300ms delay before triggering a fetch so filter changes don't fire a fetch per keystroke. Coordinate poll timers: if the manager view has 3 polling hooks active simultaneously, stagger their intervals to avoid thundering herd (e.g., analytics every 30s, agent status every 15s, conversation list every 10s — offset start times by 3s each).
+Always use `SET LOCAL` inside a transaction. In SQLAlchemy async, implement via the `after_begin` event listener on the session factory:
+
+```python
+from sqlalchemy import event, text
+
+@event.listens_for(async_session_factory.sync_session_class, "after_begin")
+def set_rls_context(session, transaction, connection):
+    # This fires INSIDE the transaction — SET LOCAL scoped to this tx only
+    connection.execute(text("SET LOCAL app.current_user_id = :uid"), {"uid": session.info.get("user_id", "")})
+```
+
+Inject `user_id` into `session.info` before executing queries. `SET LOCAL` is automatically reset when the transaction ends (commit or rollback), so the connection returns to the pool clean. Add an integration test that verifies: two concurrent requests with different user IDs do not see each other's rows even when using the same SQLAlchemy engine connection pool.
 
 **Warning signs:**
-- Search results flicker when typing (old results overwrite new results momentarily)
-- Browser DevTools network tab shows simultaneous requests for analytics, agent status, and conversations firing at the same second
-- Navigating away from the manager view and back causes a spike in API calls (intervals not cleaned up)
-- `cancelledRef.current` never set to `true` in a hook's cleanup
+- Any `SET app.*` statement without the `LOCAL` keyword in the codebase
+- Test: query as User A, return connection to pool, query as User B without setting context, observe User B sees User A's rows
+- SQLAlchemy `after_begin` event listener not present in the codebase (means RLS context is set imperatively per-request, risking missed calls)
+- `pg_stat_activity` showing `application_name` with user identifiers that change mid-session
 
 **Phase to address:**
-Phase 1 (UI Foundation) and every subsequent phase that adds a polling hook — establish the `AbortController` + `cancelledRef` pattern as a mandatory hook template before writing any new data-fetching logic.
+Auth Foundation / RLS implementation phase — the `SET LOCAL` pattern must be established before any RLS policies are applied. Enabling RLS without correct context injection silently blocks all queries (returns empty results, not errors).
 
 ---
 
-### Pitfall 4: Redesigning Components In-Place Breaks the Existing Agent Workspace Without a Clear Rollback Point
+### Pitfall 4: RLS Enabled on Tables Locks Out Alembic Migrations and Background Workers
 
 **What goes wrong:**
-The current dashboard has 12 functional components in `widget/components/`. A redesign that modifies these files directly — changing className strings, restructuring JSX trees, swapping card layouts — risks breaking the working agent assist flow (SSE stream rendering, sentiment badge display, degraded banner visibility) mid-refactor. If the visual redesign is mixed into the same commit as SSE hook changes or API schema changes, a bug in the SSE layer cannot be isolated from a visual regression in a new layout component. The result is a broken production deploy that requires reverting the entire visual overhaul to restore SSE functionality.
+When RLS is enabled on `customer_profiles`, `conversation_meta`, `assist_notifications`, and other core tables, Alembic migration scripts that connect as the application user (not a superuser) will fail with "permission denied" or silently operate on 0 rows if a `USING` clause blocks them. Procrastinate background workers running as the same application database role will fail to read or write rows they previously accessed freely.
+
+PostgreSQL's default behavior: superusers bypass RLS. Table owners bypass RLS unless `FORCE ROW LEVEL SECURITY` is set. If the application runs as a role that is also the table owner (common in development setups where the app connects as `postgres`), all RLS policies are silently bypassed during development. The platform appears to work correctly until deployed with a restricted role in production — at which point all queries return empty or fail.
 
 **Why it happens:**
-Visual redesigns feel like "just CSS changes" but modern shadcn/ui + Tailwind patterns involve restructuring JSX hierarchies (wrapping in `<Card>`, adding `<CardHeader>/<CardContent>`, changing flex/grid layouts) in ways that can break conditional rendering logic. For example, wrapping `DegradedBanner` inside a new layout `<div>` with `overflow-hidden` silently hides the banner even though the condition is correct.
+Two failure modes:
+1. Development uses `postgres` superuser for everything. RLS policies are written and tested but never actually enforced during development (superusers bypass RLS). Production uses a restricted role. Production fails, development was always working.
+2. RLS policies are correct for interactive user requests but don't account for the application's service role (background workers, Procrastinate tasks, Alembic migrations) which need unfiltered table access.
 
 **How to avoid:**
-Separate visual refactoring from functional refactoring using the strangler fig pattern: create new `-v2` component variants (e.g., `AssistPanelV2.tsx`) alongside the existing ones, switch the page to use the new variant after it passes a visual review, then delete the old variant. Never modify a component that is in the SSE rendering path (AssistPanel, ContextCard, SuggestedResponses, DegradedBanner) without first adding a visual regression baseline. Commit the design system tokens (CSS variables for the Modern SaaS palette) separately and first, verify existing components still render correctly, then proceed to individual component redesigns.
+Create three distinct PostgreSQL roles:
+- `aictx_admin` — superuser equivalent, used only by Alembic migrations. Never used by the application at runtime.
+- `aictx_service` — BYPASSRLS privilege, used by Procrastinate workers and internal background tasks that legitimately need unfiltered access.
+- `aictx_user` — regular role, subject to all RLS policies. Used by all request-handling paths.
+
+Apply `ALTER TABLE ... FORCE ROW LEVEL SECURITY` to all RLS-protected tables. Test all RLS policies specifically with `aictx_user` (not `postgres`). Run Alembic migrations with `aictx_admin` credentials in both CI and production. The Alembic database URL in `.env` must point to `aictx_admin`, not the application's `aictx_user`.
 
 **Warning signs:**
-- SSE `status` states (connecting, live, stale, degraded) not visually distinguishable after redesign
-- `DegradedBanner` no longer visible because a parent container has `overflow-hidden` or `hidden` class
-- Sentiment badges rendering but with wrong colors (CSS variable names changed but badge component uses hardcoded values)
-- Linting passes but `npm run build` fails because JSX restructuring introduced TypeScript type errors
+- Development setup connects to PostgreSQL as `postgres` or any superuser role
+- `ALTER TABLE ... FORCE ROW LEVEL SECURITY` not present in migration scripts
+- Alembic `env.py` uses the same `DATABASE_URL` as the FastAPI application
+- Procrastinate worker tasks that run as `aictx_user` return empty results from tables they previously accessed
 
 **Phase to address:**
-Phase 1 (UI Foundation / Design System Tokens) — establish tokens and verify existing components render correctly before touching any component's internal structure.
+Auth Foundation / RLS implementation phase — role separation must be established as part of the initial schema migration before any RLS policies are applied.
 
 ---
 
-### Pitfall 5: Manager Dashboard and Agent Workspace Sharing State Causes Cross-Role Data Leakage in the Same Session
+### Pitfall 5: JWT Validation Blocks the Async Event Loop in FastAPI Middleware
 
 **What goes wrong:**
-The current `dashboard/page.tsx` uses a `view` state toggle (`"agent"` | `"manager"`) to switch between `AssistPanel` and `ManagerAnalytics`. The agent workspace maintains `selectedId` state (active conversation for SSE streaming). When the manager adds conversation explorer with its own `selectedId` for drill-down, both views share the same state in a single page component. An agent selects conversation 123 for SSE streaming, then switches to manager view — the manager's conversation explorer pre-selects conversation 123 because `selectedId` is still set. More seriously: if the new manager analytics queries include agent-level performance metrics, those metrics are visible to any user who toggles to the manager view, even if the intent is that only managers should see them. With no authentication on the dashboard (tech debt item carried from v1.1), the single-page toggle architecture means there is no enforcement boundary between roles.
+JWT verification libraries (e.g., `python-jose`, `PyJWT`) perform signature verification synchronously. When implemented as a FastAPI middleware (not a dependency), the sync verification code runs on the event loop thread, blocking all concurrent requests for the duration of the cryptographic operation (~0.5-2ms per token). At low load this is imperceptible, but under concurrent SSE connections (each SSE stream holds an open connection that passes through middleware on establishment), the cumulative blocking is measurable. More critically, if JWKS endpoint fetching is done synchronously in middleware (fetching Supabase's public key from `/.well-known/jwks.json` to verify RS256 tokens), the HTTP request to the JWKS endpoint blocks the event loop until the key is fetched — typically 50-200ms. During a JWKS fetch, all other requests on the FastAPI process wait.
 
 **Why it happens:**
-The current toggle is a quick architectural shortcut that works for two views with no shared state. Adding 4 manager screens (team overview, conversation explorer, trends, alerts) means shared state between views grows in complexity. Without explicit state scoping per view, React's single-component state makes all view-level state globally visible.
+Middleware in FastAPI/Starlette runs for every request in the async chain but does not automatically run in a thread pool executor. Developers add `import jose; jose.jwt.decode(token, key)` directly in `async def dispatch(request, call_next)` without wrapping it in `asyncio.run_in_executor`. JWKS caching is an afterthought — first implementation fetches the JWKS URL on every request.
 
 **How to avoid:**
-Split the manager view into its own route (`/dashboard/manager`) with its own component tree and isolated state. The agent workspace stays at `/dashboard/agent`. Use Next.js App Router route groups to co-locate both under the dashboard layout. Each route manages its own `selectedId`, polling hooks, and SSE subscriptions. The `NavBar` becomes a navigation bar that routes between pages rather than a toggle button that swaps component trees. This also enables direct-linking to specific views and enables future per-role auth gates at the route level.
+- Cache the JWKS key in module-level state at application startup. Refresh only when a signature verification fails with `InvalidSignatureError` (lazy refresh pattern). Never fetch JWKS on every request.
+- Use `python-jose` via `await asyncio.get_event_loop().run_in_executor(None, jose.jwt.decode, token, key, algorithms)` or use an async-native JWT library.
+- Implement JWT verification as a FastAPI `Depends` dependency (not middleware) so it only runs on protected endpoints and is integrated into FastAPI's async execution model.
+- Pre-compute the decoded HMAC/RS256 key object at startup; pass the key object (not the raw PEM string) to the decode function to avoid key parsing overhead per request.
 
 **Warning signs:**
-- Switching from agent view to manager view pre-selects the agent's last active conversation in the explorer
-- Manager analytics polls fire while user is in the agent view (useEffect not scoped to manager route)
-- No way to direct-link to the manager view (URL always shows `/dashboard`)
-- Agent performance metrics visible to any user who knows the toggle exists
+- `await asyncio.get_event_loop().run_in_executor(None, ...)` absent from any JWT decode call
+- JWKS URL is fetched via `requests.get()` (sync) anywhere in the middleware
+- FastAPI process latency spikes visible in Langfuse traces during periods of high concurrent connections
+- JWKS fetch appears in request traces with 100-200ms duration
 
 **Phase to address:**
-Phase 1 (Navigation Architecture) — route split must happen before any manager screen is built. Building 4 manager screens as component trees under a toggle creates unmigrateable state coupling.
+Auth Foundation phase — JWKS caching and async-safe verification must be implemented from the first version of the JWT middleware. Do not defer as an optimization.
 
 ---
 
-### Pitfall 6: nginx Buffering Kills Real-Time SSE Events for New Team Monitoring Streams
+### Pitfall 6: SSE Connections Cannot Use Authorization Headers — Token-in-URL Leaks to Logs
 
 **What goes wrong:**
-The existing SSE stream at `GET /api/v1/assist/{conversation_id}/stream` correctly sets `X-Accel-Buffering: no` in the response headers (confirmed in `assist.py`). Any new SSE endpoints added for team monitoring (e.g., `GET /api/v1/team/status/stream`) or alert notifications will silently have nginx buffering enabled by default unless the developer explicitly adds the same header. With nginx proxy buffering active, SSE events are held in nginx's buffer (default 8KB) before being flushed to the browser. Team status updates appear delayed by several seconds or not at all until the buffer fills. The developer sees correct behavior in local development (no nginx proxy) but delayed events in Docker Compose.
+The native browser `EventSource` API (W3C spec) does not support custom headers. This means `Authorization: Bearer <token>` cannot be sent with SSE connections. The two common workarounds each introduce a specific vulnerability:
+
+1. **Token in URL query parameter** (`/api/v1/assist/stream?token=eyJ...`): The token appears in server access logs, nginx logs, browser history, and any intermediate proxy logs. JWT tokens are long-lived credentials — log exposure is a real attack surface. This is the most common workaround and the most problematic.
+
+2. **Cookie-based auth for SSE**: Set a `HttpOnly; SameSite=Strict; Secure` cookie after login for use with SSE connections. This is the correct approach but requires the FastAPI SSE endpoint to read from the cookie instead of the Authorization header, which is a different auth path from all other API endpoints.
 
 **Why it happens:**
-`X-Accel-Buffering: no` is not a standard HTTP header that developers add by default. It is a nginx-specific control header. New SSE endpoints copy the generator pattern from `sse_hub.py` without copying the headers from `assist.py`. The `EventSourceResponse` from `sse-starlette` does not add this header automatically.
+The EventSource limitation is non-obvious. Developers discover it only when implementing SSE auth and reach for the simplest workaround (query param). The cookie approach requires understanding the difference between CORS credential modes and complicates the CORS configuration.
 
 **How to avoid:**
-Create a wrapper function or constant in `services/sse_hub.py` that always returns an `EventSourceResponse` with the correct headers: `{"X-Accel-Buffering": "no", "Cache-Control": "no-cache"}`. All new SSE endpoints must use this wrapper instead of constructing `EventSourceResponse` directly. Add an infrastructure test that asserts the `X-Accel-Buffering: no` header is present on all SSE endpoint responses (parse the FastAPI route handlers programmatically in a test). Also verify nginx.conf has `proxy_buffering off` as a fallback in the location block for `/api/v1/`.
+Use short-lived one-time SSE tickets:
+1. Client calls `POST /api/v1/auth/sse-ticket` with the Bearer token in the Authorization header. Server validates the JWT, issues a short-lived (30-60 second TTL) opaque ticket stored in `kv_cache` (PostgreSQL UNLOGGED table already exists for this purpose). Returns `{"ticket": "opaque-uuid"}`.
+2. Client opens `EventSource("/api/v1/assist/{id}/stream?ticket=opaque-uuid")`. Server validates the ticket on SSE connection establishment, retrieves the associated user identity, then deletes the ticket (one-time use).
+3. The ticket in the URL is short-lived and single-use — even if logged, it is useless within seconds of use.
+
+Alternatively: use the `@microsoft/fetch-event-source` polyfill for the Next.js frontend, which supports custom headers via `fetch` instead of `EventSource`. This approach works for browser clients and is already partially applicable since the dashboard uses Next.js (not a constraint-limited embedded context).
 
 **Warning signs:**
-- New SSE endpoint works in `localhost:3000` dev mode but events are delayed in Docker Compose (`http://localhost/api/v1/...`)
-- SSE events arrive in bursts instead of one-at-a-time (buffer filling then flushing)
-- `X-Accel-Buffering` header absent from new SSE endpoint responses (check with `curl -I`)
-- nginx error log shows `upstream timed out` for SSE connections after 60 seconds (default `proxy_read_timeout`)
+- `EventSource` instantiated with a URL that contains `?token=` or `?jwt=` in production code
+- nginx access logs contain JWT tokens (inspect with `grep "eyJ" access.log`)
+- `document.cookie` not set for any auth-related cookie after login (cookie approach not implemented)
+- No `POST /auth/sse-ticket` endpoint (ticket approach not implemented)
 
 **Phase to address:**
-Phase 1 (Team Monitoring SSE) — before any new SSE endpoint ships to Docker Compose, verify `X-Accel-Buffering: no` is present in the response headers with a curl test.
+Auth Foundation phase — the SSE authentication strategy must be decided before building any authenticated SSE endpoint. Retrofitting SSE auth after building 3 SSE streams is significantly more expensive.
 
 ---
 
-### Pitfall 7: Conversation Explorer Search/Filter Triggers N+1 Queries Against JSONB Fields
+### Pitfall 7: Big-Bang Auth Rollout Breaks Existing API Consumers (Langflow Callbacks, Chatwoot Webhooks)
 
 **What goes wrong:**
-The conversation explorer allows managers to search conversations by customer name, filter by sentiment, filter by date range, and sort by last activity. A naive implementation queries `customer_profiles` with `WHERE sentiment = 'frustrated'` and then, for each result, fetches `ConversationMeta` records to get conversation IDs — one query per customer profile. With 100 customers and 5 conversations each, this is 101 queries per search. If search also requires fetching the latest extracted topic or resolution status (fields inside the JSONB `extraction_data` on `customer_profiles`), each result row requires a separate JSONB path extraction or a second query against a related table.
+The platform currently has zero authentication on REST endpoints. Several internal callers depend on this:
+- Langflow callbacks call `/api/v1/langflow/callback` with only `Authorization: Bearer {LANGFLOW_CALLBACK_SECRET}` (a static bearer token, not a JWT)
+- Chatwoot webhooks call `/api/v1/ingest/webhook` with HMAC verification only — no JWT
+- The Next.js dashboard calls `/api/v1/conversations`, `/api/v1/analytics`, etc. with no auth headers
+
+If a middleware is added that requires a valid Supabase JWT on all requests, all three callers break simultaneously on deploy. Because these callers are running inside Docker Compose (Langflow, Chatwoot) or are the frontend (Next.js), the breakage is total: the entire platform stops working.
 
 **Why it happens:**
-The existing API endpoints (`/api/v1/conversations`) return flat lists already joined at the query level. The conversation explorer adds multi-dimensional filtering that wasn't needed before. Developers add filter parameters to the existing endpoint without reviewing the query plan, or they filter in Python after fetching all records (which is worse than N+1 — it's a full table scan before filtering).
+Auth is added as middleware applied globally to the FastAPI app. The developer adds `app.add_middleware(JWTAuthMiddleware)` and deploys. The Langflow callback suddenly returns 401. The Chatwoot webhook stops processing. The dashboard shows empty data.
 
 **How to avoid:**
-Build a single parameterized SQL query for the conversation explorer that joins `customer_profiles` with `conversation_meta` and applies all filters in the `WHERE` clause. Use `ILIKE` for name search (add a `pg_trgm` index if needed), use standard column equality for sentiment filter, and use `DATE()` range for date filter. Never filter in Python after fetching all rows. Add `EXPLAIN ANALYZE` for the worst case query (all filters active, 30-day range) during development. Implement cursor-based pagination from the start: the explorer must never return more than 50 rows without a "load more" control.
+Implement a route-exempt list in the JWT middleware. The middleware reads a configurable set of paths that bypass JWT verification. On initial deploy, set `AUTH_EXEMPT_PATHS = ["/api/v1/ingest/webhook", "/api/v1/langflow/callback", "/api/v1/health"]`. Gradually add paths to the protected list as each caller is updated. The migration sequence:
+1. Deploy JWT middleware with `AUTH_REQUIRED=false` env flag (middleware validates tokens when present but does not reject missing tokens — "permissive mode")
+2. Update Next.js dashboard to send Supabase JWT on all API calls
+3. Test dashboard functionality with real tokens
+4. Switch `AUTH_REQUIRED=true` (now rejects missing tokens, but webhook/callback exemptions remain)
+5. Update Langflow callback to use a service JWT (long-lived service token from Supabase)
+6. Remove exemptions one by one after each caller is updated
 
 **Warning signs:**
-- Conversation explorer search takes >1s even with few customers
-- Database query count per page load visible in Langfuse traces exceeds 5 queries for a filtered list
-- Filter state changes cause the Python `asyncio` event loop to block (sync queries or missing await)
-- Developer uses `filter()` on a Python list of 500 profiles instead of a SQL `WHERE` clause
+- JWT middleware applied at app level with no exempt paths
+- `AUTH_REQUIRED` feature flag absent from the configuration
+- Chatwoot webhook endpoint and JWT validation both active simultaneously without a plan for HMAC-only callers
+- Langflow callback returning 401 in logs during the auth migration
 
 **Phase to address:**
-Phase 2 (Conversation Explorer) — write and benchmark the SQL query before building the UI. Do not start frontend work until the API endpoint passes a query plan review.
+Auth Foundation phase — the exempt-path list and `AUTH_REQUIRED` flag are prerequisites to any deployment of JWT middleware. Do not deploy auth as a big-bang change.
 
 ---
 
-### Pitfall 8: Real-Time Team Monitoring Adds Multiple asyncio.Queue Entries That Are Never Cleaned Up
+### Pitfall 8: Supabase Auth Schema Migrations Conflict With Alembic When Both Manage the Same PostgreSQL Instance
 
 **What goes wrong:**
-Each connected browser tab that opens a team monitoring SSE stream calls `pg_listener.subscribe(channel)`, which appends a new `asyncio.Queue` to `_queues[channel]`. If the client disconnects without the server detecting the disconnect (browser tab closed, network interruption without a clean TCP close), the `asyncio.CancelledError` that triggers `pg_listener.unsubscribe()` may not fire. Over time, stale queues accumulate in `_queues["team_status"]`. Every `pg_notify("team_status", payload)` dispatches to all stale queues via `put_nowait()`. The queues fill up (unbounded `asyncio.Queue`) and are never drained, consuming memory proportional to the number of accumulated notifications times the number of stale queues.
+The existing project uses Alembic for all schema changes. GoTrue (supabase/auth) manages its own `auth.*` schema via internal Go migration code that runs at container startup. When GoTrue runs its migrations, it modifies the `auth` schema in the same PostgreSQL instance that Alembic manages.
+
+Two specific conflicts:
+1. GoTrue creates its own `migrations` tracking table (`auth.schema_migrations`) separate from Alembic's `alembic_version`. If a GoTrue upgrade runs migrations that fail mid-way (e.g., due to a permission error), the `auth.schema_migrations` table may be in a partially-applied state that blocks subsequent GoTrue startup — with no way to fix it via Alembic since Alembic has no visibility into `auth.*` schema.
+2. If Alembic ever needs to query or reference `auth.users` (e.g., to add a foreign key from `customer_profiles.user_id -> auth.users.id`), Alembic migration scripts must account for the fact that the `auth.users` table was created by GoTrue, not Alembic. Alembic's `--autogenerate` will attempt to drop or recreate tables it finds in the migration-managed schema that it didn't create — potentially including `auth.users` if schema detection is misconfigured.
 
 **Why it happens:**
-The existing `assist_event_generator` cleanup in `sse_hub.py` relies on `asyncio.CancelledError` being raised when the client disconnects. This works reliably when the HTTP connection is cleanly closed. Browser tab closes and some network proxies do not send a TCP FIN, so the server-side `asyncio` task never gets cancelled and `unsubscribe()` is never called.
+GoTrue's migration model is opaque to Alembic. The two systems operate independently on the same PostgreSQL instance without any coordination mechanism. Developers assume Alembic manages all schema changes and are unaware that GoTrue modifies `auth.*` on every startup.
 
 **How to avoid:**
-Add a bounded queue size: `asyncio.Queue(maxsize=50)` for each subscriber in `subscribe()`. When `put_nowait()` would overflow a full queue, catch `asyncio.QueueFull` in `_dispatch` and remove the stale queue: `self._queues[channel].remove(q)`. This converts silent memory accumulation into detectable stale queue removal. Also add a periodic cleanup task (in Procrastinate or a background asyncio task) that checks queue sizes and logs warnings when any queue exceeds 20 items without being drained. For the heartbeat, ensure the SSE `ping=15` parameter in `EventSourceResponse` is set for all new endpoints — this creates regular writes to the connection that will fail (raising `CancelledError`) when the client is gone.
+- Constrain Alembic's schema scan to the `public` schema only. In `alembic.ini` and `env.py`, set `include_schemas = False` or explicitly restrict to `['public']`. This prevents Alembic from detecting (and attempting to manage) the `auth` schema.
+- Never add Alembic migrations that reference `auth.*` tables directly. Instead, create a `user_accounts` table in the `public` schema that stores a `supabase_user_id UUID REFERENCES auth.users(id)` — the cross-schema reference is read-only from Alembic's perspective.
+- Pin GoTrue Docker image to a specific version tag. Before upgrading the GoTrue version, run the new container against a test database copy and verify all `auth.*` migrations succeed before upgrading production.
+- Add a healthcheck script that verifies the GoTrue `auth.schema_migrations` state matches the expected version after each deployment.
 
 **Warning signs:**
-- `len(pg_listener._queues["team_status"])` grows over time without shrinking
-- Memory usage of the FastAPI process increases linearly with the number of browser tab opens/closes
-- `put_nowait()` raising `asyncio.QueueFull` exceptions in logs (if bounded queues are used — good, means detection is working)
-- Server-side asyncio task count in `asyncio.all_tasks()` growing unboundedly
+- Alembic `--autogenerate` detecting tables in the `auth` schema and generating DROP TABLE statements
+- GoTrue container logs showing `migration failed` or `migration already applied in wrong state`
+- `auth.schema_migrations` table missing after GoTrue container crash + restart
+- Foreign keys from `public.*` tables directly referencing `auth.users` created via Alembic migrations
 
 **Phase to address:**
-Phase 1 (Team Monitoring SSE) — add bounded queues and `QueueFull` cleanup at the same time the first team monitoring channel is added, not as a follow-up.
+Auth Foundation phase — Alembic schema restriction must be in place before GoTrue first starts against the production database.
 
 ---
 
-### Pitfall 9: Recharts Chart Components Re-Render on Every Analytics Poll Cycle Due to New Array Reference
+### Pitfall 9: Prometheus Label Cardinality Explosion From FastAPI Route Parameters
 
 **What goes wrong:**
-The `useAnalytics` hook creates new `VolumePoint[]` and `SentimentPoint[]` arrays on every `fetchAnalytics()` call, even when the underlying data has not changed (no new conversations in the last 30 seconds). Each new array reference triggers a React re-render on `ManagerAnalytics`, which re-renders both `BarChart` components with Recharts animation enabled by default. Every 30 seconds, both charts animate from zero — a jarring visual flicker that makes the dashboard feel broken. If the manager has 4 analytics screens open simultaneously (trends, volume, sentiment, resolution), 8 charts animate every 30 seconds.
+If Prometheus metrics include dynamic route parameters as labels (e.g., `endpoint="/api/v1/assist/{conversation_id}/stream"` labeled with the actual conversation ID value), each unique conversation ID creates a new time series. With 1,000 conversations, 1,000 time series are created for a single metric. With 10 metrics instrumented this way, Prometheus's memory usage balloons to several GB and query performance degrades severely. This is the "cardinality explosion" problem — Prometheus stores all unique label combinations as separate time series in memory.
+
+The same problem affects Loki if log lines include conversation IDs, user IDs, or request IDs as labels (rather than as log content).
 
 **Why it happens:**
-React uses referential equality for state updates. `setData(json)` creates a new object reference every time `fetchAnalytics()` resolves, even if `JSON.stringify(json) === JSON.stringify(previousData)`. Recharts detects `data` prop changes by reference, not deep equality, so it re-renders with animation on every poll cycle.
+Developers instrument FastAPI endpoints by passing `request.url.path` directly as a Prometheus label, which includes the resolved path with actual IDs. Or they add `user_id` as a Prometheus label for per-user request counting. Each unique ID value explodes cardinality.
 
 **How to avoid:**
-In `useAnalytics`, use deep equality before updating state: compare `JSON.stringify(json) === JSON.stringify(data)` and skip `setData` if unchanged. Or use a comparison library like `fast-deep-equal`. Additionally, disable Recharts animations on charts used in auto-refreshing contexts: add `isAnimationActive={false}` to each `<Bar>` component when the data comes from a polling source. Reserve animations for user-triggered interactions (date range change). Wrap the chart components in `React.memo` to prevent re-renders when parent state changes unrelated to chart data.
+- For Prometheus: use the **route template** as the label, not the resolved path. FastAPI provides `request.scope["path"]` (resolved) and `request.scope["route"].path` (template: `/api/v1/assist/{conversation_id}/stream`). Always use the template. Never use user IDs, conversation IDs, or request IDs as Prometheus label values.
+- For Loki: use only structural labels (`service_name`, `environment`, `log_level`). Put conversation IDs, user IDs, and request IDs in the log message body, not as Loki labels. Query them with `|= "conversation_id=abc"` filter expressions, not label matchers.
+- On a 16GB host: configure Prometheus with `--storage.tsdb.retention.time=7d` and `--query.max-samples=5000000` to cap memory usage. Allocate max 512MB to Prometheus via Docker resource limits. If metrics exceed this, the configuration has a cardinality problem.
 
 **Warning signs:**
-- Charts animate every 30 seconds on the manager analytics page
-- React DevTools "Highlight Updates" shows the entire chart tree re-rendering on each poll cycle
-- CPU usage spikes briefly every 30 seconds in the browser tab
-- Recharts animation briefly shows bars growing from zero even when data has not changed
+- `prometheus_http_request_duration_seconds` metric has thousands of distinct `handler` label values (visible in Prometheus UI → Status → TSDB Status)
+- Prometheus container memory usage exceeds 1GB on a single-host development stack
+- `topk(10, count by(__name__)({__name__=~".+"}))` Prometheus query returns metrics with >10,000 series
+- Loki stream count visible via `sum(count_over_time({service="aictx"}[1h]))` growing faster than request rate
 
 **Phase to address:**
-Phase 2 (Historical Analytics Dashboard) — implement deep equality check in `useAnalytics` and set `isAnimationActive={false}` as part of the initial analytics chart implementation, before adding more charts.
+Observability phase — label design must be reviewed before any metrics are deployed to production. Fix cardinality before enabling scraping on all containers.
 
 ---
 
-### Pitfall 10: Alert/Escalation System Using NOTIFY Requires New Channels That Bypass the 8KB PostgreSQL NOTIFY Payload Limit
+### Pitfall 10: Traefik/Caddy SSE Buffering Requires Explicit Configuration — Not Plug-and-Play
 
 **What goes wrong:**
-Alert and escalation events (e.g., "conversation escalated to tier 2", "SLA breach imminent") may need to carry context: conversation ID, customer name, severity, description, assigned agent. If the alert payload is serialized as JSON and passed directly to `pg_notify()`, it must stay under PostgreSQL's 8KB hard NOTIFY payload limit. The existing `assist_event_generator` correctly uses the INSERT-before-NOTIFY pattern (stores full payload in `AssistNotification` table, NOTIFY carries only the row ID). If a developer implementing alerts copies the SSE pattern but skips the INSERT step and passes the full alert JSON to NOTIFY directly, payloads over 8KB will be silently truncated by PostgreSQL — `asyncpg` will raise no error, but the browser receives a truncated JSON payload that fails to parse, causing the alert panel to silently fail to display any alerts.
+The project currently uses Nginx with explicit `proxy_buffering off` and `X-Accel-Buffering: no` for SSE streams (already solved in v1.3). If the reverse proxy is migrated to Traefik or Caddy for TLS termination and automatic certificate management, SSE buffering must be explicitly reconfigured.
+
+Traefik: the `buffering` middleware buffers responses by default. A Traefik deployment without explicitly disabling response buffering causes SSE events to queue in Traefik's memory and release in bursts, breaking the real-time assist UX. Reported in the Traefik community forum for v2 and v3 (confirmed in search results). Caddy requires `flush_interval -1` in the reverse_proxy directive.
+
+Additionally, Traefik's default 100-second HTTP timeout kills long-lived SSE connections that idle between events. SSE connections that sit open for 10 minutes (waiting for the next assist notification) will be terminated by Traefik's default read timeout.
 
 **Why it happens:**
-The INSERT-before-NOTIFY pattern in `sse_hub.py` is documented in comments but is easy to skip when creating a new "simpler" alert channel. The alert payload seems small (a few fields), so developers serialize it directly into the NOTIFY payload without checking the 8KB limit. Alert descriptions or customer message excerpts can easily exceed 8KB.
+Documentation for Traefik and Caddy focuses on HTTP/1.1 reverse proxying for standard request-response patterns. SSE is a long-lived HTTP/1.1 connection that requires immediate flush semantics, which must be explicitly opted into. The Nginx configuration knowledge from v1.3 does not translate automatically to the new proxy.
 
 **How to avoid:**
-Create an `AlertNotification` table (mirroring `AssistNotification`) as the mandatory storage layer for all alert events. The NOTIFY payload for alert channels must always be the row ID (integer as string), never the full alert JSON. The alert SSE generator (mirroring `assist_event_generator`) reads the full payload from the `AlertNotification` table using the row ID. Add a startup assertion that validates the NOTIFY payload is a numeric string (not JSON) for any channel using the INSERT-before-NOTIFY pattern. Document this as a hard constraint in a module-level comment on `pg_notify.py`.
+If migrating to Traefik: disable the buffering middleware for the aictx service, and set `readTimeout` and `responseHeaderTimeout` to 0 (infinite) for the aictx router. In Traefik labels:
+```yaml
+- "traefik.http.middlewares.nobuffer.buffering.maxRequestBodyBytes=0"
+- "traefik.http.routers.aictx-sse.middlewares=nobuffer"
+```
+If migrating to Caddy: add `flush_interval -1` to the `reverse_proxy` block for `/api/v1/assist/*/stream` and `/api/v1/team/*/stream`.
+
+If keeping Nginx: no change needed. The existing configuration already handles SSE correctly. The migration to Traefik/Caddy is a net cost, not a net gain, unless ACME (automatic TLS) is the specific driver.
 
 **Warning signs:**
-- Alert panel shows no alerts even though alerts are being generated (silent JSON parse failure)
-- `asyncpg` logs no error but browser receives malformed SSE data
-- NOTIFY payload in PostgreSQL logs exceeds 7000 characters (approaching 8KB limit)
-- Alert payloads with long customer message excerpts work in development (short messages) but fail in production (real conversations)
+- SSE events arrive in bursts (5-10 events at once) instead of individually after migrating to Traefik/Caddy
+- SSE connections dropped after ~100 seconds in Traefik (default timeout)
+- New proxy in place but `X-Accel-Buffering` header no longer present in responses (Traefik strips unknown headers)
+- Caddy access logs showing `context deadline exceeded` for SSE endpoint connections
 
 **Phase to address:**
-Phase 3 (Alert/Escalation System) — design the `AlertNotification` table and INSERT-before-NOTIFY flow before any alert channel code is written.
+Reverse Proxy / TLS phase — SSE buffering and timeout configuration must be tested against the existing SSE endpoints before cutover. Use a canary deployment: run new proxy alongside Nginx, route a single SSE endpoint through it first, verify event delivery before full cutover.
+
+---
+
+### Pitfall 11: Docker-in-Docker CI Requires Privileged Mode — Security and Volume Mount Conflicts
+
+**What goes wrong:**
+Using Docker-in-Docker (DinD) for CI pipelines (building and testing Docker images within a GitHub Actions self-hosted runner that is itself a Docker container) requires `--privileged` mode. Privileged containers have root access to the host kernel. On a self-hosted machine that also runs the production stack, a misconfigured or compromised CI runner can directly access and modify production containers and volumes.
+
+Additionally, Docker volume mounts from a DinD container use the outer container's filesystem paths, not the host's. A common symptom: CI pipeline mounts `$(pwd):/workspace` expecting the build context, but inside the DinD container `$(pwd)` resolves to the outer container's path, not the host path. Build context is empty or incorrect, causing silent failures in Docker builds.
+
+**Why it happens:**
+Self-hosted GitHub Actions runners are commonly deployed as Docker containers for isolation. DinD is the standard approach for running Docker builds within those containers. Developers follow DinD setup tutorials without considering that the CI runner shares a host with production services.
+
+**How to avoid:**
+Prefer Docker socket mounting (`-v /var/run/docker.sock:/var/run/docker.sock`) over true DinD. The Docker socket approach avoids `--privileged` mode and shares the host Docker daemon. Security tradeoff: any CI job with socket access can interact with all containers on the host. Mitigate by using rootless Docker or by running the self-hosted runner VM separately from the production stack (recommended: separate runner VM or use GitHub-hosted runners with GHCR for image caching).
+
+For volume mounts in socket-mounted CI: always use `DOCKER_HOST` and `--volumes-from` patterns that reference the runner container itself, or use `docker buildx build` with `--file` and explicit build context paths rather than relying on `$(pwd)` resolution.
+
+**Warning signs:**
+- GitHub Actions self-hosted runner configured with `--privileged` flag
+- Runner container and production containers on the same Docker network
+- CI job `docker build` completes but produces empty images (build context missing due to path resolution)
+- Production containers visible in `docker ps` from within a CI job (socket exposure to runner)
+
+**Phase to address:**
+CI/CD phase — define runner isolation boundaries before any CI pipeline is operational. Do not share the Docker socket between CI and production on the same host without explicit network isolation.
+
+---
+
+### Pitfall 12: CORS Wildcard Combined With Credentials Mode Breaks Browser Fetch
+
+**What goes wrong:**
+When adding CORS middleware to FastAPI, setting `allow_origins=["*"]` with `allow_credentials=True` is rejected by all browsers with `CORS error: The value of the 'Access-Control-Allow-Origin' header in the response must not be the wildcard '*' when the request's credentials mode is 'include'`. This silently breaks the Next.js dashboard and any browser-based API client that sends cookies or Authorization headers.
+
+The project will use Supabase Auth, which issues JWTs that the Next.js frontend sends via `Authorization: Bearer`. If `allow_credentials=True` is set (required for cookie-based SSE auth — see Pitfall 6), the CORS middleware must list explicit origins, not `*`.
+
+**Why it happens:**
+Tutorial examples show `allow_origins=["*"]` as a quick-start configuration. Developers add `allow_credentials=True` when enabling cookie auth without understanding the browser spec incompatibility between wildcard origins and credentials mode.
+
+**How to avoid:**
+Set `allow_origins` explicitly: `allow_origins=["http://localhost:3000", "https://yourdomain.com"]` and load from environment variables (`CORS_ALLOWED_ORIGINS` as a comma-separated list). Never use `allow_origins=["*"]` in production. In FastAPI:
+```python
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_allowed_origins,  # From env, never "*"
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+```
+
+**Warning signs:**
+- `allow_origins=["*"]` and `allow_credentials=True` present simultaneously in any FastAPI middleware configuration
+- Browser console shows `CORS error` after adding credentials to requests
+- Dashboard API calls work in Postman (no CORS) but fail in the browser
+
+**Phase to address:**
+API Security phase — CORS configuration must be verified with the browser at the same time credentials are added. Test in the browser, not just with curl or Postman.
 
 ---
 
@@ -232,13 +368,14 @@ Phase 3 (Alert/Escalation System) — design the `AlertNotification` table and I
 
 | Shortcut | Immediate Benefit | Long-term Cost | When Acceptable |
 |----------|-------------------|----------------|-----------------|
-| Modify existing components in-place during visual redesign | Fewer files to create | SSE rendering path breaks silently; no rollback point | Never — use parallel variants |
-| Pass full alert JSON directly to `pg_notify()` instead of INSERT-before-NOTIFY | Skip creating AlertNotification table | Silent payload truncation at 8KB; alert panel silently fails | Never |
-| Run analytics JSONB unnesting queries without benchmarking | Faster to ship analytics screens | Query degrades 10x as customer profiles grow; analytics page becomes unusable | Development only; always benchmark before shipping |
-| Share `selectedId` state between agent and manager views via single page component | Simpler state management | Cross-role state leakage; no path to add per-route auth gates | Never past Phase 1 |
-| Copy-paste SSE endpoint without `X-Accel-Buffering: no` header | Saves 2 lines | Events delayed or lost in Docker Compose nginx proxy; works in dev, breaks in staging | Never |
-| Disable `isAnimationActive` only after user reports chart flickering | Defer optimization | Every poll cycle re-animates all charts; manager dashboard feels broken | Development only; never in shipped version |
-| Add new asyncio.Queue subscriptions without bounded maxsize | Simpler code | Stale queues fill memory unboundedly; process needs restart after heavy browser tab usage | Never past Phase 1 |
+| Run full Supabase docker-compose unchanged | Zero config effort | 11 extra containers; analytics service causes OOM on 16GB host | Never — always strip to auth+kong minimum |
+| Use `SET` instead of `SET LOCAL` for RLS context | Save one word | Cross-user data leakage via connection pool; catastrophic in multi-tenant context | Never |
+| Apply JWT middleware globally with no exempt paths | Simpler code | Big-bang breakage of Langflow callbacks and Chatwoot webhooks on deploy | Never — always implement exempt list and permissive mode first |
+| JWT token in SSE URL query parameter | Simplest SSE auth workaround | Token in server logs, browser history, and proxy logs indefinitely | Development only; never in production |
+| Prometheus labels with conversation/user IDs | Fine-grained observability | Cardinality explosion; Prometheus OOM on 16GB host | Never — use route templates, not dynamic IDs |
+| Docker socket mount for CI on production host | Easy DinD without privileged mode | CI jobs can interact with all production containers | Only if runner is network-isolated from production; prefer separate host |
+| Alembic managing full database including `auth.*` | Single migration tool | Alembic autogenerate drops GoTrue-managed tables; two migration systems fight | Never — explicitly restrict Alembic to `public` schema |
+| GoTrue pointing at `latest` image tag | Always gets new features | GoTrue migration failure on unplanned upgrades; auth outage | Never — always pin version tags |
 
 ---
 
@@ -246,13 +383,14 @@ Phase 3 (Alert/Escalation System) — design the `AlertNotification` table and I
 
 | Integration | Common Mistake | Correct Approach |
 |-------------|----------------|------------------|
-| PostgresListener + new monitoring channels | Creating a second `PostgresListener` instance for team monitoring | Inject `app.state.pg_listener` into all new SSE routers; subscribe new channels on the singleton |
-| Recharts + polling hooks | Default animations re-trigger on every data refresh | Set `isAnimationActive={false}` on Bar/Line/Area in auto-refreshing charts |
-| nginx + new SSE endpoints | Missing `X-Accel-Buffering: no` on new SSE route handlers | Create a helper that wraps `EventSourceResponse` and always sets the header |
-| PostgreSQL NOTIFY + alert payloads | Passing full JSON alert payload directly to `pg_notify()` | Use INSERT-before-NOTIFY: store full payload in `AlertNotification`, NOTIFY carries only row ID |
-| Next.js App Router + SSE in route handlers | Next.js buffering the stream until the handler function returns | Return `ReadableStream` immediately; do not await before returning the `Response` |
-| Recharts + polling | New array reference on every poll causes re-render + re-animation | Deep-compare data before calling `setData`; skip update if data is unchanged |
-| Tailwind v4 + shadcn/ui CSS variables | Mixing `dark:` modifier classes with CSS-variable-based theming causes double application | Use CSS variables exclusively for theme values; remove `dark:` class modifiers from redesigned components |
+| GoTrue + Existing PostgreSQL | Running GoTrue with its own Postgres container (adding a second database) | Configure `GOTRUE_DB_DATABASE_URL` to use the existing aictx PostgreSQL instance; GoTrue creates `auth` schema on first start |
+| SQLAlchemy Async + RLS | `SET app.current_user_id` without `LOCAL` keyword | Use `SET LOCAL` inside `after_begin` event listener; context resets automatically on transaction end |
+| Alembic + GoTrue auth schema | `--autogenerate` detecting `auth.*` tables | Restrict Alembic to `public` schema in `env.py`; never auto-generate against the full database |
+| FastAPI + CORS + Credentials | `allow_origins=["*"]` with `allow_credentials=True` | Use explicit origin list from environment variable; `*` + credentials is rejected by all browsers |
+| EventSource + JWT | Authorization header in EventSource constructor | Use short-lived SSE tickets via `POST /auth/sse-ticket` or use `@microsoft/fetch-event-source` polyfill |
+| Traefik/Caddy + SSE | Default proxy buffering breaks real-time events | Disable buffering middleware; set `flush_interval -1` in Caddy; set `readTimeout=0` in Traefik |
+| Prometheus + FastAPI | Using resolved URL path as metric label | Use route template from `request.scope["route"].path`; never include dynamic IDs in labels |
+| GoTrue JWT + FastAPI | Fetching JWKS URL on every request in middleware | Cache JWKS key at startup; refresh only on signature verification failure |
 
 ---
 
@@ -260,11 +398,11 @@ Phase 3 (Alert/Escalation System) — design the `AlertNotification` table and I
 
 | Trap | Symptoms | Prevention | When It Breaks |
 |------|----------|------------|----------------|
-| JSONB `jsonb_array_elements` scan on `customer_profiles` | Analytics query takes >1s; grows linearly with profile count | Add GIN index; migrate to normalized `conversation_events` table | At >500 customer profiles |
-| Multiple uncoordinated polling intervals on manager view | 3-5 API calls fired simultaneously every few seconds | Stagger poll intervals; use shared polling context if multiple hooks need same data | Always visible; becomes user-noticeable at 4+ active hooks |
-| Unbounded `asyncio.Queue` for SSE subscribers | FastAPI process memory grows with browser tab opens/closes | Use `maxsize=50` queues; remove stale queues on `QueueFull` | At >50 browser sessions with reconnects |
-| `useConversationList` polling every 5s with full list response | Network bandwidth consumed even when conversation list is static | Add `ETag` or `If-Modified-Since` caching; respond `304 Not Modified` when list unchanged | At >200 conversations in the list |
-| Recharts SVG DOM with 30-day daily data (31 data points, 4 bar series = 124 SVG elements per chart) | Chart render lag on lower-end hardware | Disable animations; use `React.memo` on chart components | On hardware with <4 CPU cores |
+| Unbounded Prometheus time series from route labels | Prometheus memory >1GB; slow query response | Use route templates; never use IDs as labels | At >100 unique conversation IDs scraped |
+| JWKS fetch per request in JWT middleware | p99 latency spike of 50-200ms per request | Cache JWKS at startup; lazy refresh only on failure | At >10 concurrent users |
+| Full Supabase stack at idle on 16GB host | Swap usage >2GB; OOM kills on analytics container | Strip to auth+kong minimum; set Docker resource limits | At container start — immediate |
+| Loki high-cardinality labels (conversation_id as label) | Loki memory >2GB; log query timeouts | Use structural labels only; IDs in log message body | At >1,000 unique label values |
+| RLS policy with non-LEAKPROOF function in USING clause | Table scan on every query; 10-100x slowdown | Index RLS policy columns; use LEAKPROOF functions | At >10,000 rows in policy-protected tables |
 
 ---
 
@@ -272,10 +410,13 @@ Phase 3 (Alert/Escalation System) — design the `AlertNotification` table and I
 
 | Mistake | Risk | Prevention |
 |---------|------|------------|
-| Adding agent performance metrics to manager view without role check | Any user who clicks the manager toggle sees per-agent SLA data and performance rankings | Split into separate routes; add Nginx Basic Auth per route prefix (`/dashboard/manager`) once auth milestone arrives |
-| Alert escalation endpoint with no rate limiting | Fabricated alert floods (any process on internal network can spam the alert endpoint) | Rate limit alert creation endpoint: max 10 alerts per conversation per minute |
-| Conversation explorer API exposing full message content via search results | Customer PII (message content) returned in search result previews accessible to anyone who can call the endpoint | Truncate message content in list responses to 100 characters; full content only accessible per-conversation detail endpoint |
-| SSE stream for team monitoring visible without auth (mirrors current assist stream exposure) | Live agent workload data (active conversations, queue depth) exposed to unauthenticated callers | Add auth gate at nginx level before any manager-facing endpoint ships (consistent with v1.1 Pitfall 7 mitigation) |
+| JWT token in SSE URL query parameter | Token persists in nginx/proxy logs, browser history, referrer headers | Short-lived SSE ticket pattern via `POST /auth/sse-ticket` endpoint |
+| `SET` instead of `SET LOCAL` for RLS context | Cross-user data leakage through connection pool reuse | `SET LOCAL` always; enforced via `after_begin` event listener |
+| RLS without `FORCE ROW LEVEL SECURITY` | Table owner bypasses RLS silently; development always works, production fails | `ALTER TABLE ... FORCE ROW LEVEL SECURITY` on all protected tables |
+| Alembic running as superuser in production | Alembic migrations bypass RLS; no enforcement on schema changes | Separate `aictx_admin` role for migrations; `aictx_user` for app runtime |
+| GoTrue default credentials in `.env` (`ANON_KEY`, `SERVICE_ROLE_KEY` unchanged from example) | Any attacker with the known default keys has full database access | Regenerate all Supabase keys via `openssl rand -base64 32`; verify `.env` differs from `.env.example` |
+| Docker CI runner sharing host with production | CI job can `docker exec` into production containers | Separate runner VM; or use rootless Docker with namespace isolation |
+| `allow_origins=["*"]` with credentials | CORS policy bypass in some non-browser clients; browser blocks credentials | Explicit origin list from env; never wildcard in production |
 
 ---
 
@@ -283,28 +424,25 @@ Phase 3 (Alert/Escalation System) — design the `AlertNotification` table and I
 
 | Pitfall | User Impact | Better Approach |
 |---------|-------------|-----------------|
-| Showing "live" indicator on team monitoring when SSE is connected but data is 30s old | Managers trust stale agent status as current; mis-route conversations | Show timestamp of last update next to each live metric; distinguish "connected" from "recently updated" |
-| Conversation explorer with no pagination showing all 500 conversations | Manager view hangs on load; scroll performance degrades; filters feel slow | Implement virtual scrolling or cursor pagination from the first build; never fetch all conversations |
-| Alert panel that auto-dismisses alerts before manager reads them | Managers miss critical escalations; no audit trail | Alerts must persist until explicitly acknowledged; auto-dismiss only for informational notifications |
-| Analytics charts with no "no data" state for date ranges with zero conversations | Empty charts show no axes, no labels — manager assumes the chart is broken | Render zero-filled axes with a centered "No conversations in this period" message |
-| Redesigned agent workspace breaking the iframe embedding context (Chatwoot Dashboard App) | Agents who use the widget embedded in Chatwoot lose the postMessage integration | Preserve `useAssistStream` postMessage mode (`conversationId === undefined` path); verify iframe embedding after any layout change |
-| Adding chart loading skeletons that flash briefly even when data loads instantly | Visual noise makes dashboard feel slow | Use a minimum display time of 150ms for skeletons; suppress skeleton if data arrives within 100ms |
+| Auth token expiry during active agent session (default 1-hour JWT) | Agent assist panel goes blank mid-conversation when token expires; SSE stream silently drops | Use Supabase's automatic refresh token rotation; proactively refresh tokens in the Next.js client 5 minutes before expiry using `supabase.auth.onAuthStateChange` |
+| Login redirect loop when Supabase auth is down | Agents cannot access the platform; no error message, just endless redirect | Detect auth service unavailability (401 vs 503) and show explicit "Authentication service unavailable" message with retry |
+| RBAC role shown correctly in UI but not enforced by API | Managers see agent view; agents see manager data | RLS must enforce roles independently; UI role display is cosmetic — always verify with API-level tests |
+| No graceful degradation when JWT middleware rejects a valid token due to clock skew | API returns 401; user appears logged out despite valid session | Add 30-second clock skew tolerance in JWT `nbf`/`exp` validation; log skew detection for ops visibility |
 
 ---
 
 ## "Looks Done But Isn't" Checklist
 
-- [ ] **Team monitoring SSE endpoint:** SSE connection established — verify events arrive in real-time under Docker Compose (not just local dev), and `X-Accel-Buffering: no` header is present in the response
-- [ ] **Team monitoring SSE:** New channel subscribed — verify `app.state.pg_listener._queues` contains the new channel key (not a second listener instance)
-- [ ] **Analytics queries:** Query returns data — verify `EXPLAIN ANALYZE` shows no sequential scan on >500 rows; query completes in <200ms on representative data
-- [ ] **Conversation explorer:** Filters return correct results — verify in-flight request cancellation: type quickly in search, confirm only the last query's results are shown (no stale overwrites)
-- [ ] **Conversation explorer pagination:** List loads — verify the API never returns more than 50 rows without pagination parameters; confirm cursor pagination works on page 2+
-- [ ] **Alert system:** Alert created — verify full JSON payload is stored in `AlertNotification` table and NOTIFY payload is only the row ID (not full JSON)
-- [ ] **Alert system:** Alert appears in browser — verify payload is correctly read from `AlertNotification` table (not from NOTIFY payload directly)
-- [ ] **Visual redesign:** Component renders correctly — verify all 5 `useAssistStream` status states (idle, connecting, live, stale, degraded) render visually distinctly in the redesigned `AssistPanel`
-- [ ] **Visual redesign:** Iframe embedding preserved — verify `useAssistStream` postMessage mode still works by loading the widget in a Chatwoot Dashboard App iframe context
-- [ ] **Recharts polls:** Charts display correctly — verify no animation re-trigger every 30 seconds by watching the chart for 2 poll cycles; bars should not animate unless date range changes
-- [ ] **Route split:** Manager view accessible — verify `/dashboard/manager` route exists; verify `/dashboard/agent` route exists; verify navigating between routes does not carry over `selectedId` state
+- [ ] **RLS enabled:** Table has policies and `ENABLE ROW LEVEL SECURITY` — verify `ALTER TABLE ... FORCE ROW LEVEL SECURITY` also applied; verify policies tested specifically as `aictx_user` role (not superuser)
+- [ ] **JWT middleware deployed:** Returns 401 for invalid tokens — verify existing Langflow callbacks and Chatwoot webhooks still return 200 (exempt path list is active)
+- [ ] **SSE authentication:** SSE endpoint requires auth — verify JWT token is NOT in the URL query string (`grep -r "EventSource.*token=" widget/`)
+- [ ] **Alembic + GoTrue:** Database migrations run — verify Alembic's schema scan is restricted to `public`; run `alembic check` and confirm no `auth.*` table appears in migration output
+- [ ] **Supabase self-hosted:** `docker compose up` succeeds — verify total container count; verify `supabase-analytics` is removed or not running; verify `docker stats` shows idle RAM usage below 12GB
+- [ ] **Prometheus running:** Metrics visible in Grafana — verify `prometheus_http_request_duration_seconds` handler label values are route templates (e.g., `/api/v1/assist/{conversation_id}/stream`), not resolved paths
+- [ ] **CORS configured:** API calls succeed from browser — verify `allow_origins` does not contain `"*"` when `allow_credentials=True`; test from browser (not curl)
+- [ ] **TLS termination:** HTTPS works — verify SSE connections over HTTPS do not buffer; test with actual EventSource from browser, not curl
+- [ ] **GoTrue version pinned:** Auth container starts — verify docker-compose uses a version tag (not `latest`) for `supabase/auth`
+- [ ] **Role separation:** Three PostgreSQL roles created — verify Alembic connection uses `aictx_admin` URL; verify Procrastinate worker uses `aictx_service`; verify request handlers use `aictx_user`
 
 ---
 
@@ -312,12 +450,13 @@ Phase 3 (Alert/Escalation System) — design the `AlertNotification` table and I
 
 | Pitfall | Recovery Cost | Recovery Steps |
 |---------|---------------|----------------|
-| Second PostgresListener instance created for monitoring | MEDIUM | Remove the second listener; register new channels on `app.state.pg_listener`; restart FastAPI; verify `_queues` has both assist and monitoring channels |
-| Analytics query too slow for production data size | MEDIUM | Add GIN index with `CREATE INDEX CONCURRENTLY` (non-blocking); consider materialized view for 30-day aggregates; cache analytics response with 5-minute TTL in `kv_cache` |
-| Alert NOTIFY payloads silently truncated | HIGH | Stop alert NOTIFY dispatch immediately; add `AlertNotification` table via Alembic migration; rewrite alert service to use INSERT-before-NOTIFY; replay missed alerts from source data if available |
-| Stale SSE queues causing memory growth | MEDIUM | Deploy bounded queue change (`maxsize=50`); restart FastAPI process to clear accumulated queues; monitor queue sizes via `/api/v1/health` endpoint extension |
-| Recharts charts flickering every 30s | LOW | Add `isAnimationActive={false}` to all `<Bar>` components; add deep equality check in `useAnalytics` before `setData`; deploy without service disruption |
-| Agent workspace SSE broken by visual redesign | HIGH | Revert the specific component changes that broke SSE rendering; the -v2 parallel component approach prevents this if followed correctly |
+| Full Supabase stack OOM on production host | HIGH | Stop analytics+realtime+storage+imgproxy containers; add Docker resource limits; restart stack; monitor with `docker stats` |
+| RLS context leak via SET (not SET LOCAL) | HIGH | Deploy SET LOCAL fix immediately; audit connection pool for leaked contexts; force pool reconnect by restarting FastAPI; notify affected users of potential data exposure |
+| JWT middleware big-bang breakage | HIGH | Rollback middleware deploy; add exempt paths; enable `AUTH_REQUIRED=false` permissive mode; re-deploy; migrate callers incrementally |
+| Alembic drops GoTrue auth tables | CRITICAL | Restore from most recent database backup; pin GoTrue version before restart; add Alembic schema restriction before next migration; never run `--autogenerate` without review |
+| Prometheus cardinality explosion | MEDIUM | Stop Prometheus; clear TSDB storage (`rm -rf /prometheus/data`); fix label configuration; restart with correct route template labels; data loss acceptable (metrics are ephemeral) |
+| SSE token-in-URL logs exposure | MEDIUM | Invalidate all affected tokens (force logout all users); rotate JWT signing secret; implement SSE ticket pattern; purge log files containing tokens |
+| GoTrue migration failure on upgrade | HIGH | Pin to previous working version; restore `auth.*` schema from backup; test upgrade on copy of database before retrying; never upgrade GoTrue with zero downtime tolerance |
 
 ---
 
@@ -325,36 +464,42 @@ Phase 3 (Alert/Escalation System) — design the `AlertNotification` table and I
 
 | Pitfall | Prevention Phase | Verification |
 |---------|------------------|--------------|
-| Second PostgresListener breaks team monitoring | Phase 1 (Team Monitoring) | Test: new monitoring channel receives events via `app.state.pg_listener`; only one asyncpg connection in `pg_stat_activity` |
-| JSONB analytics query degrades at scale | Phase 2 (Historical Analytics) | EXPLAIN ANALYZE: no Seq Scan on customer_profiles; query time <200ms on 1000-row test dataset |
-| Polling hooks not cleaning up on unmount | Phase 1 (UI Foundation) and every phase | Test: mount/unmount conversation explorer component; assert no pending intervals in cleanup; no stale state updates after unmount |
-| Visual redesign breaks SSE rendering path | Phase 1 (UI Foundation) | E2E test: load agent workspace with SSE mock; assert DegradedBanner visible when status="degraded"; assert all 5 status states render |
-| Manager/agent state coupling via shared page component | Phase 1 (Navigation Architecture) | Test: navigate from agent to manager route; assert manager `selectedId` is null (not inherited from agent view) |
-| Missing X-Accel-Buffering on new SSE endpoints | Phase 1 (Team Monitoring) | Infrastructure test: all SSE route handlers respond with `X-Accel-Buffering: no` header (automated check in test_infrastructure.py) |
-| N+1 queries in conversation explorer | Phase 2 (Conversation Explorer) | Test: conversation explorer API with all filters active returns in <200ms; SQL query log shows single query |
-| Unbounded asyncio.Queue memory leak | Phase 1 (Team Monitoring) | Test: simulate 100 subscribe/unsubscribe cycles; assert `len(_queues[channel])` returns to 0 after all unsubscribes |
-| Recharts re-render on every poll | Phase 2 (Historical Analytics) | Test: render analytics component; trigger 3 poll cycles with identical data; assert chart component does not re-render (React Testing Library `renderCount`) |
-| Alert NOTIFY payload exceeds 8KB | Phase 3 (Alert/Escalation) | Test: create alert with 9KB description; assert `AlertNotification` row is created; assert NOTIFY payload is numeric string only |
+| Full Supabase container bloat | Auth Foundation | `docker compose ps` shows auth+kong+existing services only; `docker stats` idle RAM <12GB |
+| RLS SET vs SET LOCAL context leak | Auth/RLS phase | Integration test: two concurrent users via connection pool; verify no cross-user row access |
+| Alembic + GoTrue schema conflict | Auth Foundation (first migration) | `alembic check` shows no `auth.*` tables; GoTrue starts successfully; `alembic_version` and `auth.schema_migrations` both populated |
+| JWT middleware big-bang breakage | Auth Foundation (middleware rollout) | Chatwoot webhook returns 200 after middleware deploy; Langflow callback returns 200 |
+| SSE + JWT (EventSource header limitation) | Auth Foundation (SSE auth design) | No `?token=` in any EventSource URL in production build; SSE ticket endpoint responds in <50ms |
+| Prometheus cardinality explosion | Observability phase | `prometheus_http_requests_total` has <50 distinct handler label values after 1 week; Prometheus RAM <512MB |
+| Traefik/Caddy SSE buffering | Reverse Proxy/TLS phase | Canary test: single SSE endpoint through new proxy delivers events individually within 1s of NOTIFY |
+| Docker CI on production host | CI/CD phase | CI runner container cannot `docker exec` into production containers; verified by failed exec attempt in CI pipeline |
+| CORS + credentials wildcard | API Security phase | Browser (not curl) successfully calls API with `Authorization` header; no CORS console errors |
+| GoTrue upgrade migration failure | Each GoTrue version bump | Upgrade tested on database copy; `auth.schema_migrations` matches expected version before production deploy |
 
 ---
 
 ## Sources
 
-- Direct codebase analysis: `fastapi/services/pg_notify.py`, `fastapi/services/sse_hub.py`, `fastapi/routers/assist.py`, `fastapi/routers/analytics.py`, `widget/hooks/useAssistStream.ts`, `widget/hooks/useAnalytics.ts`, `widget/hooks/useConversationList.ts`, `widget/components/ManagerAnalytics.tsx`, `widget/app/dashboard/page.tsx`
-- [Postgres LISTEN/NOTIFY Does Not Scale — recall.ai](https://www.recall.ai/blog/postgres-listen-notify-does-not-scale)
-- [Postgres LISTEN/NOTIFY Does Not Scale — Hacker News discussion](https://news.ycombinator.com/item?id=44490510)
-- [Real-time updates from postgres using notify/listen and SSE — tom.catshoek.dev](https://tom.catshoek.dev/posts/postgres-sse/)
-- [Surviving SSE Behind Nginx Proxy Manager — Medium](https://medium.com/@dsherwin/surviving-sse-behind-nginx-proxy-manager-npm-a-real-world-deep-dive-69c5a6e8b8e5)
-- [Fixing Slow SSE Streaming in Next.js and Vercel — Medium, January 2026](https://medium.com/@oyetoketoby80/fixing-slow-sse-server-sent-events-streaming-in-next-js-and-vercel-99f42fbdb996)
-- [Setting up nginx to work with EventSource — Shane's blog](https://technicallyshane.com/2020/10/24/nginx-eventsource.html)
-- [Recharts is slow with large data — GitHub Issue #1146](https://github.com/recharts/recharts/issues/1146)
-- [Recharts Performance Guide — Official Docs](https://recharts.github.io/en-US/guide/performance/)
-- [5mins of Postgres E3: JSONB TOAST performance cliff — pganalyze](https://pganalyze.com/blog/5mins-postgres-jsonb-toast)
-- [Memory Leaks in React & Next.js: What Nobody Tells You — Medium, January 2026](https://medium.com/@essaadani.yo/memory-leaks-in-react-next-js-what-nobody-tells-you-91c72b53d84d)
-- [UX Strategies for Real-Time Dashboards — Smashing Magazine, 2025](https://www.smashingmagazine.com/2025/09/ux-strategies-real-time-dashboards/)
-- [Handling Breaking Changes in a Design System — zeroheight](https://zeroheight.com/blog/handling-breaking-changes-in-a-design-system-without-causing-chaos/)
-- [Tailwind CSS v4 Dark Mode Migration Issues — tailwindlabs Discussion #16517](https://github.com/tailwindlabs/tailwindcss/discussions/16517)
+- [Supabase Self-Hosting with Docker — Official Docs](https://supabase.com/docs/guides/self-hosting/docker)
+- [Supabase self-hosted resource usage community discussion — GitHub orgs/supabase/discussions/26159](https://github.com/orgs/supabase/discussions/26159)
+- [Supabase self-hosting: what's working (and what's not) — GitHub orgs/supabase/discussions/39820](https://github.com/orgs/supabase/discussions/39820)
+- [supabase/auth (GoTrue) GitHub repository — container dependencies documented](https://github.com/supabase/auth)
+- [Supabase Auth Architecture — Official Docs](https://supabase.com/docs/guides/auth/architecture)
+- [Common Postgres Row-Level-Security footguns — bytebase.com](https://www.bytebase.com/blog/postgres-row-level-security-footguns/)
+- [Postgres RLS Implementation Guide — permit.io](https://www.permit.io/blog/postgres-rls-implementation-guide)
+- [Using Row-Level Security In SQLAlchemy — atlasgo.io](https://atlasgo.io/guides/orms/sqlalchemy/row-level-security)
+- [PgBouncer transaction pooling + SET LOCAL requirement — pgbouncer.org](https://www.pgbouncer.org/features.html)
+- [PostgreSQL Connection Pooling PgBouncer pitfalls — scalegrid.io](https://scalegrid.io/blog/postgresql-connection-pooling-part-2-pgbouncer/)
+- [How to Configure Server-Sent Events Through Nginx — oneuptime.com, 2025](https://oneuptime.com/blog/post/2025-12-16-server-sent-events-nginx/view)
+- [Traefik SSE proxying community issues — traefik.io forum](https://community.traefik.io/t/help-with-proxying-a-server-sent-event/25812)
+- [Caddy flush_interval for SSE — caddy.community](https://caddy.community/t/server-sent-events-buffering-with-reverse_proxy/11722)
+- [How to manage high cardinality metrics in Prometheus — Grafana Labs](https://grafana.com/blog/2022/10/20/how-to-manage-high-cardinality-metrics-in-prometheus-and-kubernetes/)
+- [Optimize Loki Label Cardinality — oneuptime.com, 2026](https://oneuptime.com/blog/post/2026-01-21-loki-label-cardinality/view)
+- [GitHub Actions self-hosted runner Docker pitfalls — warpbuild.com](https://www.warpbuild.com/blog/self-hosting-github-actions)
+- [FastAPI CORS documentation — fastapi.tiangolo.com](https://fastapi.tiangolo.com/tutorial/cors/)
+- [Supabase self-hosted upgrade complexity (PostgreSQL 15 to 17) — GitHub orgs/supabase/discussions/36903](https://github.com/orgs/supabase/discussions/36903)
+- [IAM Solutions Compared: Ory Kratos, Keycloak, Auth0, Supabase — LeanCode](https://leancode.co/blog/identity-management-solutions-part-2-the-choice)
+- Direct codebase analysis: `fastapi/services/pg_notify.py`, `fastapi/routers/assist.py`, `fastapi/tasks/`, `docker-compose.yml`, `nginx/`, `fastapi/alembic/`
 
 ---
-*Pitfalls research for: AI Context Platform v1.3 — Modern SaaS UI/UX redesign, conversation explorer, team monitoring, historical analytics, alert/escalation system*
-*Researched: 2026-03-16*
+*Pitfalls research for: AI Context Platform v2.0 — Enterprise Foundation (Supabase Auth, RLS, Observability, API Security, CI/CD, TLS)*
+*Researched: 2026-03-17*
