@@ -1,87 +1,94 @@
-# Requirements: AI Context v1.3 — UI/UX Redesign
+# Requirements: AI Context — v2.0 Enterprise Foundation
 
-**Defined:** 2026-03-16
+**Defined:** 2026-03-17
 **Core Value:** An agent handling any conversation instantly knows who the customer is, what they feel, and what to do next — regardless of which omnichannel platform they use.
 
-## v1.3 Requirements
+## v2.0 Requirements
 
-Requirements for milestone v1.3. Each maps to roadmap phases.
+Requirements for enterprise foundation. Each maps to roadmap phases.
 
-### Navigation & Design Foundation
+### Authentication
 
-- [x] **NAV-01**: Dashboard uses App Router nested routes (`/dashboard` for agent, `/dashboard/manager/*` for manager) instead of view-mode toggle
-- [x] **NAV-02**: Design token system defines spacing, typography, color palette, and border radius tokens used consistently across all components
+- [ ] **AUTH-01**: User can sign up with email and password
+- [ ] **AUTH-02**: User can log in with email and password
+- [ ] **AUTH-03**: User can log out (JWT session destroyed)
+- [ ] **AUTH-04**: User session persists across browser refresh via refresh tokens
+- [ ] **AUTH-05**: User can reset password via email link
+- [ ] **AUTH-06**: User can log in via magic link (passwordless)
+- [ ] **AUTH-07**: User can enable MFA/TOTP on their account
+- [ ] **AUTH-08**: User can log in via OAuth provider (Google, GitHub)
 
-### Manager KPI & Analytics
+### Auth UI
 
-- [x] **MKPI-01**: Manager sees KPI summary strip showing today's conversation volume, frustrated count, and negative+frustrated percentage
-- [x] **MKPI-02**: Volume trend chart upgraded to professional quality with consistent color system, tooltips, and responsive sizing
-- [x] **MKPI-03**: Sentiment distribution chart upgraded to professional quality matching volume chart style
-- [x] **MKPI-04**: AI-extracted top issues leaderboard shows most common issue categories ranked by frequency
+- [ ] **AUTHUI-01**: Login page with email/password form matching design system
+- [ ] **AUTHUI-02**: Sign-up page with email/password registration
+- [ ] **AUTHUI-03**: Password reset request page
+- [ ] **AUTHUI-04**: MFA/TOTP enrollment and verification screen
+- [ ] **AUTHUI-05**: OAuth provider buttons (Google, GitHub) on login page
 
-### Manager Conversation Intelligence
+### Authorization
 
-- [x] **MCONV-01**: Manager can click any conversation to see full AI analysis: emotion journey arc, intent, issue category, key facts, conversation summary, and message thread
-- [x] **MCONV-02**: Frustration escalation feed shows conversations with frustrated sentiment or escalating trend, sorted by intensity, with click-through to drill-down
+- [ ] **RBAC-01**: JWT contains user role claim (agent, manager, admin) via custom access token hook
+- [ ] **RBAC-02**: FastAPI middleware validates Supabase JWT on all protected endpoints
+- [ ] **RBAC-03**: Manager API endpoints reject non-manager/admin JWTs with 403
+- [ ] **RBAC-04**: Next.js middleware redirects unauthenticated users to login page
+- [ ] **RBAC-05**: Next.js middleware restricts /dashboard/manager/* to manager/admin roles
+- [ ] **RBAC-06**: Webhook and Langflow callback endpoints exempt from JWT (existing HMAC/Bearer)
+- [ ] **RBAC-07**: SSE streaming endpoint authenticated via Supabase cookie (EventSource limitation)
 
-### Agent Workspace
+### Infrastructure Security
 
-- [x] **AGENT-01**: All agent workspace components use consistent design tokens (spacing, typography, colors) matching Modern SaaS aesthetic
-- [x] **AGENT-02**: Sentiment badge displays intensity bar (0-1) and trend direction arrow (improving/stable/escalating)
-- [x] **AGENT-03**: Suggested responses show tone label (empathetic/professional/casual) and copy-to-clipboard button
-- [x] **AGENT-04**: Next best actions display priority-based visual treatment (high=prominent, medium=standard, low=muted)
-- [x] **AGENT-05**: Conversation list rows show sentiment trend chip (improving/stable/escalating arrow)
-- [x] **AGENT-06**: Persistent connection status indicator in assist panel header (Live/Stale/Degraded)
-- [x] **AGENT-07**: All views have descriptive empty states with icon and guidance text
-- [x] **AGENT-08**: All async-loaded components have proper skeleton loading states (no spinners or blank spaces)
+- [ ] **INFRA-01**: Traefik replaces Nginx as reverse proxy with equivalent routing
+- [ ] **INFRA-02**: Auto-TLS via Let's Encrypt (ACME) with certificate auto-renewal
+- [ ] **INFRA-03**: Security headers (CSP, HSTS, X-Frame-Options, X-Content-Type-Options) on all responses
+- [ ] **INFRA-04**: CORS middleware with explicit origin allowlist in FastAPI
+- [ ] **INFRA-05**: X-Request-ID propagated across all log entries for correlation
 
-## Phase 22 Requirements — Pipeline Hardening
+### Observability
 
-Requirements for Phase 22 (hardening phase). Pins quick-task 5 bugfixes with automated tests.
+- [ ] **OBS-01**: FastAPI structured JSON logging via structlog
+- [ ] **OBS-02**: Loki + Alloy log aggregation for all Docker containers
+- [ ] **OBS-03**: Grafana dashboard for log search and filtering
 
-### Webhook Pipeline
+### CI/CD
 
-- [x] **PIPE-01**: Webhook adapter accepts both epoch float and ISO 8601 string in `created_at` — with test coverage
-- [x] **PIPE-02**: HMAC verifier accepts requests with no signature headers (backwards-compatible with Chatwoot < v4.6) — with test coverage
-- [x] **PIPE-03**: Langflow client uses `x-api-key` header (not `Authorization: Bearer`) for API calls — with test coverage
-- [x] **PIPE-04**: Langflow client `_normalize_keys` recursively lowercases dict keys and coerces enum values — with test coverage
-- [x] **PIPE-05**: Langflow client `_coerce_enum` handles compound values like `"negative/frustrated"` — with test coverage
-- [x] **PIPE-06**: Langflow client aliases `"summary"` key to `"conversation_summary"` in assist response — with test coverage
+- [ ] **CICD-01**: GitHub Actions: lint + type-check + test on pull request
+- [ ] **CICD-02**: GitHub Actions: Docker image build + push to GHCR on merge
 
-### SSE Hub
+### API Improvements
 
-- [x] **SSE-01**: SSE hub replays last response on initial connection from `kv_cache` (existing, verified passing)
-- [x] **SSE-02**: SSE hub falls back to `assist_notification` table when `kv_cache` TTL has expired — with test coverage
-- [x] **SSE-03**: SSE hub skips error/close payloads during fallback replay — with test coverage
+- [ ] **API-01**: Pydantic BaseSettings validates all required env vars at startup (fail-fast)
+- [ ] **API-02**: Cursor-based pagination on /api/v1/conversations endpoint
+- [ ] **API-03**: Standardized error response envelope with error codes on all endpoints
 
-### Dashboard Refresh
+### Design Polish
 
-- [x] **DASH-01**: `POST /api/v1/assist/{conversation_id}/refresh` returns 202, dispatches `generate_assist` with correct int contact_id — with test coverage
-- [x] **DASH-02**: `useAssistStream` auto-triggers POST /refresh after 10s startup timeout with no data — with test coverage
-- [x] **DASH-03**: `useAssistStream` exposes `refresh()` callback and `AssistPanel` renders refresh button for appropriate states — with test coverage
+- [ ] **DESIGN-01**: Dashboard typography switched to clean, readable font optimized for extended agent work sessions
 
-### Infrastructure
-
-- [x] **INFRA-01**: `chatwoot` and `chatwoot-sidekiq` Docker Compose services use identical image versions — with infrastructure test
-
-## Future Requirements
+## v2.1 Requirements
 
 Deferred to future release. Tracked but not in current roadmap.
 
-### Manager Analytics (v1.3.x)
+### Security Hardening
 
-- **MKPI-05**: Sentiment intensity by channel shows average intensity (0-1) per channel
-- **MKPI-06**: Customer tier distribution chart with sentiment correlation (New/Returning/VIP)
+- **RLS-01**: PostgreSQL Row Level Security policies per table
+- **RLS-02**: Three-role PostgreSQL separation (admin/service/user)
+- **RLS-03**: Organization_id tenant isolation via RLS
+- **RATE-01**: Rate limiting per endpoint via Traefik middleware
+- **BACKUP-01**: WAL-G automated PostgreSQL backup with PITR
+- **BACKUP-02**: Documented restore procedure and runbook
 
-### Conversation Explorer (v1.4)
+### Observability
 
-- **MCONV-03**: Conversation explorer with searchable/filterable list (channel + sentiment + date range filters)
-- **MCONV-04**: Conversation list supports URL-persisted filter state for shareable views
+- **METRICS-01**: Prometheus metrics + Grafana dashboards (request rate, error rate, p95)
+- **ERROR-01**: GlitchTip error tracking (Sentry-compatible)
+- **SCAN-01**: Trivy container vulnerability scanning in CI
 
-### Agent Identity (v2.0)
+### Accessibility
 
-- **ATEAM-01**: Real-time agent status / availability board
-- **ATEAM-02**: Per-agent performance metrics (reply time, volume, CSAT)
+- **A11Y-01**: WCAG 2.1 AA compliance audit
+- **A11Y-02**: Keyboard navigation enhancements
+- **A11Y-03**: Screen reader testing
 
 ## Out of Scope
 
@@ -89,14 +96,16 @@ Explicitly excluded. Documented to prevent scope creep.
 
 | Feature | Reason |
 |---------|--------|
-| CSAT / customer satisfaction surveys | No post-conversation survey infrastructure exists — separate milestone |
-| SLA breach alerts and timers | No SLA configuration system — separate product milestone |
-| Customizable widget layout (drag-and-drop) | High complexity, zero value until core data proven — v2+ consideration |
-| Export to CSV/PDF reports | No auth system for export security — self-hosted operators can query PG directly |
-| Push notifications (email, Slack, webhook) | Requires notification delivery infrastructure — separate milestone |
-| Custom date range picker | 7d/30d covers 95% of operational monitoring — future enhancement |
-| Real-time WebSocket metrics | 30s polling sufficient for self-hosted single-tenant |
-| Dark mode / theme toggle | Not requested — can add incrementally later |
+| Full Supabase stack (Kong, PostgREST, Realtime, Storage) | 11+ containers, 4GB+ RAM — GoTrue only sufficient |
+| Kong API Gateway | Duplicates Traefik, adds 280MB RAM + own PostgreSQL |
+| Sentry self-hosted | 15+ containers, 32GB RAM — GlitchTip is lighter alternative (v2.1) |
+| ELK stack (Elasticsearch) | 1-4GB RAM — Loki achieves same at 200MB |
+| SAML SSO | Requires Authentik/Keycloak, high complexity |
+| WebAuthn/passkeys | Defer until enterprise customers request |
+| SMS MFA | Twilio cost + GDPR complexity; TOTP is stronger and free |
+| Account lockout | Not built into GoTrue; rate limiting covers same protection |
+| Multi-tenancy at auth layer | Requires RLS first (v2.1) |
+| Kubernetes | Docker Compose sufficient for self-hosted |
 
 ## Traceability
 
@@ -104,41 +113,46 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| NAV-01 | Phase 18 | Complete |
-| NAV-02 | Phase 18 | Complete |
-| MKPI-01 | Phase 19 | Complete |
-| MKPI-02 | Phase 19 | Complete |
-| MKPI-03 | Phase 19 | Complete |
-| MKPI-04 | Phase 19 | Complete |
-| MCONV-01 | Phase 19 | Complete |
-| MCONV-02 | Phase 19 | Complete |
-| AGENT-01 | Phase 20 | Complete |
-| AGENT-02 | Phase 20 | Complete |
-| AGENT-03 | Phase 20 | Complete |
-| AGENT-04 | Phase 20 | Complete |
-| AGENT-05 | Phase 20 | Complete |
-| AGENT-06 | Phase 20 | Complete |
-| AGENT-07 | Phase 20 | Complete |
-| AGENT-08 | Phase 20 | Complete |
-| PIPE-01 | Phase 22 | Planned |
-| PIPE-02 | Phase 22 | Planned |
-| PIPE-03 | Phase 22 | Planned |
-| PIPE-04 | Phase 22 | Planned |
-| PIPE-05 | Phase 22 | Planned |
-| PIPE-06 | Phase 22 | Planned |
-| SSE-01 | Phase 22 | Planned |
-| SSE-02 | Phase 22 | Planned |
-| SSE-03 | Phase 22 | Planned |
-| DASH-01 | Phase 22 | Planned |
-| DASH-02 | Phase 22 | Planned |
-| DASH-03 | Phase 22 | Planned |
-| INFRA-01 | Phase 22 | Planned |
+| AUTH-01 | — | Pending |
+| AUTH-02 | — | Pending |
+| AUTH-03 | — | Pending |
+| AUTH-04 | — | Pending |
+| AUTH-05 | — | Pending |
+| AUTH-06 | — | Pending |
+| AUTH-07 | — | Pending |
+| AUTH-08 | — | Pending |
+| AUTHUI-01 | — | Pending |
+| AUTHUI-02 | — | Pending |
+| AUTHUI-03 | — | Pending |
+| AUTHUI-04 | — | Pending |
+| AUTHUI-05 | — | Pending |
+| RBAC-01 | — | Pending |
+| RBAC-02 | — | Pending |
+| RBAC-03 | — | Pending |
+| RBAC-04 | — | Pending |
+| RBAC-05 | — | Pending |
+| RBAC-06 | — | Pending |
+| RBAC-07 | — | Pending |
+| INFRA-01 | — | Pending |
+| INFRA-02 | — | Pending |
+| INFRA-03 | — | Pending |
+| INFRA-04 | — | Pending |
+| INFRA-05 | — | Pending |
+| OBS-01 | — | Pending |
+| OBS-02 | — | Pending |
+| OBS-03 | — | Pending |
+| CICD-01 | — | Pending |
+| CICD-02 | — | Pending |
+| API-01 | — | Pending |
+| API-02 | — | Pending |
+| API-03 | — | Pending |
+| DESIGN-01 | — | Pending |
 
 **Coverage:**
-- v1.3 requirements: 16 total — all complete
-- Phase 22 requirements: 13 total — all planned
-- Unmapped: 0
+- v2.0 requirements: 34 total
+- Mapped to phases: 0
+- Unmapped: 34
 
 ---
-*Requirements defined: 2026-03-16*
-*Last updated: 2026-03-17 after Phase 22 planning*
+*Requirements defined: 2026-03-17*
+*Last updated: 2026-03-17 after initial definition*
