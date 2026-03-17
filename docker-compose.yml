@@ -50,7 +50,7 @@ services:
     restart: unless-stopped
 
   chatwoot-sidekiq:
-    image: chatwoot/chatwoot:v4.4.0-ce
+    image: chatwoot/chatwoot:v4.11.2-ce
     env_file: chatwoot.env
     command: bundle exec sidekiq -C config/sidekiq.yml
     depends_on:
@@ -71,6 +71,8 @@ services:
   langflow:
     image: langflowai/langflow:1.8.0
     env_file: langflow.env
+    ports:
+      - "7860:7860"
     depends_on:
       postgres:
         condition: service_healthy
