@@ -190,9 +190,11 @@ export function useAssistStream(conversationId?: string | null): UseAssistStream
       dispatch({ type: "SSE_CLOSED" });
     });
 
-    // 10s startup timeout — if no data received, transition to degraded
+    // 10s startup timeout — if no data received, auto-trigger refresh then degrade
     timeoutId = setTimeout(() => {
       if (!cancelled) {
+        // Auto-trigger a fresh analysis for conversations with no cached data
+        fetch(`/api/v1/assist/${currentConversationId}/refresh`, { method: "POST" }).catch(() => {});
         dispatch({ type: "STARTUP_TIMEOUT" });
       }
     }, 10000);
