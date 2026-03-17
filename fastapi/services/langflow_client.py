@@ -55,17 +55,20 @@ async def run_extraction_flow(conversation_text: str) -> ExtractionResult:
         api_key = os.environ.get("LANGFLOW_API_KEY", "")
 
         url = f"{api_url}/api/v1/run/{flow_id}"
-        headers = {"Authorization": f"Bearer {api_key}"}
+        headers = {"x-api-key": api_key}
         payload = {"input_value": conversation_text}
 
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=60.0) as client:
             response = await client.post(url, json=payload, headers=headers)
             response.raise_for_status()
 
         data = response.json()
         output_text: str = data["outputs"][0]["outputs"][0]["results"]["message"]["text"]
 
-        return ExtractionResult.model_validate_json(output_text)
+        cleaned = _extract_json(output_text)
+        parsed = json.loads(cleaned)
+        normalized = _normalize_keys(parsed)
+        return ExtractionResult.model_validate(normalized)
 
     ollama_url = os.environ.get("OLLAMA_EXTRACTION_URL")
     if ollama_url:
@@ -118,7 +121,7 @@ async def _run_via_langflow(
     api_key = os.environ.get("LANGFLOW_API_KEY", "")
 
     url = f"{api_url}/api/v1/run/{flow_id}"
-    headers = {"Authorization": f"Bearer {api_key}"}
+    headers = {"x-api-key": api_key}
 
     payload = {
         "input_value": json.dumps({
@@ -134,14 +137,71 @@ async def _run_via_langflow(
         })
     }
 
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=60.0) as client:
         response = await client.post(url, json=payload, headers=headers)
         response.raise_for_status()
 
     data = response.json()
     output_text: str = data["outputs"][0]["outputs"][0]["results"]["message"]["text"]
 
-    return AssistResponse.model_validate_json(output_text)
+    # Langflow flows may return markdown-fenced JSON with uppercase keys
+    cleaned = _extract_json(output_text)
+    parsed = json.loads(cleaned)
+    normalized = _normalize_keys(parsed)
+    # Langflow may use "summary" instead of "conversation_summary"
+    if "summary" in normalized and "conversation_summary" not in normalized:
+        normalized["conversation_summary"] = normalized.pop("summary")
+    return AssistResponse.model_validate(normalized)
+
+
+_VALID_VALUES: dict[str, set[str]] = {
+    "label": {"positive", "neutral", "negative", "frustrated"},
+    "trend": {"escalating", "stable", "improving"},
+    "tone": {"empathetic", "professional", "casual"},
+    "priority": {"high", "medium", "low"},
+}
+
+_FALLBACK: dict[str, str] = {
+    "label": "neutral",
+    "trend": "stable",
+    "tone": "professional",
+    "priority": "medium",
+}
+
+
+def _coerce_enum(field: str, value: str) -> str:
+    """Coerce an LLM-generated string to the closest valid enum value."""
+    valid = _VALID_VALUES.get(field)
+    if valid is None:
+        return value
+    lowered = value.lower().strip()
+    # Exact match
+    if lowered in valid:
+        return lowered
+    # Compound values like "negative/frustrated" — take first valid part
+    for part in lowered.replace("/", ",").split(","):
+        part = part.strip()
+        if part in valid:
+            return part
+    # Partial match — check if any valid value is contained in the string
+    for v in valid:
+        if v in lowered:
+            return v
+    return _FALLBACK.get(field, lowered)
+
+
+def _normalize_keys(obj: Any, _parent_key: str = "") -> Any:
+    """Recursively lowercase dict keys and coerce enum-field string values."""
+    if isinstance(obj, dict):
+        return {
+            k.lower(): _normalize_keys(v, _parent_key=k.lower())
+            for k, v in obj.items()
+        }
+    if isinstance(obj, list):
+        return [_normalize_keys(item, _parent_key=_parent_key) for item in obj]
+    if isinstance(obj, str) and _parent_key in _VALID_VALUES:
+        return _coerce_enum(_parent_key, obj)
+    return obj
 
 
 def _extract_json(text: str) -> str:
