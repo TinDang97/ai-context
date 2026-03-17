@@ -51,9 +51,15 @@ An agent handling any conversation instantly knows who the customer is, what the
 - ✓ INFRA-01..04: Redis config removed, zero redis/celery imports, TTL cleanup task — v1.2
 - ✓ VALID-01..03: Full test suite + live curl validation confirms zero Redis dependency — v1.2
 
+- ✓ NAV-01..02: App Router route split + design token system — v1.3
+- ✓ MKPI-01..04, MCONV-01..02: Manager analytics KPI strip, charts, drill-down, escalation feed — v1.3
+- ✓ AGENT-01..08: Agent workspace visual polish with design tokens — v1.3
+- ✓ LLM-01..06: Local Phi-4-mini extraction via Ollama with Gemini fallback — v1.3
+- ✓ PIPE-01..06, SSE-01..03, DASH-01..03, INFRA-01: Langflow integration hardening with 35+ regression tests — v1.3
+
 ### Active
 
-(Defining requirements for v1.3 — UI/UX Redesign)
+(No active milestone — run /gsd:new-milestone)
 
 ### Out of Scope
 
@@ -67,27 +73,28 @@ An agent handling any conversation instantly knows who the customer is, what the
 
 ## Context
 
-Shipped v1.2 Redis Elimination with ~11.8K LOC Python (fastapi/) + Next.js dashboard.
+Shipped v1.3 UI/UX Redesign with ~13.8K LOC Python (fastapi/) + ~6.7K LOC TypeScript (widget/).
 
 **Tech stack:**
 - **Backend (aictx):** FastAPI + Procrastinate (async task queue, single worker) + PostgreSQL (sole data store)
 - **Frontend:** Next.js 15 (App Router, standalone Docker build) + shadcn/ui + Tailwind CSS + Recharts
-- **AI:** Gemini 2.5 Flash (extraction, voice transcription) + Claude Sonnet 4.6 (agent assist)
+- **AI:** Gemini 2.5 Flash (extraction, voice transcription) + Langflow (assist pipeline) + Ollama/Phi-4-mini (local extraction fallback)
 - **Infrastructure:** Docker Compose, Nginx reverse proxy, Langflow (webhook-triggered analysis flows), Alembic (migrations)
 - **Pub/Sub:** PostgreSQL LISTEN/NOTIFY via asyncpg + PostgresListener singleton
 - **Caching:** PostgreSQL UNLOGGED tables (kv_cache, conversation_buffer, webhook_dedup, etc.)
 - **Observability:** Langfuse tracing (optional)
 - **CRM:** Twenty CRM (REST API integration)
 
-**v1.2 shipped:**
-- All Redis data stores replaced by PostgreSQL UNLOGGED tables
-- Redis pub/sub replaced by PostgreSQL LISTEN/NOTIFY for SSE streaming
-- Celery replaced by Procrastinate (PostgreSQL-native async task queue)
-- Single Procrastinate worker replaces 3 Celery workers
-- Periodic TTL cleanup for all UNLOGGED tables
-- Redis service retained only for Chatwoot (third-party dependency)
+**v1.3 shipped:**
+- App Router route split with manager sidebar and design token system
+- Manager analytics: KPI strip, volume/sentiment charts, conversation drill-down, escalation feed
+- Agent workspace redesign with sentiment intensity bars, trend arrows, copy-to-clipboard
+- Local Phi-4-mini extraction via Ollama (zero-cost) with automatic Gemini fallback
+- Langflow assist integration: x-api-key auth, response normalization, SSE replay + fallback
+- Dashboard refresh button with auto-trigger for unanalyzed conversations
+- 35+ new regression tests pinning pipeline fixes
 
-**Known tech debt (3 items carried from v1.1):**
+**Known tech debt:**
 See MILESTONES.md for per-milestone breakdown.
 
 ## Constraints
@@ -126,20 +133,16 @@ See MILESTONES.md for per-milestone breakdown.
 | Manual retry_count over RetryStrategy | Preserves dead-letter store control at exact retry boundary | ✓ Good — consistent error handling across all tasks |
 | psycopg (not asyncpg) for Procrastinate | Procrastinate 3.x requires psycopg3; asyncpg used separately for LISTEN/NOTIFY | ✓ Good — clean separation of concerns |
 | Redis retained for Chatwoot | Third-party dependency; outside aictx scope | — Pending — remove when Chatwoot migrates off Redis |
+| App Router route split (agent/manager) | Dedicated routes replace view-mode toggle | ✓ Good — clean separation, no state leaks |
+| Design token system (CSS variables) | Consistent spacing/typography/color across components | ✓ Good — eliminated hard-coded values |
+| Ollama/Phi-4-mini for local extraction | Zero-cost extraction with grammar-constrained JSON output | ✓ Good — Gemini fallback on validation error |
+| Langflow x-api-key auth + response normalization | Production Langflow returns uppercase/compound values | ✓ Good — _coerce_enum handles all variants |
+| SSE replay from assist_notification table | kv_cache TTL expires, notification table is persistent | ✓ Good — users always see last analysis |
+| Auto-trigger refresh on 10s timeout | Opening unanalyzed conversation auto-kicks Langflow | ✓ Good — zero manual intervention needed |
 
-## Current Milestone: v1.3 UI/UX Redesign
+## Latest Milestone: v1.3 UI/UX Redesign (SHIPPED 2026-03-17)
 
-**Goal:** Transform the dashboard from a basic functional UI into a professional Modern SaaS command center for both agents and managers, with deep conversation analysis and team oversight capabilities.
-
-**Target features:**
-- Manager command center: team overview, conversation explorer, trends dashboard, alerts & escalations
-- Agent workspace visual polish: unified professional look matching Modern SaaS aesthetic (Linear/Vercel style)
-- Conversation drill-down: full AI analysis per conversation (sentiment arc, topics, resolution, customer satisfaction)
-- Aggregate intelligence: trends across all conversations — top issues, sentiment patterns, volume, resolution rates
-- Live SSE-powered updates for active monitoring + historical dashboards for trend analysis
-- Leverage existing Gemini-extracted data in PostgreSQL (no new AI analysis passes)
-
-**Scope strategy:** Focused milestone (3-5 phases) — ship fast, all 4 manager screens + agent polish
+Delivered professional Modern SaaS dashboard with manager analytics, agent workspace polish, local LLM extraction, and Langflow integration hardening. 5 phases, 12 plans, 20.5K LOC.
 
 ---
-*Last updated: 2026-03-16 after v1.3 milestone started*
+*Last updated: 2026-03-17 after v1.3 milestone shipped*
