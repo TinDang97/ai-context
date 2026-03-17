@@ -114,7 +114,7 @@ async def _run_assist(
         await conn.execute("SELECT pg_notify($1, $2)", channel, str(row_id))
 
         logger.info(
-            "generate_assist: notified conversation %s contact %d (row_id=%s)",
+            "generate_assist: notified conversation %s contact %s (row_id=%s)",
             conversation_id,
             contact_id,
             row_id,
@@ -131,12 +131,13 @@ async def _run_assist(
 
         if retry_count < _MAX_RETRIES:
             # Retry with 2s backoff via manual defer_async
-            await generate_assist.defer_async(
+            await generate_assist.configure(
+                schedule_in={"seconds": 2},
+            ).defer_async(
                 conversation_id=conversation_id,
                 contact_id=contact_id,
                 trace_id=trace_id,
                 retry_count=retry_count + 1,
-                schedule_in={"seconds": 2},
             )
             return
 
