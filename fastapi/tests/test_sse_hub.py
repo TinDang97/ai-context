@@ -259,3 +259,39 @@ async def test_sse_accepts_string_id(sse_db):
 
     # Verify channel uses underscore
     mock_listener.subscribe.assert_awaited_once_with("assist_twilio-abc123")
+
+
+# ---------------------------------------------------------------------------
+# test_sse_yields_error_event
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_sse_yields_error_event(sse_db):
+    """Queue receives row_id for error payload — generator yields assist_error (not assist_update) and terminates."""
+    from db.models import AssistNotification
+
+    error_payload = json.dumps({"type": "error", "message": "Assist temporarily unavailable"})
+    notif = AssistNotification(conversation_id="1", payload=error_payload)
+    sse_db.add(notif)
+    await sse_db.commit()
+    await sse_db.refresh(notif)
+
+    queue: asyncio.Queue = asyncio.Queue()
+    mock_listener = _make_mock_listener(queue)
+    await queue.put(str(notif.id))
+
+    gen = assist_event_generator("1", mock_listener, sse_db)
+
+    # Collect all events — generator should terminate after the error event
+    events = []
+    async with asyncio.timeout(2.0):
+        async for event in gen:
+            events.append(event)
+
+    assert len(events) == 1
+    # Must be assist_error — NOT assist_update
+    assert events[0].event == "assist_error"
+    parsed = json.loads(events[0].data)
+    assert parsed["type"] == "error"
+    assert parsed["message"] == "Assist temporarily unavailable"

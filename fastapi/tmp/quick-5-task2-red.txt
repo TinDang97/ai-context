@@ -1,0 +1,6 @@
+test(quick-5): add failing test for SSE error event routing
+
+- Add test_sse_yields_error_event to test_sse_hub.py
+- Test asserts error payload yields event="assist_error" and generator terminates
+- Currently fails (RED) because SSE hub emits all non-close payloads as assist_update
+author: Tin Dang
