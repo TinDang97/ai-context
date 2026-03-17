@@ -62,14 +62,32 @@ async def assist_event_generator(
     )
 
     try:
-        # Replay last cached response on connect (initial or reconnect) — read from pg_cache
+        # Replay last response on connect — try kv_cache first, fall back to assist_notification
         if session is not None:
             cache_key = f"assist:last:{conversation_id}"
             cached = await cache_get(session, cache_key)
+            if cached is None:
+                # kv_cache expired — fall back to latest assist_notification row
+                from sqlalchemy import select  # noqa: PLC0415
+                result = await session.execute(
+                    select(AssistNotification.payload)
+                    .where(AssistNotification.conversation_id == str(conversation_id))
+                    .order_by(AssistNotification.id.desc())
+                    .limit(1)
+                )
+                row = result.scalar_one_or_none()
+                if row is not None:
+                    # Only replay non-error/non-close payloads
+                    try:
+                        parsed_check = json.loads(row)
+                        if parsed_check.get("type") not in ("error", "close"):
+                            cached = row
+                    except (json.JSONDecodeError, ValueError):
+                        pass
             if cached is not None:
                 event_id = str(int(time.time() * 1000))
                 logger.debug(
-                    "assist_event_generator: replaying cached response for conversation %s",
+                    "assist_event_generator: replaying response for conversation %s",
                     conversation_id,
                 )
                 yield ServerSentEvent(data=cached, event="assist_update", id=event_id)
