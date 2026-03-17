@@ -163,4 +163,4 @@ Plans:
 | 19. Manager Analytics + Conversation Intelligence | v1.3 | 3/3 | Complete | 2026-03-16 |
 | 20. Agent Workspace Polish | v1.3 | 3/3 | Complete | 2026-03-16 |
 | 21. Local LLM Extraction | — | 2/2 | Complete | 2026-03-16 |
-| 22. Pipeline Hardening + Test Coverage | — | 0/2 | Planning | — |
+| 22. Pipeline Hardening + Test Coverage | 1/2 | In Progress|  | — |

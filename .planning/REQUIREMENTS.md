@@ -57,8 +57,8 @@ Requirements for Phase 22 (hardening phase). Pins quick-task 5 bugfixes with aut
 ### Dashboard Refresh
 
 - [ ] **DASH-01**: `POST /api/v1/assist/{conversation_id}/refresh` returns 202, dispatches `generate_assist` with correct int contact_id — with test coverage
-- [ ] **DASH-02**: `useAssistStream` auto-triggers POST /refresh after 10s startup timeout with no data — with test coverage
-- [ ] **DASH-03**: `useAssistStream` exposes `refresh()` callback and `AssistPanel` renders refresh button for appropriate states — with test coverage
+- [x] **DASH-02**: `useAssistStream` auto-triggers POST /refresh after 10s startup timeout with no data — with test coverage
+- [x] **DASH-03**: `useAssistStream` exposes `refresh()` callback and `AssistPanel` renders refresh button for appropriate states — with test coverage
 
 ### Infrastructure
 
