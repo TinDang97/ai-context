@@ -268,9 +268,77 @@ def test_langflow_assist_mode_set(monkeypatch):
 
 
 def test_langflow_assist_mode_unset(monkeypatch):
-    """LANGFLOW_ASSIST_FLOW_ID unset -> ASSIST_MODE == 'anthropic'."""
+    """LANGFLOW_ASSIST_FLOW_ID unset -> ASSIST_MODE == 'gemini'."""
     monkeypatch.delenv("LANGFLOW_ASSIST_FLOW_ID", raising=False)
     import importlib
     import services.langflow_client as lc
     importlib.reload(lc)
-    assert lc.ASSIST_MODE == "anthropic"
+    assert lc.ASSIST_MODE == "gemini"
+
+
+# ---------------------------------------------------------------------------
+# Refresh endpoint tests
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_refresh_returns_202_with_meta(db_session):
+    """POST /api/v1/assist/7/refresh with ConversationMeta: returns 202, contact_id=42 (int)."""
+    from db.models import ConversationMeta
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    db_session.add(ConversationMeta(
+        conversation_id="7",
+        contact_id="42",
+        channel="email",
+    ))
+    await db_session.commit()
+
+    mock_generate = MagicMock()
+    mock_generate.defer_async = AsyncMock()
+
+    with patch("routers.assist.generate_assist", mock_generate):
+        with patch("routers.assist.get_async_session") as mock_session_ctx:
+            mock_session_ctx.return_value.__aenter__ = AsyncMock(return_value=db_session)
+            mock_session_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
+
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+                response = await ac.post("/api/v1/assist/7/refresh")
+
+    assert response.status_code == 202
+
+    mock_generate.defer_async.assert_awaited_once()
+    call_kwargs = mock_generate.defer_async.call_args.kwargs
+    assert call_kwargs["conversation_id"] == "7"
+    assert call_kwargs["contact_id"] == 42  # Must be int, not string "42"
+    assert isinstance(call_kwargs["contact_id"], int), (
+        f"contact_id must be int, got {type(call_kwargs['contact_id'])}"
+    )
+
+
+@pytest.mark.asyncio
+async def test_refresh_returns_202_no_meta_fallback(db_session):
+    """POST /api/v1/assist/7/refresh with no ConversationMeta: returns 202, contact_id=0 (int)."""
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    # No ConversationMeta inserted — fallback to contact_id=0
+    mock_generate = MagicMock()
+    mock_generate.defer_async = AsyncMock()
+
+    with patch("routers.assist.generate_assist", mock_generate):
+        with patch("routers.assist.get_async_session") as mock_session_ctx:
+            mock_session_ctx.return_value.__aenter__ = AsyncMock(return_value=db_session)
+            mock_session_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
+
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+                response = await ac.post("/api/v1/assist/7/refresh")
+
+    assert response.status_code == 202
+
+    mock_generate.defer_async.assert_awaited_once()
+    call_kwargs = mock_generate.defer_async.call_args.kwargs
+    assert call_kwargs["conversation_id"] == "7"
+    assert call_kwargs["contact_id"] == 0  # Must be int zero, not string "0"
+    assert isinstance(call_kwargs["contact_id"], int), (
+        f"contact_id must be int zero, got {type(call_kwargs['contact_id'])}: {call_kwargs['contact_id']!r}"
+    )

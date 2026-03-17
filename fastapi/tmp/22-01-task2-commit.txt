@@ -1,0 +1,17 @@
+fix(22-01): fix contact_id type in refresh_assist + add SSE fallback and refresh endpoint tests
+
+Production fix:
+- routers/assist.py line 117: change contact_id from string "0" to int 0, and
+  meta.contact_id to int(meta.contact_id) — matches generate_assist task signature
+  (contact_id: int). Prevents type mismatch when Procrastinate serializes job args.
+
+New tests:
+- test_sse_hub.py: add three new kv_cache fallback tests —
+  test_sse_replays_from_notification_when_cache_expired: fallback to AssistNotification
+  when no KvCache row exists, yields assist_update event
+  test_sse_fallback_skips_error_notification: error payload in fallback → 0 events
+  test_sse_fallback_skips_close_notification: close payload in fallback → 0 events
+- test_assist_router.py: add test_refresh_returns_202_with_meta (contact_id=42 int) and
+  test_refresh_returns_202_no_meta_fallback (contact_id=0 int) for POST /refresh endpoint
+
+author: Tin Dang

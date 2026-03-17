@@ -114,7 +114,7 @@ async def refresh_assist(conversation_id: str) -> Response:
 
     async with get_async_session() as session:
         meta = await session.get(ConversationMeta, conversation_id)
-        contact_id = meta.contact_id if meta and meta.contact_id else "0"
+        contact_id = int(meta.contact_id) if meta and meta.contact_id else 0
 
     await generate_assist.defer_async(
         conversation_id=conversation_id,

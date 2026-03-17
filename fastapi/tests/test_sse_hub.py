@@ -333,3 +333,94 @@ async def test_sse_yields_error_event(sse_db):
     parsed = json.loads(events[0].data)
     assert parsed["type"] == "error"
     assert parsed["message"] == "Assist temporarily unavailable"
+
+
+# ---------------------------------------------------------------------------
+# test_sse_replays_from_notification_when_cache_expired
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_sse_replays_from_notification_when_cache_expired(sse_db):
+    """kv_cache expired (no KvCache row) — fallback to AssistNotification replay."""
+    from db.models import AssistNotification
+
+    valid_payload = json.dumps({
+        "sentiment": {"label": "positive", "intensity": 0.7, "trend": "improving"},
+        "suggested_responses": [],
+        "next_best_actions": [],
+        "conversation_summary": ["Customer resolved their issue."],
+    })
+
+    # Insert AssistNotification for conversation "50" — no KvCache row (simulates expired cache)
+    notif = AssistNotification(conversation_id="50", payload=valid_payload)
+    sse_db.add(notif)
+    await sse_db.commit()
+    await sse_db.refresh(notif)
+
+    queue: asyncio.Queue = asyncio.Queue()
+    mock_listener = _make_mock_listener(queue)
+
+    gen = assist_event_generator("50", mock_listener, sse_db)
+    events = await _drain_generator(gen, max_events=1, timeout=2.0)
+
+    assert len(events) == 1
+    assert events[0].event == "assist_update"
+    parsed = json.loads(events[0].data)
+    assert parsed["sentiment"]["label"] == "positive"
+
+
+# ---------------------------------------------------------------------------
+# test_sse_fallback_skips_error_notification
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_sse_fallback_skips_error_notification(sse_db):
+    """kv_cache expired, AssistNotification has error payload — skip replay, yield 0 events."""
+    from db.models import AssistNotification
+
+    # Error payload in notification — must NOT be replayed during fallback
+    error_payload = json.dumps({"type": "error", "message": "fail"})
+    notif = AssistNotification(conversation_id="51", payload=error_payload)
+    sse_db.add(notif)
+    await sse_db.commit()
+
+    queue: asyncio.Queue = asyncio.Queue()
+    mock_listener = _make_mock_listener(queue)
+
+    gen = assist_event_generator("51", mock_listener, sse_db)
+    # Short timeout — skip error payload means no replay event
+    events = await _drain_generator(gen, max_events=1, timeout=0.15)
+
+    assert len(events) == 0, (
+        f"Expected 0 events (error payload skipped in fallback), got {len(events)}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# test_sse_fallback_skips_close_notification
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_sse_fallback_skips_close_notification(sse_db):
+    """kv_cache expired, AssistNotification has close payload — skip replay, yield 0 events."""
+    from db.models import AssistNotification
+
+    # Close payload in notification — must NOT be replayed during fallback
+    close_payload = json.dumps({"type": "close", "reason": "done"})
+    notif = AssistNotification(conversation_id="52", payload=close_payload)
+    sse_db.add(notif)
+    await sse_db.commit()
+
+    queue: asyncio.Queue = asyncio.Queue()
+    mock_listener = _make_mock_listener(queue)
+
+    gen = assist_event_generator("52", mock_listener, sse_db)
+    # Short timeout — skip close payload means no replay event
+    events = await _drain_generator(gen, max_events=1, timeout=0.15)
+
+    assert len(events) == 0, (
+        f"Expected 0 events (close payload skipped in fallback), got {len(events)}"
+    )
