@@ -1,0 +1,14 @@
+test(22-01): add langflow client, webhook ISO, hmac no-header, and sidekiq parity tests
+
+- Create fastapi/tests/test_langflow_client.py with 25 tests covering
+  _coerce_enum (exact/compound/case-insensitive/partial/fallback/unknown),
+  _normalize_keys (nested dicts, list recursion, non-dict passthrough),
+  _run_via_langflow x-api-key header assertion, and summary->conversation_summary alias
+- Extend test_webhook_adapter.py: TestISOTimestampParsing with Z suffix, +00:00
+  offset, and invalid timestamp ValueError tests (Chatwoot v4.11+ ISO 8601 fix)
+- Extend test_hmac_verifier.py: TestNoSignatureHeaders.test_no_headers_accepted_without_verification
+  pins backwards-compat behavior (older Chatwoot without signature headers)
+- Extend test_langflow_hardening.py: test_chatwoot_sidekiq_image_version_parity
+  verifies chatwoot and chatwoot-sidekiq docker-compose services use identical image tags
+
+author: Tin Dang

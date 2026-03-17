@@ -152,3 +152,26 @@ class TestTimingSafety:
         assert "compare_digest" in source, (
             "Must use hmac.compare_digest for timing-safe comparison"
         )
+
+
+class TestNoSignatureHeaders:
+    """Backwards compatibility: requests without signature headers must be accepted."""
+
+    @pytest.mark.asyncio
+    async def test_no_headers_accepted_without_verification(self):
+        """verify_chatwoot_signature with both headers None returns raw body (no HTTPException)."""
+        from unittest.mock import AsyncMock, MagicMock
+
+        request = MagicMock()
+        request.body = AsyncMock(return_value=TEST_BODY)
+
+        # Both headers are None (older Chatwoot without signature support)
+        result = await verify_chatwoot_signature(
+            request=request,
+            x_chatwoot_signature=None,
+            x_chatwoot_timestamp=None,
+        )
+
+        # Must return raw body without raising HTTPException
+        assert result == TEST_BODY
+        assert isinstance(result, bytes)

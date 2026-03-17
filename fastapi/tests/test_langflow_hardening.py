@@ -160,3 +160,30 @@ def test_nginx_does_not_route_to_langflow():
         "Langflow must only be accessible via the internal Docker network, "
         "never through the public Nginx gateway"
     )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Chatwoot / Sidekiq version parity tests
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def test_chatwoot_sidekiq_image_version_parity():
+    """chatwoot and chatwoot-sidekiq services in docker-compose.yml must use identical image tags.
+
+    Running different Chatwoot versions between the web and sidekiq services
+    causes job schema mismatches and silent data corruption.
+    """
+    compose = _load_compose()
+    services = compose.get("services", {})
+
+    chatwoot_image = services.get("chatwoot", {}).get("image", "")
+    sidekiq_image = services.get("chatwoot-sidekiq", {}).get("image", "")
+
+    assert chatwoot_image, "chatwoot service must have an 'image' key in docker-compose.yml"
+    assert sidekiq_image, "chatwoot-sidekiq service must have an 'image' key in docker-compose.yml"
+
+    assert chatwoot_image == sidekiq_image, (
+        f"chatwoot and chatwoot-sidekiq must use identical image tags to avoid "
+        f"job schema mismatches. Got: chatwoot='{chatwoot_image}', "
+        f"chatwoot-sidekiq='{sidekiq_image}'"
+    )

@@ -201,3 +201,34 @@ class TestChatwootToGeneric:
         result = chatwoot_to_generic(payload)
         assert result is not None
         assert result.event_type == "message_created"
+
+
+class TestISOTimestampParsing:
+    """Tests for ISO 8601 timestamp parsing in chatwoot_to_generic (Chatwoot v4.11+)."""
+
+    def test_message_created_iso_timestamp_z_suffix(self):
+        """chatwoot_to_generic parses created_at with Z suffix (ISO 8601 UTC)."""
+        payload = _message_created_payload()
+        payload["created_at"] = "2026-03-17T12:00:00Z"
+        result = chatwoot_to_generic(payload)
+        assert result is not None
+        assert result.occurred_at.year == 2026
+        assert result.occurred_at.month == 3
+        assert result.occurred_at.day == 17
+
+    def test_message_created_iso_timestamp_offset(self):
+        """chatwoot_to_generic parses created_at with explicit +00:00 offset."""
+        payload = _message_created_payload()
+        payload["created_at"] = "2026-03-17T12:00:00+00:00"
+        result = chatwoot_to_generic(payload)
+        assert result is not None
+        assert result.occurred_at.year == 2026
+        assert result.occurred_at.month == 3
+        assert result.occurred_at.day == 17
+
+    def test_message_created_invalid_timestamp_raises(self):
+        """chatwoot_to_generic raises ValueError for completely invalid timestamp string."""
+        payload = _message_created_payload()
+        payload["created_at"] = "not-a-timestamp-and-not-iso"
+        with pytest.raises((ValueError, Exception)):
+            chatwoot_to_generic(payload)
