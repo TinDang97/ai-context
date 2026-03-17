@@ -31,10 +31,14 @@ def chatwoot_to_generic(payload: dict) -> GenericWebhookEvent | None:
     event = payload.get("event", "")
     event_id = str(payload.get("id", ""))
 
-    # Derive occurred_at from created_at epoch or fall back to now
-    created_at_epoch = payload.get("created_at")
-    if created_at_epoch is not None:
-        occurred_at = datetime.fromtimestamp(float(created_at_epoch), tz=timezone.utc)
+    # Derive occurred_at from created_at (epoch float or ISO string) or fall back to now
+    created_at_raw = payload.get("created_at")
+    if created_at_raw is not None:
+        try:
+            occurred_at = datetime.fromtimestamp(float(created_at_raw), tz=timezone.utc)
+        except (ValueError, TypeError):
+            # Chatwoot v4.11+ sends ISO 8601 strings instead of epoch floats
+            occurred_at = datetime.fromisoformat(str(created_at_raw).replace("Z", "+00:00"))
     else:
         occurred_at = datetime.now(tz=timezone.utc)
 
