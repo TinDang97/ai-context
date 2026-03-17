@@ -41,28 +41,28 @@ Requirements for Phase 22 (hardening phase). Pins quick-task 5 bugfixes with aut
 
 ### Webhook Pipeline
 
-- [ ] **PIPE-01**: Webhook adapter accepts both epoch float and ISO 8601 string in `created_at` — with test coverage
-- [ ] **PIPE-02**: HMAC verifier accepts requests with no signature headers (backwards-compatible with Chatwoot < v4.6) — with test coverage
-- [ ] **PIPE-03**: Langflow client uses `x-api-key` header (not `Authorization: Bearer`) for API calls — with test coverage
-- [ ] **PIPE-04**: Langflow client `_normalize_keys` recursively lowercases dict keys and coerces enum values — with test coverage
-- [ ] **PIPE-05**: Langflow client `_coerce_enum` handles compound values like `"negative/frustrated"` — with test coverage
-- [ ] **PIPE-06**: Langflow client aliases `"summary"` key to `"conversation_summary"` in assist response — with test coverage
+- [x] **PIPE-01**: Webhook adapter accepts both epoch float and ISO 8601 string in `created_at` — with test coverage
+- [x] **PIPE-02**: HMAC verifier accepts requests with no signature headers (backwards-compatible with Chatwoot < v4.6) — with test coverage
+- [x] **PIPE-03**: Langflow client uses `x-api-key` header (not `Authorization: Bearer`) for API calls — with test coverage
+- [x] **PIPE-04**: Langflow client `_normalize_keys` recursively lowercases dict keys and coerces enum values — with test coverage
+- [x] **PIPE-05**: Langflow client `_coerce_enum` handles compound values like `"negative/frustrated"` — with test coverage
+- [x] **PIPE-06**: Langflow client aliases `"summary"` key to `"conversation_summary"` in assist response — with test coverage
 
 ### SSE Hub
 
-- [ ] **SSE-01**: SSE hub replays last response on initial connection from `kv_cache` (existing, verified passing)
-- [ ] **SSE-02**: SSE hub falls back to `assist_notification` table when `kv_cache` TTL has expired — with test coverage
-- [ ] **SSE-03**: SSE hub skips error/close payloads during fallback replay — with test coverage
+- [x] **SSE-01**: SSE hub replays last response on initial connection from `kv_cache` (existing, verified passing)
+- [x] **SSE-02**: SSE hub falls back to `assist_notification` table when `kv_cache` TTL has expired — with test coverage
+- [x] **SSE-03**: SSE hub skips error/close payloads during fallback replay — with test coverage
 
 ### Dashboard Refresh
 
-- [ ] **DASH-01**: `POST /api/v1/assist/{conversation_id}/refresh` returns 202, dispatches `generate_assist` with correct int contact_id — with test coverage
+- [x] **DASH-01**: `POST /api/v1/assist/{conversation_id}/refresh` returns 202, dispatches `generate_assist` with correct int contact_id — with test coverage
 - [x] **DASH-02**: `useAssistStream` auto-triggers POST /refresh after 10s startup timeout with no data — with test coverage
 - [x] **DASH-03**: `useAssistStream` exposes `refresh()` callback and `AssistPanel` renders refresh button for appropriate states — with test coverage
 
 ### Infrastructure
 
-- [ ] **INFRA-01**: `chatwoot` and `chatwoot-sidekiq` Docker Compose services use identical image versions — with infrastructure test
+- [x] **INFRA-01**: `chatwoot` and `chatwoot-sidekiq` Docker Compose services use identical image versions — with infrastructure test
 
 ## Future Requirements
 

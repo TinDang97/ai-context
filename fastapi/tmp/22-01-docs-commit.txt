@@ -1,0 +1,11 @@
+docs(22-01): complete backend unit tests plan — pipeline fixes + contact_id type fix
+
+- Create .planning/phases/22-.../22-01-SUMMARY.md: 25 new tests, contact_id int fix,
+  kv_cache fallback tests, ISO timestamp tests, HMAC no-header test, sidekiq parity test
+- Update .planning/STATE.md: advance to completed_plans=12, record decisions
+- Update .planning/ROADMAP.md: phase 22 marked Complete (2/2 plans with summaries)
+- Update .planning/REQUIREMENTS.md: mark PIPE-01 through PIPE-06, SSE-01 through SSE-03,
+  DASH-01, INFRA-01 as complete (11 requirements)
+- Append pre-existing test failures to deferred-items.md (tasks/ingest.py + tasks/langflow.py)
+
+author: Tin Dang
