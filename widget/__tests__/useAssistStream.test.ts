@@ -321,4 +321,75 @@ describe("useAssistStream", () => {
 
     expect(es.closeCalled).toBe(true);
   });
+
+  it("auto-triggers POST /refresh after 10s timeout with no data", async () => {
+    const { result: _result } = renderHook(() => useAssistStream());
+
+    await act(async () => {
+      simulateAppContext(42);
+    });
+
+    // Let context card fetch settle
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
+    const callsAfterSetup = fetchMock.mock.calls.length;
+
+    await act(async () => {
+      vi.advanceTimersByTime(10000);
+    });
+
+    const refreshCalls = fetchMock.mock.calls
+      .slice(callsAfterSetup)
+      .filter(
+        (call: unknown[]) =>
+          typeof call[0] === "string" && call[0].includes("/refresh")
+      );
+
+    expect(refreshCalls.length).toBe(1);
+    expect(refreshCalls[0][1]).toMatchObject({ method: "POST" });
+  });
+
+  it("refresh() calls POST /refresh for active conversation", async () => {
+    const { result } = renderHook(() => useAssistStream());
+
+    await act(async () => {
+      simulateAppContext(42);
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
+    const callsBefore = fetchMock.mock.calls.length;
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+
+    const postCalls = fetchMock.mock.calls
+      .slice(callsBefore)
+      .filter((call: unknown[]) => (call[1] as RequestInit)?.method === "POST");
+
+    expect(postCalls.length).toBe(1);
+    expect(postCalls[0][0]).toBe("/api/v1/assist/42/refresh");
+  });
+
+  it("refresh() does nothing when no conversationId", async () => {
+    const { result } = renderHook(() => useAssistStream());
+
+    // Do NOT call simulateAppContext — conversationId stays null
+
+    const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
+    const callsBefore = fetchMock.mock.calls.length;
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+
+    expect(fetchMock.mock.calls.length).toBe(callsBefore);
+  });
 });
