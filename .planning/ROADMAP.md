@@ -121,6 +121,23 @@ Plans:
 - [ ] 21-01-PLAN.md — Local extractor service: Ollama AsyncClient with structured output, Gemini fallback, unit tests (LLM-01, LLM-04, LLM-06)
 - [ ] 21-02-PLAN.md — Integration: three-way EXTRACTION_MODE dispatch, Ollama Docker service, env config (LLM-02, LLM-03, LLM-05, LLM-06)
 
+### Phase 22: Real-time Langflow assist dashboard with live webhook sync
+**Goal**: Every bugfix deployed during quick-task 5 is pinned by automated tests; the contact_id type mismatch in refresh_assist is fixed; full pipeline from webhook to SSE to dashboard has comprehensive regression coverage
+**Depends on**: Phase 21
+**Requirements**: PIPE-01, PIPE-02, PIPE-03, PIPE-04, PIPE-05, PIPE-06, SSE-01, SSE-02, SSE-03, DASH-01, DASH-02, DASH-03, INFRA-01
+**Success Criteria** (what must be TRUE):
+  1. ISO 8601 timestamps (Z suffix and +00:00 offset) from Chatwoot v4.11+ are parsed correctly by webhook adapter, with test coverage
+  2. Langflow client sends x-api-key header, normalizes uppercase keys, coerces compound enum values, and aliases "summary" to "conversation_summary" — all with test coverage
+  3. SSE hub replays from AssistNotification when kv_cache TTL expires, and skips error/close payloads during fallback — with test coverage
+  4. POST /refresh endpoint returns 202, dispatches generate_assist with int contact_id (not string), and works both with and without ConversationMeta
+  5. Frontend useAssistStream hook auto-triggers POST /refresh at 10s timeout and exposes refresh() callback — with test coverage
+  6. AssistPanel shows refresh button for live/stale/degraded states and hides it for idle/connecting — with test coverage
+  7. Docker Compose chatwoot and chatwoot-sidekiq services use identical image versions — with infrastructure test
+**Plans**: 2 plans
+Plans:
+- [ ] 22-01-PLAN.md — Backend tests: webhook adapter ISO timestamps, HMAC no-header, langflow client normalization, SSE fallback, refresh endpoint + contact_id fix, infra version parity (PIPE-01 through PIPE-06, SSE-01 through SSE-03, DASH-01, INFRA-01)
+- [ ] 22-02-PLAN.md — Frontend tests: useAssistStream auto-trigger + refresh callback, AssistPanel refresh button visibility and click (DASH-02, DASH-03)
+
 ## Progress
 
 | Phase | Milestone | Plans Complete | Status | Completed |
@@ -142,7 +159,8 @@ Plans:
 | 15. Pub/Sub Migration | v1.2 | 2/2 | Complete | 2026-03-14 |
 | 16. Task Queue Migration | v1.2 | 2/2 | Complete | 2026-03-14 |
 | 17. Cleanup + Validation | v1.2 | 2/2 | Complete | 2026-03-14 |
-| 18. Navigation + Design Foundation | 2/2 | Complete    | 2026-03-16 | - |
-| 19. Manager Analytics + Conversation Intelligence | 3/3 | Complete    | 2026-03-16 | - |
-| 20. Agent Workspace Polish | 3/3 | Complete    | 2026-03-16 | - |
-| 21. Local LLM Extraction | 2/2 | Complete    | 2026-03-16 | - |
+| 18. Navigation + Design Foundation | v1.3 | 2/2 | Complete | 2026-03-16 |
+| 19. Manager Analytics + Conversation Intelligence | v1.3 | 3/3 | Complete | 2026-03-16 |
+| 20. Agent Workspace Polish | v1.3 | 3/3 | Complete | 2026-03-16 |
+| 21. Local LLM Extraction | — | 2/2 | Complete | 2026-03-16 |
+| 22. Pipeline Hardening + Test Coverage | — | 0/2 | Planning | — |
