@@ -1,0 +1,9 @@
+docs(quick-5): complete plan — fix AI assist temporarily unavailable
+
+Three cascading root causes fixed:
+1. Sync Gemini API calls now use await client.aio.models.generate_content
+2. SSE hub routes error payloads to assist_error event type (not assist_update)
+3. Frontend listens for assist_error and transitions to degraded status
+
+24 backend tests pass; TypeScript type check clean (no new errors).
+author: Tin Dang
