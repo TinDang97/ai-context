@@ -62,8 +62,8 @@ async def assist_event_generator(
     )
 
     try:
-        # Replay last cached response if client is reconnecting — read from pg_cache
-        if last_event_id is not None and session is not None:
+        # Replay last cached response on connect (initial or reconnect) — read from pg_cache
+        if session is not None:
             cache_key = f"assist:last:{conversation_id}"
             cached = await cache_get(session, cache_key)
             if cached is not None:

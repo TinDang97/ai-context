@@ -3,8 +3,9 @@
 Tests verify:
 - Generator yields assist_update events from PostgresListener queue
 - Cleanup (unsubscribe) on client disconnect (CancelledError)
-- Replay of last cached response when Last-Event-ID header is present (reads from kv_cache)
-- No replay when Last-Event-ID present but no cached data
+- Replay of last cached response on initial connection (reads from kv_cache)
+- Replay also works on reconnect with Last-Event-ID
+- No replay when no cached data exists
 - Generator exits cleanly on close event from queue
 - String conversation_id is accepted (channel is assist_{string_id})
 """
@@ -133,6 +134,43 @@ async def test_sse_cleanup_on_disconnect(sse_db):
 
 
 # ---------------------------------------------------------------------------
+# test_sse_replays_on_initial_connect (from kv_cache)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_sse_replays_on_initial_connect(sse_db):
+    """kv_cache has assist:last:{id} — initial connection (no Last-Event-ID) yields replay event."""
+    from db.models import KvCache
+
+    cached_payload = json.dumps({
+        "sentiment": {"label": "positive", "intensity": 0.8, "trend": "stable"},
+        "suggested_responses": [],
+        "next_best_actions": [],
+        "conversation_summary": ["Happy customer."],
+    })
+
+    sse_db.add(KvCache(
+        key="assist:last:37",
+        value=cached_payload,
+        expires_at=None,
+    ))
+    await sse_db.commit()
+
+    queue: asyncio.Queue = asyncio.Queue()
+    mock_listener = _make_mock_listener(queue)
+
+    # No last_event_id — initial connection
+    gen = assist_event_generator("37", mock_listener, sse_db)
+    events = await _drain_generator(gen, max_events=1)
+
+    assert len(events) == 1
+    assert events[0].event == "assist_update"
+    parsed = json.loads(events[0].data)
+    assert parsed["sentiment"]["label"] == "positive"
+
+
+# ---------------------------------------------------------------------------
 # test_sse_replays_on_reconnect (from kv_cache)
 # ---------------------------------------------------------------------------
 
@@ -177,13 +215,13 @@ async def test_sse_replays_on_reconnect(sse_db):
 
 @pytest.mark.asyncio
 async def test_sse_no_replay_without_cache(sse_db):
-    """Last-Event-ID present but no cached data — no replay event, generator waits for queue."""
+    """No cached data — no replay event, generator waits for queue."""
     # No data set at assist:last:99 in kv_cache
 
     queue: asyncio.Queue = asyncio.Queue()
     mock_listener = _make_mock_listener(queue)
 
-    gen = assist_event_generator("99", mock_listener, sse_db, last_event_id="stale-event-id")
+    gen = assist_event_generator("99", mock_listener, sse_db)
 
     # Drain with tiny timeout — should get no events since no cache and no queue entries
     events = await _drain_generator(gen, max_events=1, timeout=0.15)
