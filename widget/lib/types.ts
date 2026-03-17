@@ -47,6 +47,7 @@ export type AssistAction =
   | { type: "SET_CONVERSATION"; payload: string }
   | { type: "SET_CONTEXT_CARD"; payload: ContextCardResponse }
   | { type: "ASSIST_UPDATE"; payload: AssistResponse }
+  | { type: "ASSIST_ERROR"; payload: string } // server-sent error message
   | { type: "SSE_ERROR" }
   | { type: "SSE_CLOSED" }
   | { type: "STARTUP_TIMEOUT" }

@@ -39,6 +39,13 @@ function assistReducer(state: AssistState, action: AssistAction): AssistState {
         lastUpdated: Date.now(),
       };
 
+    case "ASSIST_ERROR":
+      return {
+        ...state,
+        status: "degraded",
+        lastUpdated: Date.now(),
+      };
+
     case "SSE_ERROR":
       // If we have data already, go stale. Otherwise stay connecting (handled by STARTUP_TIMEOUT)
       if (state.assistData !== null) {
@@ -147,12 +154,29 @@ export function useAssistStream(conversationId?: string | null): AssistState {
     es.addEventListener("assist_update", (event: Event) => {
       if (cancelled) return;
       const msgEvent = event as MessageEvent;
-      const data = JSON.parse(msgEvent.data) as AssistResponse;
+      const parsed = JSON.parse(msgEvent.data);
+      // Guard against error payloads sent on the wrong channel (edge case)
+      if (parsed.type === "error") {
+        dispatch({ type: "ASSIST_ERROR", payload: parsed.message || "Assist temporarily unavailable" });
+        es?.close();
+        return;
+      }
+      const data = parsed as AssistResponse;
       dispatch({ type: "ASSIST_UPDATE", payload: data });
+    });
+
+    es.addEventListener("assist_error", (event: Event) => {
+      if (cancelled) return;
+      const msgEvent = event as MessageEvent;
+      const data = JSON.parse(msgEvent.data);
+      dispatch({ type: "ASSIST_ERROR", payload: data.message || "Assist temporarily unavailable" });
+      es?.close();
     });
 
     es.addEventListener("error", () => {
       if (cancelled) return;
+      // Close EventSource to stop auto-reconnect loop; degraded state via STARTUP_TIMEOUT
+      es?.close();
       dispatch({ type: "SSE_ERROR" });
     });
 

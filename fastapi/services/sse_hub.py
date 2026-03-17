@@ -9,6 +9,7 @@ Key behaviors:
 - Replays last cached response when Last-Event-ID is present (reconnect support)
   — reads from kv_cache (pg_cache)
 - Yields assist_update events for normal assistant messages
+- Yields assist_error event and terminates when {"type": "error"} message arrives
 - Yields a close event and terminates when {"type": "close"} message arrives
 - Cleans up PostgresListener subscription on CancelledError (disconnect)
 - Heartbeat is handled by sse-starlette's ping parameter — not implemented here
@@ -46,6 +47,7 @@ async def assist_event_generator(
 
     Yields:
         ServerSentEvent with event="assist_update" for normal messages.
+        ServerSentEvent with event="assist_error" for server-sent error payloads (terminal).
         ServerSentEvent with event="close" for terminal close messages.
     """
     from db.models import AssistNotification
@@ -115,6 +117,16 @@ async def assist_event_generator(
                     conversation_id,
                 )
                 yield ServerSentEvent(data=data_str, event="close")
+                return
+
+            if msg_type == "error":
+                # Server-sent error: yield assist_error event and terminate
+                logger.warning(
+                    "assist_event_generator: received error event for conversation %s: %s",
+                    conversation_id,
+                    parsed.get("message", "unknown error"),
+                )
+                yield ServerSentEvent(data=data_str, event="assist_error", id=str(int(time.time() * 1000)))
                 return
 
             # Normal assist message

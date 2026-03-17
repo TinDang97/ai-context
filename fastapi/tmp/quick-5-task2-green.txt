@@ -1,0 +1,14 @@
+feat(quick-5): SSE error event routing and frontend degraded state handling
+
+Backend:
+- sse_hub.py: route type="error" payloads to event="assist_error" SSE type instead of
+  assist_update; generator terminates after error event (same as close behavior)
+
+Frontend (widget):
+- types.ts: add ASSIST_ERROR to AssistAction discriminated union with string payload
+- useAssistStream.ts: add ASSIST_ERROR reducer case → transitions to status="degraded"
+- useAssistStream.ts: add assist_error EventSource listener → dispatches ASSIST_ERROR + closes
+- useAssistStream.ts: guard assist_update listener against error payloads (no blind cast)
+
+Surfaces server-side errors as distinct user-visible state instead of silent failure.
+author: Tin Dang
