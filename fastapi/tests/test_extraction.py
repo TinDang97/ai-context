@@ -53,7 +53,9 @@ async def test_extract_customer_profile_returns_valid_model():
     mock_response.text = VALID_EXTRACTION_JSON
 
     mock_client = MagicMock()
-    mock_client.models.generate_content.return_value = mock_response
+    mock_client.aio = MagicMock()
+    mock_client.aio.models = MagicMock()
+    mock_client.aio.models.generate_content = AsyncMock(return_value=mock_response)
 
     with patch("services.gemini_extractor.genai.Client", return_value=mock_client):
         result = await extract_customer_profile(CONVERSATION_TEXT)
@@ -75,7 +77,9 @@ async def test_extract_customer_profile_sentiment_enum():
         mock_response = MagicMock()
         mock_response.text = json.dumps(payload)
         mock_client = MagicMock()
-        mock_client.models.generate_content.return_value = mock_response
+        mock_client.aio = MagicMock()
+        mock_client.aio.models = MagicMock()
+        mock_client.aio.models.generate_content = AsyncMock(return_value=mock_response)
 
         with patch("services.gemini_extractor.genai.Client", return_value=mock_client):
             result = await extract_customer_profile(CONVERSATION_TEXT)
@@ -89,7 +93,9 @@ async def test_extract_customer_profile_key_facts_is_list_of_strings():
     mock_response = MagicMock()
     mock_response.text = VALID_EXTRACTION_JSON
     mock_client = MagicMock()
-    mock_client.models.generate_content.return_value = mock_response
+    mock_client.aio = MagicMock()
+    mock_client.aio.models = MagicMock()
+    mock_client.aio.models.generate_content = AsyncMock(return_value=mock_response)
 
     with patch("services.gemini_extractor.genai.Client", return_value=mock_client):
         result = await extract_customer_profile(CONVERSATION_TEXT)
@@ -107,7 +113,9 @@ async def test_extract_customer_profile_empty_text():
     mock_response = MagicMock()
     mock_response.text = json.dumps(payload)
     mock_client = MagicMock()
-    mock_client.models.generate_content.return_value = mock_response
+    mock_client.aio = MagicMock()
+    mock_client.aio.models = MagicMock()
+    mock_client.aio.models.generate_content = AsyncMock(return_value=mock_response)
 
     with patch("services.gemini_extractor.genai.Client", return_value=mock_client):
         result = await extract_customer_profile("")

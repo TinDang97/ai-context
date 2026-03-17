@@ -49,7 +49,7 @@ async def extract_customer_profile(conversation_text: str) -> ExtractionResult:
     client = genai.Client(api_key=os.environ.get("GOOGLE_API_KEY"))
     prompt = _EXTRACTION_PROMPT.format(conversation_text=conversation_text)
 
-    response = client.models.generate_content(
+    response = await client.aio.models.generate_content(
         model="gemini-2.5-flash",
         contents=prompt,
         config={

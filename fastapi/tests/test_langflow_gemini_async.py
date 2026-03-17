@@ -20,7 +20,7 @@ VALID_ASSIST_JSON = json.dumps({
     "next_best_actions": [
         {"action": "Escalate", "reason": "Repeated contact", "priority": "high"}
     ],
-    "conversation_summary": ["Customer inquired about billing.", "Agent resolved issue."],
+    "conversation_summary": ["Customer inquired about billing.", "Agent resolved issue.", "Issue was escalated."],
 })
 
 VALID_EXTRACTION_JSON = json.dumps({

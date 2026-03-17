@@ -5,13 +5,13 @@ Three-way EXTRACTION_MODE dispatch:
   - "langflow": LANGFLOW_EXTRACTION_FLOW_ID is set (highest priority)
   - "local":    OLLAMA_EXTRACTION_URL is set and LANGFLOW_EXTRACTION_FLOW_ID is unset
   - "gemini":   neither env var is set (default fallback)
-Falls back to direct Anthropic Claude when LANGFLOW_ASSIST_FLOW_ID is unset.
+Falls back to direct Gemini when LANGFLOW_ASSIST_FLOW_ID is unset.
 """
 import json
 import os
+import re
 from typing import Any
 
-import anthropic
 import httpx
 
 from services.gemini_extractor import ExtractionResult, extract_customer_profile
@@ -24,9 +24,9 @@ elif os.environ.get("OLLAMA_EXTRACTION_URL"):
 else:
     EXTRACTION_MODE = "gemini"
 
-# ASSIST_MODE: "langflow" if assist flow ID is configured, otherwise "anthropic"
+# ASSIST_MODE: "langflow" if assist flow ID is configured, otherwise "gemini"
 ASSIST_MODE: str = (
-    "langflow" if os.environ.get("LANGFLOW_ASSIST_FLOW_ID") else "anthropic"
+    "langflow" if os.environ.get("LANGFLOW_ASSIST_FLOW_ID") else "gemini"
 )
 
 
@@ -81,10 +81,10 @@ async def run_assist_flow(
     messages: list[dict],
     previous_summary: str | None,
 ) -> "AssistResponse":  # noqa: F821 — forward ref resolved at runtime
-    """Run the assist flow via Langflow or direct Anthropic based on ASSIST_MODE.
+    """Run the assist flow via Langflow or direct Gemini.
 
     If LANGFLOW_ASSIST_FLOW_ID is set (ASSIST_MODE == "langflow"), posts to Langflow.
-    Otherwise falls back to direct Anthropic Claude Sonnet 4.6 structured output call.
+    Otherwise falls back to direct Gemini structured output call.
 
     Args:
         profile: CustomerProfile ORM instance (or compatible namespace with same fields).
@@ -92,7 +92,7 @@ async def run_assist_flow(
         previous_summary: Previous conversation summary string, or None.
 
     Returns:
-        Validated AssistResponse from Claude.
+        Validated AssistResponse.
     """
     # Import here to avoid circular import (assist_service -> langflow_client -> assist_schemas)
     from services.assist_schemas import AssistResponse  # noqa: PLC0415
@@ -102,7 +102,7 @@ async def run_assist_flow(
     if flow_id:
         return await _run_via_langflow(flow_id, profile, messages, previous_summary)
 
-    return await _run_via_anthropic(profile, messages, previous_summary)
+    return await _run_via_gemini(profile, messages, previous_summary)
 
 
 async def _run_via_langflow(
@@ -111,7 +111,7 @@ async def _run_via_langflow(
     messages: list[dict],
     previous_summary: str | None,
 ) -> "AssistResponse":
-    """Call Langflow Flow C for the assist pipeline."""
+    """Call Langflow Flow for the assist pipeline."""
     from services.assist_schemas import AssistResponse  # noqa: PLC0415
 
     api_url = os.environ.get("LANGFLOW_API_URL", "http://langflow:7860")
@@ -144,9 +144,6 @@ async def _run_via_langflow(
     return AssistResponse.model_validate_json(output_text)
 
 
-import re
-
-
 def _extract_json(text: str) -> str:
     """Extract JSON from LLM response, stripping markdown fences and preamble."""
     stripped = text.strip()
@@ -162,68 +159,43 @@ def _extract_json(text: str) -> str:
     return stripped
 
 
-async def _run_via_anthropic(
+async def _run_via_gemini(
     profile: Any,
     messages: list[dict],
     previous_summary: str | None,
 ) -> "AssistResponse":
-    """Call LLM via Anthropic API with structured output.
+    """Call Gemini with structured JSON output for the assist pipeline.
 
-    Uses AsyncAnthropic for true async concurrency. Supports both native
-    Anthropic and Anthropic-compatible providers (e.g. Ollama) via
-    ANTHROPIC_BASE_URL. The JSON schema is embedded in the system prompt
-    for maximum compatibility.
+    Uses google-genai Client with response_json_schema for guaranteed
+    valid JSON matching AssistResponse schema.
     """
+    from google import genai  # noqa: PLC0415
     from services.assist_schemas import AssistResponse  # noqa: PLC0415
     from services.assist_service import _SYSTEM_PROMPT, format_sliding_window  # noqa: PLC0415
 
     profile_block = _build_profile_context(profile)
     conversation_text = format_sliding_window(messages, previous_summary)
 
-    model = os.getenv("ASSIST_MODEL", "claude-sonnet-4-5")
-    client = anthropic.AsyncAnthropic(
-        base_url=os.getenv("ANTHROPIC_BASE_URL") or None,
+    model = os.getenv("ASSIST_MODEL", "gemini-2.5-flash")
+
+    prompt = (
+        f"{_SYSTEM_PROMPT}\n\n"
+        f"{profile_block}\n\n"
+        f"Analyze this customer conversation and provide assist outputs:\n\n"
+        f"{conversation_text}"
     )
 
-    schema_json = json.dumps(AssistResponse.model_json_schema(), indent=2)
-    system_content = [
-        {
-            "type": "text",
-            "text": _SYSTEM_PROMPT,
-            "cache_control": {"type": "ephemeral"},
-        },
-        {
-            "type": "text",
-            "text": profile_block,
-            "cache_control": {"type": "ephemeral"},
-        },
-        {
-            "type": "text",
-            "text": f"Respond with ONLY valid JSON (no markdown fences, no explanation) matching this schema:\n{schema_json}",
-        },
-    ]
-
-    user_content = f"Analyze this customer conversation and provide assist outputs:\n\n{conversation_text}"
-
-    response = await client.messages.create(
+    client = genai.Client(api_key=os.environ.get("GOOGLE_API_KEY"))
+    response = await client.aio.models.generate_content(
         model=model,
-        max_tokens=8192,
-        system=system_content,
-        messages=[{"role": "user", "content": user_content}],
+        contents=prompt,
+        config={
+            "response_mime_type": "application/json",
+            "response_json_schema": AssistResponse.model_json_schema(),
+        },
     )
 
-    # Extract text from response — prefer text blocks, fall back to thinking blocks
-    text_blocks = [b for b in response.content if b.type == "text"]
-    if text_blocks:
-        raw_text = text_blocks[0].text
-    else:
-        # Some models put everything in thinking blocks when max_tokens is tight
-        thinking_blocks = [b for b in response.content if b.type == "thinking"]
-        if not thinking_blocks:
-            msg = f"No text or thinking content in response: {[b.type for b in response.content]}"
-            raise ValueError(msg)
-        raw_text = thinking_blocks[-1].thinking
-    return AssistResponse.model_validate_json(_extract_json(raw_text))
+    return AssistResponse.model_validate_json(response.text)
 
 
 def _build_profile_context(profile: Any) -> str:

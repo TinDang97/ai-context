@@ -1,0 +1,11 @@
+feat(quick-5): fix sync-blocking Gemini calls to use async API
+
+- Replace client.models.generate_content with await client.aio.models.generate_content
+  in _run_via_gemini (langflow_client.py) and extract_customer_profile (gemini_extractor.py)
+- Update test_extraction.py mocks: replace MagicMock sync pattern with AsyncMock
+  for client.aio.models.generate_content across 4 affected test cases
+- Fix VALID_ASSIST_JSON test fixture: add 3rd conversation_summary item to satisfy
+  AssistResponse schema constraint (min 3 items)
+
+Prevents event loop blocking that caused "Assist temporarily unavailable" timeouts.
+author: Tin Dang
