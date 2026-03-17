@@ -9,7 +9,7 @@ import { AssistPanel } from "@/components/AssistPanel";
 export default function DashboardPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const assistState = useAssistStream(selectedId);
+  const { refresh, ...assistState } = useAssistStream(selectedId);
 
   return (
     <div className="flex flex-col h-screen bg-background">
@@ -17,7 +17,7 @@ export default function DashboardPage() {
       <div className="flex flex-1 overflow-hidden">
         <ConversationList selectedId={selectedId} onSelect={setSelectedId} />
         <main className="flex-1 overflow-y-auto">
-          <AssistPanel state={assistState} />
+          <AssistPanel state={assistState} onRefresh={refresh} />
         </main>
       </div>
     </div>

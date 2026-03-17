@@ -1,7 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import type { AssistState } from "@/lib/types";
-import { MessageSquare } from "lucide-react";
+import { MessageSquare, RefreshCw } from "lucide-react";
 import { ConnectionStatus } from "@/components/ConnectionStatus";
 import { EmptyState } from "@/components/EmptyState";
 import { DegradedBanner } from "@/components/DegradedBanner";
@@ -14,18 +15,44 @@ import { SkeletonPanel } from "@/components/SkeletonPanel";
 
 interface AssistPanelProps {
   state: AssistState;
+  onRefresh?: () => Promise<void>;
 }
 
-export function AssistPanel({ state }: AssistPanelProps) {
+export function AssistPanel({ state, onRefresh }: AssistPanelProps) {
   const { status, contextCard, assistData } = state;
   const isStale = status === "stale";
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefresh = async () => {
+    if (!onRefresh || refreshing) return;
+    setRefreshing(true);
+    try {
+      await onRefresh();
+    } finally {
+      setTimeout(() => setRefreshing(false), 2000);
+    }
+  };
+
+  const canRefresh = onRefresh && status !== "idle" && status !== "connecting";
 
   return (
     <div className="flex flex-col h-full">
       {/* Persistent header — always rendered regardless of status */}
       <div className="flex items-center justify-between px-5 py-3 border-b border-border shrink-0">
         <span className="text-sm font-semibold">AI Assist</span>
-        <ConnectionStatus status={status} />
+        <div className="flex items-center gap-2">
+          {canRefresh && (
+            <button
+              onClick={handleRefresh}
+              disabled={refreshing}
+              className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50"
+              title="Refresh assist analysis"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+            </button>
+          )}
+          <ConnectionStatus status={status} />
+        </div>
       </div>
 
       {/* Content area */}

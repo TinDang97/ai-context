@@ -1,19 +1,21 @@
 """Agent assist REST endpoints.
 
 Provides:
-- GET /api/v1/assist/{conversation_id}/context — context card (cached 60s)
-- GET /api/v1/assist/{conversation_id}/stream  — SSE stream of assist_update events
+- GET  /api/v1/assist/{conversation_id}/context — context card (cached 60s)
+- GET  /api/v1/assist/{conversation_id}/stream  — SSE stream of assist_update events
+- POST /api/v1/assist/{conversation_id}/refresh — trigger fresh assist analysis via Langflow/Gemini
 """
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Header, Request, Response
 from sse_starlette.sse import EventSourceResponse
 
 from services.assist_schemas import ContextCardResponse
 from services.assist_service import build_context_card
 from services.pg_cache import cache_get, cache_set
 from services.sse_hub import assist_event_generator
+from tasks.assist import generate_assist
 
 logger = logging.getLogger(__name__)
 
@@ -97,3 +99,30 @@ async def stream_assist(
             ping=15,
             headers={"X-Accel-Buffering": "no"},
         )
+
+
+@router.post("/{conversation_id}/refresh")
+async def refresh_assist(conversation_id: str) -> Response:
+    """Trigger a fresh assist analysis for a conversation.
+
+    Resolves contact_id from ConversationMeta, then dispatches a generate_assist
+    Procrastinate job. The result arrives via the SSE stream (assist_update event).
+
+    Returns 202 Accepted immediately — processing is async.
+    """
+    from db.models import ConversationMeta  # noqa: PLC0415
+
+    async with get_async_session() as session:
+        meta = await session.get(ConversationMeta, conversation_id)
+        contact_id = meta.contact_id if meta and meta.contact_id else "0"
+
+    await generate_assist.defer_async(
+        conversation_id=conversation_id,
+        contact_id=contact_id,
+    )
+
+    return Response(
+        content='{"status":"accepted"}',
+        status_code=202,
+        media_type="application/json",
+    )

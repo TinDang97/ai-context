@@ -82,7 +82,11 @@ function assistReducer(state: AssistState, action: AssistAction): AssistState {
   }
 }
 
-export function useAssistStream(conversationId?: string | null): AssistState {
+export interface UseAssistStreamReturn extends AssistState {
+  refresh: () => Promise<void>;
+}
+
+export function useAssistStream(conversationId?: string | null): UseAssistStreamReturn {
   const [state, dispatch] = useReducer(assistReducer, initialState);
   const conversationIdRef = useRef<string | null>(null);
 
@@ -202,5 +206,15 @@ export function useAssistStream(conversationId?: string | null): AssistState {
     };
   }, [state.conversationId]);
 
-  return state;
+  const refresh = async () => {
+    const id = state.conversationId;
+    if (!id) return;
+    try {
+      await fetch(`/api/v1/assist/${id}/refresh`, { method: "POST" });
+    } catch {
+      // SSE will surface any errors
+    }
+  };
+
+  return { ...state, refresh };
 }
