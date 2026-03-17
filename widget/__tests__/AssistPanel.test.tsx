@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, it, expect, vi } from "vitest";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { AssistPanel } from "@/components/AssistPanel";
 import type { AssistState, ContextCardResponse, AssistResponse } from "@/lib/types";
 
@@ -131,5 +131,69 @@ describe("AssistPanel", () => {
       expect(screen.getByText("AI Assist")).toBeInTheDocument();
       unmount();
     }
+  });
+});
+
+describe("Refresh button", () => {
+  it("shows refresh button when onRefresh provided and status is live", () => {
+    render(
+      <AssistPanel
+        state={liveState}
+        onRefresh={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+    expect(screen.getByTitle("Refresh assist analysis")).toBeInTheDocument();
+  });
+
+  it("shows refresh button when onRefresh provided and status is stale", () => {
+    render(
+      <AssistPanel
+        state={staleState}
+        onRefresh={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+    expect(screen.getByTitle("Refresh assist analysis")).toBeInTheDocument();
+  });
+
+  it("shows refresh button when onRefresh provided and status is degraded", () => {
+    render(
+      <AssistPanel
+        state={degradedState}
+        onRefresh={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+    expect(screen.getByTitle("Refresh assist analysis")).toBeInTheDocument();
+  });
+
+  it("hides refresh button when status is idle", () => {
+    render(
+      <AssistPanel
+        state={idleState}
+        onRefresh={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+    expect(screen.queryByTitle("Refresh assist analysis")).toBeNull();
+  });
+
+  it("hides refresh button when status is connecting", () => {
+    render(
+      <AssistPanel
+        state={connectingState}
+        onRefresh={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+    expect(screen.queryByTitle("Refresh assist analysis")).toBeNull();
+  });
+
+  it("hides refresh button when onRefresh not provided", () => {
+    render(<AssistPanel state={liveState} />);
+    expect(screen.queryByTitle("Refresh assist analysis")).toBeNull();
+  });
+
+  it("calls onRefresh when refresh button clicked", () => {
+    const mockRefresh = vi.fn().mockResolvedValue(undefined);
+    render(<AssistPanel state={liveState} onRefresh={mockRefresh} />);
+    fireEvent.click(screen.getByTitle("Refresh assist analysis"));
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
 });
