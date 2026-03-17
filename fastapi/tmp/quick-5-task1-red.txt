@@ -1,0 +1,7 @@
+test(quick-5): add failing tests for async Gemini API in assist pipeline
+
+- Add test_langflow_gemini_async.py verifying _run_via_gemini and
+  extract_customer_profile await client.aio.models.generate_content
+- Tests fail (RED) because both functions currently call sync
+  client.models.generate_content which blocks the event loop
+author: Tin Dang
