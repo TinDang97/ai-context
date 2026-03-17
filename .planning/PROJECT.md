@@ -59,7 +59,18 @@ An agent handling any conversation instantly knows who the customer is, what the
 
 ### Active
 
-(No active milestone — run /gsd:new-milestone)
+## Current Milestone: v2.0 Enterprise Foundation
+
+**Goal:** Transform AI Context from self-hosted prototype to enterprise-deployable product using Supabase and open-source tooling to minimize custom implementation.
+
+**Target features:**
+- Supabase Auth integration (self-hosted, GoTrue) for authentication + session management
+- Row Level Security (RLS) for RBAC and tenant isolation
+- Open-source observability stack (structured logging, metrics, tracing)
+- API security hardening (rate limiting, security headers, TLS, CORS)
+- CI/CD pipeline with automated quality gates
+- Production-grade reverse proxy with built-in security features
+- API improvements (pagination, config validation, error envelope)
 
 ### Out of Scope
 
@@ -145,4 +156,4 @@ See MILESTONES.md for per-milestone breakdown.
 Delivered professional Modern SaaS dashboard with manager analytics, agent workspace polish, local LLM extraction, and Langflow integration hardening. 5 phases, 12 plans, 20.5K LOC.
 
 ---
-*Last updated: 2026-03-17 after v1.3 milestone shipped*
+*Last updated: 2026-03-17 after v2.0 milestone started*

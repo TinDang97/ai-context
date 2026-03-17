@@ -1,16 +1,16 @@
 ---
 gsd_state_version: 1.0
-milestone: v1.3
-milestone_name: UI/UX Redesign
+milestone: v2.0
+milestone_name: Enterprise Foundation
 status: planning
-stopped_at: Completed 22-01-PLAN.md — backend unit tests for all six pipeline fixes + contact_id type fix
-last_updated: "2026-03-17T14:39:49.370Z"
-last_activity: 2026-03-16 — Roadmap created, 16 requirements mapped to 3 phases
+stopped_at: null
+last_updated: "2026-03-17T00:00:00.000Z"
+last_activity: 2026-03-17 — Milestone v2.0 started
 progress:
-  total_phases: 5
-  completed_phases: 5
-  total_plans: 12
-  completed_plans: 12
+  total_phases: 0
+  completed_phases: 0
+  total_plans: 0
+  completed_plans: 0
   percent: 0
 ---
 
@@ -18,18 +18,17 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-03-16)
+See: .planning/PROJECT.md (updated 2026-03-17)
 
 **Core value:** An agent handling any conversation instantly knows who the customer is, what they feel, and what to do next — regardless of which omnichannel platform they use.
-**Current focus:** v1.3 UI/UX Redesign — Phase 18: Navigation + Design Foundation
+**Current focus:** v2.0 Enterprise Foundation — Defining requirements
 
 ## Current Position
 
-Milestone: v1.3 UI/UX Redesign
-Phase: 18 of 20 (Navigation + Design Foundation)
-Plan: — (not yet planned)
-Status: Ready to plan
-Last activity: 2026-03-16 — Roadmap created, 16 requirements mapped to 3 phases
+Phase: Not started (defining requirements)
+Plan: —
+Status: Defining requirements
+Last activity: 2026-03-17 — Milestone v2.0 started
 
 Progress: [░░░░░░░░░░] 0%
 
