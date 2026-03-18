@@ -1,5 +1,14 @@
 # Milestones
 
+## v2.0 Enterprise Foundation (Shipped: 2026-03-18)
+
+**Phases completed:** 3 phases, 8 plans, 2 tasks
+
+**Key accomplishments:**
+- (none recorded)
+
+---
+
 ## v1.3 UI/UX Redesign (Shipped: 2026-03-17)
 
 **Phases completed:** 5 phases, 12 plans, 2 tasks

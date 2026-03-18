@@ -57,20 +57,18 @@ An agent handling any conversation instantly knows who the customer is, what the
 - ✓ LLM-01..06: Local Phi-4-mini extraction via Ollama with Gemini fallback — v1.3
 - ✓ PIPE-01..06, SSE-01..03, DASH-01..03, INFRA-01: Langflow integration hardening with 35+ regression tests — v1.3
 
+- ✓ AUTH-01..08: GoTrue auth (email/password, magic link, MFA/TOTP, OAuth, session management) — v2.0
+- ✓ AUTHUI-01..05: Auth UI pages (login, signup, reset, MFA enrollment, OAuth buttons) — v2.0
+- ✓ RBAC-01..07: JWT role claims, mandatory endpoint protection, manager role gate, SSE cookie auth — v2.0
+- ✓ INFRA-01..05: Traefik v3.6 (replaces Nginx), auto-TLS, security headers, CORS, X-Request-ID — v2.0
+- ✓ OBS-01..03: structlog JSON logging, Loki + Alloy + Grafana log aggregation — v2.0
+- ✓ CICD-01..02: GitHub Actions lint + test + build + GHCR push — v2.0
+- ✓ API-01..03: Pydantic BaseSettings fail-fast, cursor pagination, error envelope — v2.0
+- ✓ DESIGN-01: Inter font for extended agent work sessions — v2.0
+
 ### Active
 
-## Current Milestone: v2.0 Enterprise Foundation
-
-**Goal:** Transform AI Context from self-hosted prototype to enterprise-deployable product using Supabase and open-source tooling to minimize custom implementation.
-
-**Target features:**
-- Supabase Auth integration (self-hosted, GoTrue) for authentication + session management
-- Row Level Security (RLS) for RBAC and tenant isolation
-- Open-source observability stack (structured logging, metrics, tracing)
-- API security hardening (rate limiting, security headers, TLS, CORS)
-- CI/CD pipeline with automated quality gates
-- Production-grade reverse proxy with built-in security features
-- API improvements (pagination, config validation, error envelope)
+(No active milestone — run /gsd:new-milestone)
 
 ### Out of Scope
 
@@ -79,31 +77,37 @@ An agent handling any conversation instantly knows who the customer is, what the
 - Proprietary CRM integrations (HubSpot, Salesforce) — open-source first
 - Cloud/SaaS hosted version — self-hosted only, data sovereignty is core value
 - Real-time voice streaming (sub-second) — Gemini Audio batch sufficient
-- Dashboard authentication / SSO — own milestone; network isolation sufficient for v1.1 self-hosted
 - Real-time WebSocket metrics — 30s polling sufficient for self-hosted single-tenant
+- Full Supabase stack (PostgREST, Realtime, Storage) — GoTrue only, minimizes resource footprint
+- PostgreSQL RLS — deferred to v2.1; app-layer RBAC sufficient for v2.0
+- SAML SSO / WebAuthn — deferred until enterprise customer demand
 
 ## Context
 
-Shipped v1.3 UI/UX Redesign with ~13.8K LOC Python (fastapi/) + ~6.7K LOC TypeScript (widget/).
+Shipped v2.0 Enterprise Foundation — 5 milestones, 25 phases, 60+ plans.
 
 **Tech stack:**
 - **Backend (aictx):** FastAPI + Procrastinate (async task queue, single worker) + PostgreSQL (sole data store)
-- **Frontend:** Next.js 15 (App Router, standalone Docker build) + shadcn/ui + Tailwind CSS + Recharts
+- **Auth:** Supabase GoTrue v2.184.0 (self-hosted, JWT sessions, MFA/TOTP, OAuth) + PyJWT + custom_access_token_hook for RBAC
+- **Frontend:** Next.js 15 (App Router, standalone Docker build) + shadcn/ui + Tailwind CSS + Recharts + @supabase/ssr
 - **AI:** Gemini 2.5 Flash (extraction, voice transcription) + Langflow (assist pipeline) + Ollama/Phi-4-mini (local extraction fallback)
-- **Infrastructure:** Docker Compose, Nginx reverse proxy, Langflow (webhook-triggered analysis flows), Alembic (migrations)
+- **Infrastructure:** Docker Compose, Traefik v3.6 (auto-TLS, security headers, rate limiting), Langflow, Alembic
 - **Pub/Sub:** PostgreSQL LISTEN/NOTIFY via asyncpg + PostgresListener singleton
 - **Caching:** PostgreSQL UNLOGGED tables (kv_cache, conversation_buffer, webhook_dedup, etc.)
-- **Observability:** Langfuse tracing (optional)
+- **Observability:** structlog (JSON) → Loki + Alloy + Grafana, Langfuse tracing (optional)
+- **CI/CD:** GitHub Actions (lint + test + type-check + Docker build + GHCR push)
 - **CRM:** Twenty CRM (REST API integration)
 
-**v1.3 shipped:**
-- App Router route split with manager sidebar and design token system
-- Manager analytics: KPI strip, volume/sentiment charts, conversation drill-down, escalation feed
-- Agent workspace redesign with sentiment intensity bars, trend arrows, copy-to-clipboard
-- Local Phi-4-mini extraction via Ollama (zero-cost) with automatic Gemini fallback
-- Langflow assist integration: x-api-key auth, response normalization, SSE replay + fallback
-- Dashboard refresh button with auto-trigger for unanalyzed conversations
-- 35+ new regression tests pinning pipeline fixes
+**v2.0 shipped:**
+- GoTrue auth: email/password, magic link, MFA/TOTP, OAuth (Google/GitHub), session management
+- Auth UI: login, signup, password reset, MFA enrollment, OAuth buttons — all shadcn/ui
+- RBAC: JWT role claims via custom_access_token_hook, mandatory JWT on all dashboard endpoints, manager role gate on analytics
+- SSE cookie auth: EventSource authenticated via Supabase session cookie (W3C spec compliant)
+- Traefik v3.6: replaces Nginx, auto-TLS via Let's Encrypt, security headers (HSTS/CSP/X-Frame/X-Content-Type)
+- Observability: structlog JSON logging, Loki + Alloy + Grafana log aggregation
+- CI/CD: GitHub Actions 3-job pipeline, Docker image publish to GHCR
+- API hardening: Pydantic BaseSettings fail-fast, cursor pagination, standardized error envelope
+- Inter font for extended agent readability
 
 **Known tech debt:**
 See MILESTONES.md for per-milestone breakdown.
@@ -129,7 +133,7 @@ See MILESTONES.md for per-milestone breakdown.
 | Redis pub/sub for SSE streaming | Low-latency assist delivery to widget | ✓ Good — p95 < 3s achieved |
 | Celery queue isolation (ingest/extraction/assist/crm) | Prevent CRM writes from blocking real-time assist | ✓ Good — background enrichment never delays assist |
 | Infrastructure-as-code tests | Parse config files directly, no running stack | ✓ Good — catches drift in CI |
-| No auth on assist endpoints (v1.0) | Network-level isolation sufficient for v1 | ⚠️ Revisit — add in future milestone |
+| No auth on assist endpoints (v1.0) | Network-level isolation sufficient for v1 | ✓ Good — resolved in v2.0 with JWT enforcement |
 | Rename backend to aictx | Better reflects platform identity vs generic "fastapi" | ✓ Good — clean rename, zero breakage |
 | Langflow webhook trigger (push-based) | aictx triggers Langflow via internal webhook, Langflow calls back | ✓ Good — infrastructure ready, dispatch deferred until flow format confirmed |
 | Generic webhook schema | Platform-agnostic ingestion — adapters normalize to common format | ✓ Good — Chatwoot adapter proven, extensible to other platforms |
@@ -151,9 +155,17 @@ See MILESTONES.md for per-milestone breakdown.
 | SSE replay from assist_notification table | kv_cache TTL expires, notification table is persistent | ✓ Good — users always see last analysis |
 | Auto-trigger refresh on 10s timeout | Opening unanalyzed conversation auto-kicks Langflow | ✓ Good — zero manual intervention needed |
 
-## Latest Milestone: v1.3 UI/UX Redesign (SHIPPED 2026-03-17)
+| GoTrue standalone (not full Supabase) | Full stack = 11 containers, 4GB+ RAM OOM risk on 16GB host | ✓ Good — 1 container, ~100MB, all auth features |
+| Traefik v3.6 replaces Nginx | Built-in TLS, rate limiting, security headers via Docker labels | ✓ Good — eliminated nginx.conf, Docker-native routing |
+| PyJWT (not python-jose) | python-jose has CVE-2022-29217, abandoned since 2022 | ✓ Good — active maintenance, RS256 support |
+| SSE cookie auth (not token-in-URL) | EventSource W3C spec cannot send Authorization headers | ✓ Good — Supabase SameSite=Lax cookie sent automatically |
+| Alembic restricted to public schema | Prevents autogenerate from dropping GoTrue auth.* tables | ✓ Good — 3-line _include_name filter |
+| @supabase/ssr (not auth-helpers-nextjs) | Legacy package deprecated, breaks Server Components | ✓ Good — getUser() server-side validation |
+| structlog (not loguru) | First-class OTel support, async contextvars propagation | ✓ Good — JSON logs with request_id correlation |
 
-Delivered professional Modern SaaS dashboard with manager analytics, agent workspace polish, local LLM extraction, and Langflow integration hardening. 5 phases, 12 plans, 20.5K LOC.
+## Latest Milestone: v2.0 Enterprise Foundation (SHIPPED 2026-03-18)
+
+Enterprise auth, RBAC, observability, CI/CD, API hardening. 3 phases, 8 plans, 34 requirements, 61 files changed.
 
 ---
-*Last updated: 2026-03-17 after v2.0 milestone started*
+*Last updated: 2026-03-18 after v2.0 milestone shipped*
