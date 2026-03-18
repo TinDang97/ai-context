@@ -2,6 +2,8 @@
 
 Application refuses to start if required env vars are missing or invalid.
 Reads from environment + .env file automatically.
+
+Phase 25: SUPABASE_JWT_SECRET is now mandatory (fail-fast enforcement).
 """
 from functools import lru_cache
 
@@ -25,15 +27,20 @@ class Settings(BaseSettings):
     environment: str = "production"
     cors_origins: str = "http://localhost:3000"
 
-    # Auth — Phase 24 (non-enforcing, empty string OK for deployments without auth)
+    # Auth — Phase 25 (mandatory: supabase_jwt_secret must be non-empty)
     supabase_jwt_secret: str = ""
     supabase_cookie_name: str = "sb-localhost-auth-token"
 
     @model_validator(mode="after")
-    def validate_database_url(self) -> "Settings":
+    def validate_auth_config(self) -> "Settings":
         if not self.database_url.startswith(("postgresql://", "postgresql+asyncpg://")):
             raise ValueError(
                 "DATABASE_URL must start with postgresql:// or postgresql+asyncpg://"
+            )
+        if not self.supabase_jwt_secret:
+            raise ValueError(
+                "SUPABASE_JWT_SECRET must be set. "
+                "Set SUPABASE_JWT_SECRET to the same value as GOTRUE_JWT_SECRET."
             )
         return self
 

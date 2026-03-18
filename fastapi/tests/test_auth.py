@@ -195,14 +195,19 @@ class TestGetOptionalUser:
 # ---------------------------------------------------------------------------
 
 class TestDecodeJwt:
-    def test_returns_none_when_jwt_secret_empty(self, monkeypatch):
-        """Empty SUPABASE_JWT_SECRET → None immediately (backward compat)."""
-        monkeypatch.setenv("SUPABASE_JWT_SECRET", "")
-        get_settings.cache_clear()
-
-        token = _make_jwt()
+    def test_returns_none_for_expired_token(self, monkeypatch):
+        """Expired JWT → _decode_jwt returns None (Settings already enforces non-empty secret)."""
+        token = _make_jwt(exp_offset=-3600)
         result = _decode_jwt(token)
         assert result is None
+
+    def test_returns_authenticated_user_for_valid_token(self):
+        """Valid JWT → _decode_jwt returns AuthenticatedUser."""
+        token = _make_jwt()
+        result = _decode_jwt(token)
+        assert result is not None
+        assert isinstance(result, AuthenticatedUser)
+        assert result.user_id == TEST_USER_ID
 
 
 # ---------------------------------------------------------------------------

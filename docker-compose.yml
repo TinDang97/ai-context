@@ -6,6 +6,7 @@ services:
       - ./data/postgres:/var/lib/postgresql/data
       - ./postgres/init-databases.sql:/docker-entrypoint-initdb.d/10-init-databases.sql:ro
       - ./postgres/init-gotrue-roles.sql:/docker-entrypoint-initdb.d/20-init-gotrue-roles.sql:ro
+      - ./postgres/init-rbac.sql:/docker-entrypoint-initdb.d/30-init-rbac.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-q", "-U", "postgres_admin"]
       interval: 10s
@@ -52,6 +53,8 @@ services:
       GOTRUE_RATE_LIMIT_HEADER: X-Forwarded-For
       GOTRUE_RATE_LIMIT_EMAIL_SENT: "30"
       LOG_LEVEL: info
+      GOTRUE_HOOK_CUSTOM_ACCESS_TOKEN_ENABLED: "true"
+      GOTRUE_HOOK_CUSTOM_ACCESS_TOKEN_URI: "pg-functions://postgres/public/custom_access_token_hook"
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.gotrue.rule=Host(`${DOMAIN}`) && PathPrefix(`/auth/v1`)"
