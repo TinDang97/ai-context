@@ -46,9 +46,9 @@ Requirements for enterprise foundation. Each maps to roadmap phases.
 
 ### Observability
 
-- [ ] **OBS-01**: FastAPI structured JSON logging via structlog
-- [ ] **OBS-02**: Loki + Alloy log aggregation for all Docker containers
-- [ ] **OBS-03**: Grafana dashboard for log search and filtering
+- [x] **OBS-01**: FastAPI structured JSON logging via structlog
+- [x] **OBS-02**: Loki + Alloy log aggregation for all Docker containers
+- [x] **OBS-03**: Grafana dashboard for log search and filtering
 
 ### CI/CD
 
@@ -138,9 +138,9 @@ Which phases cover which requirements. Updated during roadmap creation.
 | INFRA-03 | Phase 23 | Pending |
 | INFRA-04 | Phase 23 | Pending |
 | INFRA-05 | Phase 23 | Pending |
-| OBS-01 | Phase 23 | Pending |
-| OBS-02 | Phase 23 | Pending |
-| OBS-03 | Phase 23 | Pending |
+| OBS-01 | Phase 23 | Complete |
+| OBS-02 | Phase 23 | Complete |
+| OBS-03 | Phase 23 | Complete |
 | CICD-01 | Phase 23 | Pending |
 | CICD-02 | Phase 23 | Pending |
 | API-01 | Phase 23 | Pending |
