@@ -44,6 +44,9 @@ export async function middleware(request: NextRequest) {
   const isProtected =
     pathname.startsWith("/dashboard") || pathname.startsWith("/manager");
 
+  // Manager-only routes: /dashboard/manager/* (RBAC-05)
+  const isManagerRoute = pathname.startsWith("/dashboard/manager");
+
   // Public auth routes: /login, /signup, /forgot-password, /auth/*, /mfa/*
   const isAuthRoute =
     pathname.startsWith("/login") ||
@@ -52,11 +55,21 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith("/auth/") ||
     pathname.startsWith("/mfa/");
 
-  // Redirect unauthenticated users away from protected routes to login
+  // RBAC-04: Redirect unauthenticated users away from protected routes to login
   if (!user && isProtected) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", pathname);
     return NextResponse.redirect(loginUrl);
+  }
+
+  // RBAC-05: Restrict /dashboard/manager/* to manager/admin roles only
+  // user.app_metadata.user_role is populated by the custom_access_token_hook (Phase 25, Plan 01).
+  // getUser() fetches the full user object from GoTrue, so app_metadata is always current.
+  if (user && isManagerRoute) {
+    const userRole = (user.app_metadata?.user_role as string) ?? "agent";
+    if (!["manager", "admin"].includes(userRole)) {
+      return NextResponse.redirect(new URL("/dashboard", request.url));
+    }
   }
 
   // Redirect authenticated users away from auth routes to dashboard
