@@ -113,46 +113,46 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| AUTH-01 | — | Pending |
-| AUTH-02 | — | Pending |
-| AUTH-03 | — | Pending |
-| AUTH-04 | — | Pending |
-| AUTH-05 | — | Pending |
-| AUTH-06 | — | Pending |
-| AUTH-07 | — | Pending |
-| AUTH-08 | — | Pending |
-| AUTHUI-01 | — | Pending |
-| AUTHUI-02 | — | Pending |
-| AUTHUI-03 | — | Pending |
-| AUTHUI-04 | — | Pending |
-| AUTHUI-05 | — | Pending |
-| RBAC-01 | — | Pending |
-| RBAC-02 | — | Pending |
-| RBAC-03 | — | Pending |
-| RBAC-04 | — | Pending |
-| RBAC-05 | — | Pending |
-| RBAC-06 | — | Pending |
-| RBAC-07 | — | Pending |
-| INFRA-01 | — | Pending |
-| INFRA-02 | — | Pending |
-| INFRA-03 | — | Pending |
-| INFRA-04 | — | Pending |
-| INFRA-05 | — | Pending |
-| OBS-01 | — | Pending |
-| OBS-02 | — | Pending |
-| OBS-03 | — | Pending |
-| CICD-01 | — | Pending |
-| CICD-02 | — | Pending |
-| API-01 | — | Pending |
-| API-02 | — | Pending |
-| API-03 | — | Pending |
-| DESIGN-01 | — | Pending |
+| AUTH-01 | Phase 24 | Pending |
+| AUTH-02 | Phase 24 | Pending |
+| AUTH-03 | Phase 24 | Pending |
+| AUTH-04 | Phase 24 | Pending |
+| AUTH-05 | Phase 24 | Pending |
+| AUTH-06 | Phase 24 | Pending |
+| AUTH-07 | Phase 24 | Pending |
+| AUTH-08 | Phase 24 | Pending |
+| AUTHUI-01 | Phase 24 | Pending |
+| AUTHUI-02 | Phase 24 | Pending |
+| AUTHUI-03 | Phase 24 | Pending |
+| AUTHUI-04 | Phase 24 | Pending |
+| AUTHUI-05 | Phase 24 | Pending |
+| RBAC-01 | Phase 25 | Pending |
+| RBAC-02 | Phase 25 | Pending |
+| RBAC-03 | Phase 25 | Pending |
+| RBAC-04 | Phase 25 | Pending |
+| RBAC-05 | Phase 25 | Pending |
+| RBAC-06 | Phase 25 | Pending |
+| RBAC-07 | Phase 25 | Pending |
+| INFRA-01 | Phase 23 | Pending |
+| INFRA-02 | Phase 23 | Pending |
+| INFRA-03 | Phase 23 | Pending |
+| INFRA-04 | Phase 23 | Pending |
+| INFRA-05 | Phase 23 | Pending |
+| OBS-01 | Phase 23 | Pending |
+| OBS-02 | Phase 23 | Pending |
+| OBS-03 | Phase 23 | Pending |
+| CICD-01 | Phase 23 | Pending |
+| CICD-02 | Phase 23 | Pending |
+| API-01 | Phase 23 | Pending |
+| API-02 | Phase 23 | Pending |
+| API-03 | Phase 23 | Pending |
+| DESIGN-01 | Phase 23 | Pending |
 
 **Coverage:**
 - v2.0 requirements: 34 total
-- Mapped to phases: 0
-- Unmapped: 34
+- Mapped to phases: 34
+- Unmapped: 0
 
 ---
 *Requirements defined: 2026-03-17*
-*Last updated: 2026-03-17 after initial definition*
+*Last updated: 2026-03-17 — traceability complete after roadmap creation*

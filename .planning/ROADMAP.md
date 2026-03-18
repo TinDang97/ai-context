@@ -6,6 +6,7 @@
 - ✅ **v1.1 Platform-Agnostic Dashboard** — Phases 9-13 (shipped 2026-03-14)
 - ✅ **v1.2 Redis Elimination** — Phases 14-17 (shipped 2026-03-14)
 - ✅ **v1.3 UI/UX Redesign** — Phases 18-22 (shipped 2026-03-17)
+- 🚧 **v2.0 Enterprise Foundation** — Phases 23-25 (in progress)
 
 ## Phases
 
@@ -56,14 +57,72 @@ Full details: `milestones/v1.2-ROADMAP.md`
 - [x] Phase 18: Navigation + Design Foundation (2/2 plans) — completed 2026-03-16
 - [x] Phase 19: Manager Analytics + Conversation Intelligence (3/3 plans) — completed 2026-03-16
 - [x] Phase 20: Agent Workspace Polish (3/3 plans) — completed 2026-03-16
-- [x] Phase 21: Local HuggingFace LLM Phi-4-mini (2/2 plans) — completed 2026-03-16
+- [x] Phase 21: Local LLM Extraction (2/2 plans) — completed 2026-03-16
 - [x] Phase 22: Pipeline Hardening + Test Coverage (2/2 plans) — completed 2026-03-17
 
 Full details: `milestones/v1.3-ROADMAP.md`
 
 </details>
 
-*No active phases — run `/gsd:new-milestone` to start next version.*
+### 🚧 v2.0 Enterprise Foundation (In Progress)
+
+**Milestone Goal:** Transform AI Context from self-hosted prototype to enterprise-deployable product — Supabase GoTrue auth, Traefik TLS, structured observability, CI/CD pipeline, API hardening, and auth UI.
+
+- [ ] **Phase 23: Infrastructure Foundation** — Traefik + TLS, observability stack, CI/CD pipeline, API improvements, design polish (zero auth behavior change)
+- [ ] **Phase 24: Auth Surface — Additive** — GoTrue PostgreSQL prerequisites, auth UI pages, non-enforcing JWT plumbing end-to-end
+- [ ] **Phase 25: Auth Enforcement + RBAC** — Mandatory JWT on all dashboard endpoints, role claims, SSE cookie auth, route-level role enforcement
+
+## Phase Details
+
+### Phase 23: Infrastructure Foundation
+**Goal**: Platform serves HTTPS with security headers, all containers emit structured logs to Grafana, CI validates every PR, and API hardening ships — with zero change to existing auth behavior or user workflows
+**Depends on**: Nothing (first phase of v2.0)
+**Requirements**: INFRA-01, INFRA-02, INFRA-03, INFRA-04, INFRA-05, OBS-01, OBS-02, OBS-03, CICD-01, CICD-02, API-01, API-02, API-03, DESIGN-01
+**Success Criteria** (what must be TRUE):
+  1. All existing endpoints respond identically through Traefik as they did through Nginx — no SSE buffering regression, no routing gaps
+  2. HTTPS with a valid certificate resolves at the configured domain; HTTP redirects to HTTPS automatically
+  3. Security headers (HSTS, X-Frame-Options, X-Content-Type-Options, CSP) appear on every response visible in browser DevTools
+  4. Grafana shows live log streams from all Docker containers; a test log entry in FastAPI appears in Grafana within 30 seconds
+  5. A pull request to the GitHub repository triggers the CI pipeline and fails if lint, type-check, or tests fail
+**Plans**: TBD
+
+Plans:
+- [ ] 23-01: Traefik replaces Nginx — routing equivalence, TLS, security headers, CORS, X-Request-ID
+- [ ] 23-02: Observability stack — structlog, Loki + Alloy, Grafana log dashboard
+- [ ] 23-03: CI/CD pipeline — GitHub Actions lint/test/build, API improvements (BaseSettings, pagination, error envelope), typography update
+
+### Phase 24: Auth Surface — Additive
+**Goal**: Users can sign up, log in, and manage their accounts via dedicated auth UI pages — GoTrue issues valid JWTs and the Next.js middleware reads them, but no existing API endpoint rejects unauthenticated requests yet
+**Depends on**: Phase 23
+**Requirements**: AUTH-01, AUTH-02, AUTH-03, AUTH-04, AUTH-05, AUTH-06, AUTH-07, AUTH-08, AUTHUI-01, AUTHUI-02, AUTHUI-03, AUTHUI-04, AUTHUI-05
+**Success Criteria** (what must be TRUE):
+  1. A new user can sign up with email and password, receive a confirmation email, and land on the dashboard — all via the sign-up page matching the design system
+  2. A returning user can log in with email/password, stay logged in after browser refresh, and log out from any page
+  3. A user who forgot their password can request a reset link via the password reset page and set a new password
+  4. A user can enroll TOTP MFA via the MFA screen, scan the QR code in an authenticator app, and complete login with the one-time code
+  5. A user can initiate OAuth login via Google or GitHub buttons and complete the OAuth flow to land on the dashboard
+**Plans**: TBD
+
+Plans:
+- [ ] 24-01: GoTrue PostgreSQL prerequisites + container — pgjwt extension, roles, auth schema, Alembic schema restriction to public
+- [ ] 24-02: Auth UI pages — login, sign-up, password reset, MFA enrollment, OAuth buttons (shadcn/ui, design system)
+- [ ] 24-03: Next.js @supabase/ssr middleware + FastAPI get_optional_user — additive JWT plumbing, session cookie, Bearer forwarding
+
+### Phase 25: Auth Enforcement + RBAC
+**Goal**: All dashboard endpoints require a valid Supabase JWT; users without a session are redirected to login; managers cannot be impersonated by agents; webhook and Langflow callback endpoints continue working unchanged
+**Depends on**: Phase 24
+**Requirements**: RBAC-01, RBAC-02, RBAC-03, RBAC-04, RBAC-05, RBAC-06, RBAC-07
+**Success Criteria** (what must be TRUE):
+  1. An unauthenticated browser request to `/dashboard/*` redirects to the login page instead of loading the dashboard
+  2. An API request to any conversation, assist, or analytics endpoint without a JWT returns 401; a request with an expired JWT returns 401
+  3. An agent's JWT returns 403 when calling a manager-only API endpoint; a manager's JWT succeeds on the same endpoint
+  4. The SSE streaming endpoint authenticates via the Supabase session cookie — the browser EventSource connects without any JavaScript Authorization header
+  5. Webhook ingestion and Langflow callback endpoints continue accepting their existing HMAC/Bearer credentials without any JWT requirement
+**Plans**: TBD
+
+Plans:
+- [ ] 25-01: custom_access_token_hook + user_roles table — role claims in JWT, FastAPI AuthenticatedUser dependency, mandatory JWT enforcement
+- [ ] 25-02: SSE cookie auth + route-level RBAC — SSE authentication via Supabase cookie, manager route restrictions, webhook/callback exemptions
 
 ## Progress
 
@@ -89,5 +148,8 @@ Full details: `milestones/v1.3-ROADMAP.md`
 | 18. Navigation + Design Foundation | v1.3 | 2/2 | Complete | 2026-03-16 |
 | 19. Manager Analytics + Conversation Intelligence | v1.3 | 3/3 | Complete | 2026-03-16 |
 | 20. Agent Workspace Polish | v1.3 | 3/3 | Complete | 2026-03-16 |
-| 21. Local LLM Extraction | — | 2/2 | Complete | 2026-03-16 |
-| 22. Pipeline Hardening + Test Coverage | 2/2 | Complete    | 2026-03-17 | — |
+| 21. Local LLM Extraction | v1.3 | 2/2 | Complete | 2026-03-16 |
+| 22. Pipeline Hardening + Test Coverage | v1.3 | 2/2 | Complete | 2026-03-17 |
+| 23. Infrastructure Foundation | v2.0 | 0/3 | Not started | - |
+| 24. Auth Surface — Additive | v2.0 | 0/3 | Not started | - |
+| 25. Auth Enforcement + RBAC | v2.0 | 0/2 | Not started | - |
