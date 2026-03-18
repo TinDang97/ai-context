@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
+from logging_config import configure_logging
 from middleware.correlation import setup_correlation_middleware
 from procrastinate_app import app as procrastinate_app
 from routers import analytics, assist, conversations, langflow_callback, webhooks
@@ -24,6 +25,7 @@ async def lifespan(app: FastAPI):
 
     DSN format: asyncpg requires 'postgresql://' — strip 'postgresql+asyncpg://' if present.
     """
+    configure_logging()  # Must be first — all subsequent logs are structured
     dsn = os.environ.get("DATABASE_URL", "postgresql://localhost/aicontext")
     if dsn.startswith("postgresql+asyncpg://"):
         dsn = dsn.replace("postgresql+asyncpg://", "postgresql://", 1)
