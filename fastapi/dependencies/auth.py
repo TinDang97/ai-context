@@ -1,10 +1,15 @@
 """Auth dependencies for FastAPI.
 
 Phase 24: get_optional_user — additive, non-enforcing.
-Phase 25: get_current_user — mandatory enforcement.
+         get_optional_user_from_cookie — additive, never raises.
 
-Design: Every code path returns either AuthenticatedUser or None.
-HTTPException is NEVER raised — this is the Phase 24 contract.
+Phase 25: get_required_user — mandatory JWT enforcement. Raises HTTPException(401).
+          require_manager — role gate (manager/admin). Raises HTTPException(403).
+          get_required_user_from_cookie — mandatory SSE cookie auth. Raises HTTPException(401).
+
+Design: Phase 24 functions return AuthenticatedUser or None (no HTTPException raised).
+        Phase 25 functions always return AuthenticatedUser or raise HTTPException.
+        NEVER use get_optional_user on a protected endpoint after Phase 25.
 """
 import base64
 import json
@@ -12,7 +17,7 @@ import logging
 from typing import Optional
 
 import jwt
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from dependencies.settings import get_settings
@@ -117,3 +122,70 @@ def get_optional_user_from_cookie(
     except Exception:
         logger.debug("Cookie parse failed for cookie %r", settings.supabase_cookie_name)
         return None
+
+
+# ---------------------------------------------------------------------------
+# Phase 25: Mandatory enforcement dependencies
+# ---------------------------------------------------------------------------
+
+
+def get_required_user(
+    creds: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+) -> AuthenticatedUser:
+    """Mandatory JWT enforcement for Phase 25.
+
+    Raises HTTPException(401) when token is absent or invalid.
+    NEVER returns None — callers always receive AuthenticatedUser.
+
+    Usage:
+        @router.get("/api/v1/conversations")
+        async def list_conversations(
+            user: AuthenticatedUser = Depends(get_required_user),
+        ):
+            ...
+    """
+    if creds is None:
+        raise HTTPException(status_code=401, detail="MISSING_TOKEN")
+    user = _decode_jwt(creds.credentials)
+    if user is None:
+        raise HTTPException(status_code=401, detail="INVALID_TOKEN")
+    return user
+
+
+def require_manager(
+    user: AuthenticatedUser = Depends(get_required_user),
+) -> AuthenticatedUser:
+    """Require manager or admin role. Raises 403 for agent-role users.
+
+    Usage:
+        @router.get("/api/v1/analytics")
+        async def get_analytics(
+            user: AuthenticatedUser = Depends(require_manager),
+        ):
+            ...
+    """
+    if user.user_role not in ("manager", "admin"):
+        raise HTTPException(status_code=403, detail="INSUFFICIENT_PERMISSIONS")
+    return user
+
+
+def get_required_user_from_cookie(
+    request: Request,
+) -> AuthenticatedUser:
+    """Mandatory cookie auth for SSE endpoints (Phase 25).
+
+    Raises HTTPException(401) when cookie is absent or token invalid.
+    Cannot be used as Depends() for SSE — call inline before EventSourceResponse
+    to ensure the HTTP error is raised before the SSE stream starts.
+
+    Usage:
+        @router.get("/{conversation_id}/stream")
+        async def stream_assist(request: Request, ...) -> EventSourceResponse:
+            user = get_required_user_from_cookie(request)  # raises 401 if invalid
+            ...
+            return EventSourceResponse(generator, ...)
+    """
+    user = get_optional_user_from_cookie(request)
+    if user is None:
+        raise HTTPException(status_code=401, detail="SSE_AUTH_REQUIRED")
+    return user
