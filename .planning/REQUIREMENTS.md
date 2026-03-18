@@ -133,11 +133,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 | RBAC-05 | Phase 25 | Complete |
 | RBAC-06 | Phase 25 | Complete |
 | RBAC-07 | Phase 25 | Complete |
-| INFRA-01 | Phase 23 | Pending |
-| INFRA-02 | Phase 23 | Pending |
-| INFRA-03 | Phase 23 | Pending |
-| INFRA-04 | Phase 23 | Pending |
-| INFRA-05 | Phase 23 | Pending |
+| INFRA-01 | Phase 23 | Complete |
+| INFRA-02 | Phase 23 | Complete |
+| INFRA-03 | Phase 23 | Complete |
+| INFRA-04 | Phase 23 | Complete |
+| INFRA-05 | Phase 23 | Complete |
 | OBS-01 | Phase 23 | Complete |
 | OBS-02 | Phase 23 | Complete |
 | OBS-03 | Phase 23 | Complete |
