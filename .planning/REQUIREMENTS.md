@@ -38,11 +38,11 @@ Requirements for enterprise foundation. Each maps to roadmap phases.
 
 ### Infrastructure Security
 
-- [ ] **INFRA-01**: Traefik replaces Nginx as reverse proxy with equivalent routing
-- [ ] **INFRA-02**: Auto-TLS via Let's Encrypt (ACME) with certificate auto-renewal
-- [ ] **INFRA-03**: Security headers (CSP, HSTS, X-Frame-Options, X-Content-Type-Options) on all responses
-- [ ] **INFRA-04**: CORS middleware with explicit origin allowlist in FastAPI
-- [ ] **INFRA-05**: X-Request-ID propagated across all log entries for correlation
+- [x] **INFRA-01**: Traefik replaces Nginx as reverse proxy with equivalent routing
+- [x] **INFRA-02**: Auto-TLS via Let's Encrypt (ACME) with certificate auto-renewal
+- [x] **INFRA-03**: Security headers (CSP, HSTS, X-Frame-Options, X-Content-Type-Options) on all responses
+- [x] **INFRA-04**: CORS middleware with explicit origin allowlist in FastAPI
+- [x] **INFRA-05**: X-Request-ID propagated across all log entries for correlation
 
 ### Observability
 
