@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v2.0
 milestone_name: Enterprise Foundation
-status: executing
-stopped_at: Completed 23-02-PLAN.md
-last_updated: "2026-03-18T01:51:12.630Z"
-last_activity: 2026-03-18 — 23-01 complete; Traefik replaces Nginx, CORS + X-Request-ID middleware added
+status: in-progress
+stopped_at: "Completed 23-03-PLAN.md"
+last_updated: "2026-03-18T02:35:00Z"
+last_activity: 2026-03-18 — 23-03 complete; CI/CD pipeline, BaseSettings, ErrorEnvelope, cursor pagination, Inter font
 progress:
   total_phases: 3
-  completed_phases: 0
+  completed_phases: 1
   total_plans: 3
-  completed_plans: 2
-  percent: 12
+  completed_plans: 3
+  percent: 100
 ---
 
 # Project State
@@ -21,16 +21,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-03-17)
 
 **Core value:** An agent handling any conversation instantly knows who the customer is, what they feel, and what to do next — regardless of which omnichannel platform they use.
-**Current focus:** v2.0 Enterprise Foundation — Phase 23 plan 23-02 complete, 23-03 next
+**Current focus:** v2.0 Enterprise Foundation — Phase 23 complete (all 3 plans), Phase 24 next
 
 ## Current Position
 
-Phase: 23 of 25 (Infrastructure Foundation)
-Plan: 2 of 3 in Phase 23 complete
+Phase: 23 of 25 (Infrastructure Foundation) — COMPLETE
+Plan: 3 of 3 in Phase 23 complete
 Status: In progress
-Last activity: 2026-03-18 — 23-02 complete; structlog JSON logging, Loki + Alloy + Grafana observability stack
+Last activity: 2026-03-18 — 23-03 complete; GitHub Actions CI/CD, BaseSettings, ErrorEnvelope, cursor pagination, Inter typography
 
-Progress: [██████████] 97%
+Progress: [██████████] 100%
 
 ## Shipped Milestones
 
@@ -60,6 +60,9 @@ Progress: [██████████] 97%
 - [Phase 23-02]: drop add_logger_name processor — PrintLogger has no .name attribute; incompatible with PrintLoggerFactory
 - [Phase 23-02]: force=True in logging.basicConfig — prevents no-op on second call in test suite
 - [Phase 23-02]: gitignore updated to track config YAML in data/ while ignoring runtime data dirs
+- [23-03]: str() not isoformat() for cursor created_at — SQLite stores YYYY-MM-DD HH:MM:SS (space separator); isoformat() T separator causes all rows to satisfy less-than comparison
+- [23-03]: Cursor sorts by ConversationMeta.created_at DESC, conversation_id DESC — creation time is stable sort key; message timestamps are mutable JSON fields
+- [23-03]: Geist Sans fully removed — single --font-sans CSS variable used by globals.css Tailwind theme
 
 ### Pending Todos
 
@@ -73,6 +76,6 @@ Progress: [██████████] 97%
 
 ## Session Continuity
 
-Last session: 2026-03-18T01:51:12.628Z
-Stopped at: Completed 23-02-PLAN.md
-Resume: Run /gsd:execute-phase 23 (next plan: 23-03 CI/CD + API improvements)
+Last session: 2026-03-18T02:35:00Z
+Stopped at: Completed 23-03-PLAN.md — GitHub Actions CI/CD, BaseSettings, ErrorEnvelope, cursor pagination, Inter typography
+Resume: Run /gsd:execute-phase 24 (Phase 24: GoTrue Auth Foundation)

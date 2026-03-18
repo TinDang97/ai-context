@@ -52,18 +52,18 @@ Requirements for enterprise foundation. Each maps to roadmap phases.
 
 ### CI/CD
 
-- [ ] **CICD-01**: GitHub Actions: lint + type-check + test on pull request
-- [ ] **CICD-02**: GitHub Actions: Docker image build + push to GHCR on merge
+- [x] **CICD-01**: GitHub Actions: lint + type-check + test on pull request
+- [x] **CICD-02**: GitHub Actions: Docker image build + push to GHCR on merge
 
 ### API Improvements
 
-- [ ] **API-01**: Pydantic BaseSettings validates all required env vars at startup (fail-fast)
-- [ ] **API-02**: Cursor-based pagination on /api/v1/conversations endpoint
-- [ ] **API-03**: Standardized error response envelope with error codes on all endpoints
+- [x] **API-01**: Pydantic BaseSettings validates all required env vars at startup (fail-fast)
+- [x] **API-02**: Cursor-based pagination on /api/v1/conversations endpoint
+- [x] **API-03**: Standardized error response envelope with error codes on all endpoints
 
 ### Design Polish
 
-- [ ] **DESIGN-01**: Dashboard typography switched to clean, readable font optimized for extended agent work sessions
+- [x] **DESIGN-01**: Dashboard typography switched to clean, readable font optimized for extended agent work sessions
 
 ## v2.1 Requirements
 
@@ -141,12 +141,12 @@ Which phases cover which requirements. Updated during roadmap creation.
 | OBS-01 | Phase 23 | Complete |
 | OBS-02 | Phase 23 | Complete |
 | OBS-03 | Phase 23 | Complete |
-| CICD-01 | Phase 23 | Pending |
-| CICD-02 | Phase 23 | Pending |
-| API-01 | Phase 23 | Pending |
-| API-02 | Phase 23 | Pending |
-| API-03 | Phase 23 | Pending |
-| DESIGN-01 | Phase 23 | Pending |
+| CICD-01 | Phase 23 | Complete |
+| CICD-02 | Phase 23 | Complete |
+| API-01 | Phase 23 | Complete |
+| API-02 | Phase 23 | Complete |
+| API-03 | Phase 23 | Complete |
+| DESIGN-01 | Phase 23 | Complete |
 
 **Coverage:**
 - v2.0 requirements: 34 total

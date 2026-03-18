@@ -68,7 +68,7 @@ Full details: `milestones/v1.3-ROADMAP.md`
 
 **Milestone Goal:** Transform AI Context from self-hosted prototype to enterprise-deployable product — Supabase GoTrue auth, Traefik TLS, structured observability, CI/CD pipeline, API hardening, and auth UI.
 
-- 🚧 **Phase 23: Infrastructure Foundation** — Traefik + TLS, observability stack, CI/CD pipeline, API improvements, design polish (zero auth behavior change) — 1/3 plans complete
+- ✅ **Phase 23: Infrastructure Foundation** — Traefik + TLS, observability stack, CI/CD pipeline, API improvements, design polish (zero auth behavior change) — 3/3 plans complete (2026-03-18)
 - [ ] **Phase 24: Auth Surface — Additive** — GoTrue PostgreSQL prerequisites, auth UI pages, non-enforcing JWT plumbing end-to-end
 - [ ] **Phase 25: Auth Enforcement + RBAC** — Mandatory JWT on all dashboard endpoints, role claims, SSE cookie auth, route-level role enforcement
 
@@ -88,8 +88,8 @@ Full details: `milestones/v1.3-ROADMAP.md`
 
 Plans:
 - [x] 23-01-PLAN.md — Traefik replaces Nginx: routing equivalence, TLS, security headers, CORS, X-Request-ID (2026-03-18)
-- [ ] 23-02-PLAN.md — Observability stack: structlog, Loki + Alloy, Grafana log dashboard
-- [ ] 23-03-PLAN.md — CI/CD pipeline, API improvements (BaseSettings, pagination, error envelope), typography update
+- [x] 23-02-PLAN.md — Observability stack: structlog, Loki + Alloy, Grafana log dashboard (2026-03-18)
+- [x] 23-03-PLAN.md — CI/CD pipeline, API improvements (BaseSettings, pagination, error envelope), typography update (2026-03-18)
 
 ### Phase 24: Auth Surface — Additive
 **Goal**: Users can sign up, log in, and manage their accounts via dedicated auth UI pages — GoTrue issues valid JWTs and the Next.js middleware reads them, but no existing API endpoint rejects unauthenticated requests yet
@@ -150,6 +150,6 @@ Plans:
 | 20. Agent Workspace Polish | v1.3 | 3/3 | Complete | 2026-03-16 |
 | 21. Local LLM Extraction | v1.3 | 2/2 | Complete | 2026-03-16 |
 | 22. Pipeline Hardening + Test Coverage | v1.3 | 2/2 | Complete | 2026-03-17 |
-| 23. Infrastructure Foundation | 2/3 | In Progress|  | - |
+| 23. Infrastructure Foundation | v2.0 | 3/3 | Complete | 2026-03-18 |
 | 24. Auth Surface — Additive | v2.0 | 0/3 | Not started | - |
 | 25. Auth Enforcement + RBAC | v2.0 | 0/2 | Not started | - |
