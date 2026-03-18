@@ -118,11 +118,11 @@ Plans:
   3. An agent's JWT returns 403 when calling a manager-only API endpoint; a manager's JWT succeeds on the same endpoint
   4. The SSE streaming endpoint authenticates via the Supabase session cookie — the browser EventSource connects without any JavaScript Authorization header
   5. Webhook ingestion and Langflow callback endpoints continue accepting their existing HMAC/Bearer credentials without any JWT requirement
-**Plans**: TBD
+**Plans**: 2 plans
 
 Plans:
-- [ ] 25-01: custom_access_token_hook + user_roles table — role claims in JWT, FastAPI AuthenticatedUser dependency, mandatory JWT enforcement
-- [ ] 25-02: SSE cookie auth + route-level RBAC — SSE authentication via Supabase cookie, manager route restrictions, webhook/callback exemptions
+- [ ] 25-01-PLAN.md — RBAC foundation: user_roles table, custom_access_token_hook, GoTrue hook registration, Settings enforcement, get_required_user + require_manager dependencies
+- [ ] 25-02-PLAN.md — Route enforcement: JWT on conversations/assist/analytics, SSE cookie auth, manager role gate, webhook/callback exemption, Next.js middleware role gate
 
 ## Progress
 
