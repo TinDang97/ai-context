@@ -20,11 +20,11 @@ Requirements for enterprise foundation. Each maps to roadmap phases.
 
 ### Auth UI
 
-- [ ] **AUTHUI-01**: Login page with email/password form matching design system
-- [ ] **AUTHUI-02**: Sign-up page with email/password registration
-- [ ] **AUTHUI-03**: Password reset request page
-- [ ] **AUTHUI-04**: MFA/TOTP enrollment and verification screen
-- [ ] **AUTHUI-05**: OAuth provider buttons (Google, GitHub) on login page
+- [x] **AUTHUI-01**: Login page with email/password form matching design system
+- [x] **AUTHUI-02**: Sign-up page with email/password registration
+- [x] **AUTHUI-03**: Password reset request page
+- [x] **AUTHUI-04**: MFA/TOTP enrollment and verification screen
+- [x] **AUTHUI-05**: OAuth provider buttons (Google, GitHub) on login page
 
 ### Authorization
 
@@ -121,11 +121,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 | AUTH-06 | Phase 24 | Complete |
 | AUTH-07 | Phase 24 | Complete |
 | AUTH-08 | Phase 24 | Complete |
-| AUTHUI-01 | Phase 24 | Pending |
-| AUTHUI-02 | Phase 24 | Pending |
-| AUTHUI-03 | Phase 24 | Pending |
-| AUTHUI-04 | Phase 24 | Pending |
-| AUTHUI-05 | Phase 24 | Pending |
+| AUTHUI-01 | Phase 24 | Complete |
+| AUTHUI-02 | Phase 24 | Complete |
+| AUTHUI-03 | Phase 24 | Complete |
+| AUTHUI-04 | Phase 24 | Complete |
+| AUTHUI-05 | Phase 24 | Complete |
 | RBAC-01 | Phase 25 | Pending |
 | RBAC-02 | Phase 25 | Pending |
 | RBAC-03 | Phase 25 | Pending |

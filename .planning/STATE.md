@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v2.0
 milestone_name: Enterprise Foundation
 status: executing
-stopped_at: Completed 24-01-PLAN.md — GoTrue prerequisites, Docker service, Alembic restriction, pyjwt, Settings auth fields
-last_updated: "2026-03-18T02:24:27.471Z"
-last_activity: 2026-03-18 — 24-01 complete; GoTrue prerequisites, Docker service, Alembic restriction, pyjwt, Settings auth fields
+stopped_at: "Completed 24-02-PLAN.md — Auth UI pages: Supabase client helpers, login/signup/forgot-password/MFA pages, auth callback routes, 20 vitest tests"
+last_updated: "2026-03-18T02:32:02.128Z"
+last_activity: 2026-03-18 — 24-02 complete; Auth UI pages, Supabase client helpers, login/signup/forgot-password/MFA pages, 20 vitest tests
 progress:
   total_phases: 3
   completed_phases: 1
   total_plans: 6
-  completed_plans: 4
-  percent: 100
+  completed_plans: 5
+  percent: 97
 ---
 
 # Project State
@@ -21,16 +21,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-03-17)
 
 **Core value:** An agent handling any conversation instantly knows who the customer is, what they feel, and what to do next — regardless of which omnichannel platform they use.
-**Current focus:** v2.0 Enterprise Foundation — Phase 24 in progress (1 of 3 plans complete)
+**Current focus:** v2.0 Enterprise Foundation — Phase 24 in progress (2 of 3 plans complete)
 
 ## Current Position
 
 Phase: 24 of 25 (Auth Surface Additive) — In Progress
-Plan: 1 of 3 in Phase 24 complete (24-01 done; 24-02 and 24-03 pending)
+Plan: 2 of 3 in Phase 24 complete (24-01 and 24-02 done; 24-03 pending)
 Status: In progress
-Last activity: 2026-03-18 — 24-01 complete; GoTrue prerequisites, Docker service, Alembic restriction, pyjwt, Settings auth fields
+Last activity: 2026-03-18 — 24-02 complete; Auth UI pages, Supabase client helpers, login/signup/forgot-password/MFA pages, 20 vitest tests
 
-Progress: [█████████░] 94%
+Progress: [██████████] 97%
 
 ## Shipped Milestones
 
@@ -67,6 +67,8 @@ Progress: [█████████░] 94%
 - [Phase 24]: postgres superuser alias role created via init SQL — GoTrue migrations hardcode postgres role; container uses POSTGRES_USER=postgres_admin
 - [Phase 24]: pgjwt extension NOT required — GoTrue signs JWTs in Go; pgjwt only needed for PostgREST auth.jwt() which is not deployed
 - [Phase 24]: supabase_jwt_secret defaults to empty string in Phase 24 — additive/non-enforcing; Phase 25 will enforce non-empty
+- [Phase 24-auth-surface-additive]: Force-add widget/lib with git -f: root .gitignore has lib/ for Python artifacts, incorrectly blocks Next.js widget/lib directory
+- [Phase 24-auth-surface-additive]: @supabase/ssr async cookies() pattern used in server.ts — Next.js 15 requires await cookies() in all server components
 
 ### Pending Todos
 
@@ -80,6 +82,6 @@ Progress: [█████████░] 94%
 
 ## Session Continuity
 
-Last session: 2026-03-18T02:24:27.470Z
-Stopped at: Completed 24-01-PLAN.md — GoTrue prerequisites, Docker service, Alembic restriction, pyjwt, Settings auth fields
+Last session: 2026-03-18T02:32:02.126Z
+Stopped at: Completed 24-02-PLAN.md — Auth UI pages: Supabase client helpers, login/signup/forgot-password/MFA pages, auth callback routes, 20 vitest tests
 Resume: Run /gsd:execute-phase 24 (Phase 24: GoTrue Auth Foundation)

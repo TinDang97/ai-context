@@ -151,5 +151,5 @@ Plans:
 | 21. Local LLM Extraction | v1.3 | 2/2 | Complete | 2026-03-16 |
 | 22. Pipeline Hardening + Test Coverage | v1.3 | 2/2 | Complete | 2026-03-17 |
 | 23. Infrastructure Foundation | v2.0 | Complete    | 2026-03-18 | 2026-03-18 |
-| 24. Auth Surface — Additive | 1/3 | In Progress|  | - |
+| 24. Auth Surface — Additive | 2/3 | In Progress|  | - |
 | 25. Auth Enforcement + RBAC | v2.0 | 0/2 | Not started | - |
