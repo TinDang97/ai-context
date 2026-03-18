@@ -150,6 +150,6 @@ Plans:
 | 20. Agent Workspace Polish | v1.3 | 3/3 | Complete | 2026-03-16 |
 | 21. Local LLM Extraction | v1.3 | 2/2 | Complete | 2026-03-16 |
 | 22. Pipeline Hardening + Test Coverage | v1.3 | 2/2 | Complete | 2026-03-17 |
-| 23. Infrastructure Foundation | v2.0 | 3/3 | Complete | 2026-03-18 |
+| 23. Infrastructure Foundation | v2.0 | Complete    | 2026-03-18 | 2026-03-18 |
 | 24. Auth Surface — Additive | v2.0 | 0/3 | Not started | - |
 | 25. Auth Enforcement + RBAC | v2.0 | 0/2 | Not started | - |
