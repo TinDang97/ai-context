@@ -1,0 +1,17 @@
+feat(23-01): replace Nginx with Traefik, add CORS and X-Request-ID middleware
+
+- Remove nginx service from docker-compose.yml; add traefik:v3.6 with ACME HTTP
+  challenge TLS, HTTP-to-HTTPS redirect, and letsencrypt named volume
+- Add Traefik routing labels to aictx (PathPrefix /api, /health, /spike),
+  dashboard (/widget, /dashboard, /_next with strip-widget middleware),
+  and chatwoot (catch-all Host rule, priority=1)
+- Define sec-headers middleware on traefik service: HSTS, X-Frame-Options,
+  X-Content-Type-Options, CSP — applied to all three routers
+- Add fastapi/middleware/correlation.py: CorrelationIdMiddleware with
+  header_name="X-Request-Id" and structlog contextvars binding per request
+- Update fastapi/main.py: CORSMiddleware with CORS_ORIGINS env-var allowlist
+  (never wildcard), then setup_correlation_middleware(app)
+- Add DOMAIN, ACME_EMAIL, CORS_ORIGINS to aictx.env.example
+- Install structlog==25.5.0, asgi-correlation-id==4.3.4, pydantic-settings==2.13.1
+
+author: Tin Dang

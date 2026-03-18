@@ -3,8 +3,10 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
+from middleware.correlation import setup_correlation_middleware
 from procrastinate_app import app as procrastinate_app
 from routers import analytics, assist, conversations, langflow_callback, webhooks
 from services.pg_notify import PostgresListener
@@ -34,6 +36,22 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+
+# CORS middleware — explicit origin allowlist from env var (never wildcard)
+_cors_origins = [
+    o.strip()
+    for o in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["*"],
+)
+
+# X-Request-ID correlation middleware — reads header from Traefik, binds to structlog context
+setup_correlation_middleware(app)
 
 app.include_router(webhooks.router)
 app.include_router(assist.router)
