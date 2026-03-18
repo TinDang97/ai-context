@@ -101,12 +101,12 @@ Plans:
   3. A user who forgot their password can request a reset link via the password reset page and set a new password
   4. A user can enroll TOTP MFA via the MFA screen, scan the QR code in an authenticator app, and complete login with the one-time code
   5. A user can initiate OAuth login via Google or GitHub buttons and complete the OAuth flow to land on the dashboard
-**Plans**: TBD
+**Plans**: 3 plans
 
 Plans:
-- [ ] 24-01: GoTrue PostgreSQL prerequisites + container — pgjwt extension, roles, auth schema, Alembic schema restriction to public
-- [ ] 24-02: Auth UI pages — login, sign-up, password reset, MFA enrollment, OAuth buttons (shadcn/ui, design system)
-- [ ] 24-03: Next.js @supabase/ssr middleware + FastAPI get_optional_user — additive JWT plumbing, session cookie, Bearer forwarding
+- [ ] 24-01-PLAN.md — GoTrue PostgreSQL prerequisites, Docker Compose service, Alembic schema restriction, PyJWT dependency, Settings update
+- [ ] 24-02-PLAN.md — Supabase client helpers, auth UI pages (login, sign-up, password reset, MFA enrollment), OAuth callback routes
+- [ ] 24-03-PLAN.md — Next.js @supabase/ssr middleware, FastAPI get_optional_user + get_optional_user_from_cookie JWT dependency
 
 ### Phase 25: Auth Enforcement + RBAC
 **Goal**: All dashboard endpoints require a valid Supabase JWT; users without a session are redirected to login; managers cannot be impersonated by agents; webhook and Langflow callback endpoints continue working unchanged
