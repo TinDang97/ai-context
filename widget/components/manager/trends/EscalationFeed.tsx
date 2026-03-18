@@ -14,9 +14,9 @@ interface EscalationFeedProps {
 
 const sentimentBadgeClass: Record<string, string> = {
   frustrated:
-    "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200 border-red-200 dark:border-red-800",
+    "bg-sentiment-frustrated/10 text-sentiment-frustrated border-sentiment-frustrated/20",
   negative:
-    "bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200 border-orange-200 dark:border-orange-800",
+    "bg-sentiment-negative/10 text-sentiment-negative border-sentiment-negative/20",
 };
 
 const trendIndicator: Record<string, string> = {

@@ -12,30 +12,37 @@ interface SuggestedResponsesV2Props {
 }
 
 const toneColors: Record<SuggestedResponse["tone"], string> = {
-  empathetic: "bg-violet-500/10 text-violet-700",
-  professional: "bg-blue-500/10 text-blue-700",
-  casual: "bg-emerald-500/10 text-emerald-700",
+  empathetic: "bg-violet-500/10 text-violet-700 dark:text-violet-400",
+  professional: "bg-blue-500/10 text-blue-700 dark:text-blue-400",
+  casual: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
 };
 
 export function SuggestedResponsesV2({ responses, stale }: SuggestedResponsesV2Props) {
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 
   function handleCopy(text: string, index: number) {
-    navigator.clipboard.writeText(text).then(() => {
-      setCopiedIndex(index);
-      setTimeout(() => setCopiedIndex(null), 1500);
-    });
+    navigator.clipboard.writeText(text).then(
+      () => {
+        setCopiedIndex(index);
+        setTimeout(() => setCopiedIndex(null), 1500);
+      },
+      () => {
+        /* clipboard access denied — silently ignore in non-secure contexts */
+      }
+    );
   }
 
   return (
     <div className={cn("space-y-2", stale && "opacity-60")}>
       {responses.map((response, idx) => (
-        <div
+        <button
           key={idx}
+          type="button"
           data-testid="response-card"
           className={cn(
-            "group rounded-lg border border-border p-3 cursor-pointer transition-all duration-150",
+            "group w-full text-left rounded-lg border border-border p-3 cursor-pointer transition-all duration-150",
             "hover:bg-accent/50 hover:border-primary/20",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             idx === 0 && "ring-1 ring-primary/10"
           )}
           onClick={() => handleCopy(response.text, idx)}
@@ -50,7 +57,7 @@ export function SuggestedResponsesV2({ responses, stale }: SuggestedResponsesV2P
               copiedIndex === idx ? "opacity-100" : "opacity-0 group-hover:opacity-100"
             )}>
               {copiedIndex === idx ? (
-                <span className="inline-flex items-center gap-1 text-xs text-green-600">
+                <span className="inline-flex items-center gap-1 text-xs text-sentiment-positive">
                   <Check className="h-3 w-3" /> Copied
                 </span>
               ) : (
@@ -60,7 +67,7 @@ export function SuggestedResponsesV2({ responses, stale }: SuggestedResponsesV2P
               )}
             </div>
           </div>
-        </div>
+        </button>
       ))}
     </div>
   );

@@ -32,7 +32,7 @@ const idleState: AssistState = {
 };
 
 const connectingState: AssistState = {
-  conversationId: 42,
+  conversationId: "42",
   contextCard: null,
   assistData: null,
   status: "connecting",
@@ -40,7 +40,7 @@ const connectingState: AssistState = {
 };
 
 const liveState: AssistState = {
-  conversationId: 42,
+  conversationId: "42",
   contextCard: mockContextCard,
   assistData: mockAssistData,
   status: "live",
@@ -48,7 +48,7 @@ const liveState: AssistState = {
 };
 
 const staleState: AssistState = {
-  conversationId: 42,
+  conversationId: "42",
   contextCard: mockContextCard,
   assistData: mockAssistData,
   status: "stale",
@@ -56,7 +56,7 @@ const staleState: AssistState = {
 };
 
 const degradedState: AssistState = {
-  conversationId: 42,
+  conversationId: "42",
   contextCard: null,
   assistData: null,
   status: "degraded",

@@ -52,7 +52,8 @@ export function NavBar() {
         </div>
         <button
           onClick={handleLogout}
-          className="px-3 py-1.5 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
+          aria-label="Log out"
+          className="px-3 py-1.5 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Log out
         </button>

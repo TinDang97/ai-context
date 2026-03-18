@@ -45,8 +45,9 @@ export function AssistPanel({ state, onRefresh }: AssistPanelProps) {
             <button
               onClick={handleRefresh}
               disabled={refreshing}
-              className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50"
+              className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               title="Refresh assist analysis"
+              aria-label="Refresh assist analysis"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
             </button>

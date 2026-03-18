@@ -10,20 +10,20 @@ interface NextBestActionsV2Props {
 }
 
 const priorityCardStyles: Record<NextBestAction["priority"], string> = {
-  high: "border-l-4 border-l-destructive bg-destructive/5",
-  medium: "border-l-4 border-l-amber-500 bg-transparent",
+  high: "border-l-4 border-l-priority-high bg-priority-high/5",
+  medium: "border-l-4 border-l-priority-medium bg-transparent",
   low: "border-l border-muted-foreground/30 bg-transparent opacity-70",
 };
 
 const priorityBadgeStyles: Record<NextBestAction["priority"], string> = {
-  high: "bg-destructive/10 text-destructive border-destructive/20",
-  medium: "bg-amber-500/10 text-amber-700 border-amber-500/20",
+  high: "bg-priority-high/10 text-priority-high border-priority-high/20",
+  medium: "bg-priority-medium/10 text-priority-medium border-priority-medium/20",
   low: "bg-muted text-muted-foreground border-border",
 };
 
 const priorityDotColors: Record<NextBestAction["priority"], string> = {
-  high: "bg-destructive",
-  medium: "bg-amber-500",
+  high: "bg-priority-high",
+  medium: "bg-priority-medium",
   low: "bg-muted-foreground/40",
 };
 

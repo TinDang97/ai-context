@@ -87,10 +87,9 @@ describe("SuggestedResponsesV2", () => {
     });
   });
 
-  it("empathetic tone badge has bg-violet-500/10 token class (not dark: hardcoded)", () => {
+  it("empathetic tone badge has bg-violet-500/10 token class", () => {
     render(<SuggestedResponsesV2 responses={mockResponses} stale={false} />);
     const badge = screen.getAllByText("empathetic")[0];
-    // The badge element itself should use bg-violet-500/10 (not dark:bg-violet-500/10)
     expect(badge.className).toContain("bg-violet-500/10");
   });
 
@@ -100,15 +99,14 @@ describe("SuggestedResponsesV2", () => {
     expect(badge.className).toContain("text-violet-700");
   });
 
-  it("Copied indicator uses text-green-600 (no dark:text-green-400)", () => {
+  it("Copied indicator uses sentiment-positive token", () => {
     render(<SuggestedResponsesV2 responses={mockResponses} stale={false} />);
     const firstCard = screen.getByText("I understand your concern").closest("[data-testid='response-card']");
     fireEvent.click(firstCard!);
     waitFor(() => {
       const copiedEl = screen.getByText("Copied").closest("span");
       expect(copiedEl).toBeTruthy();
-      expect(copiedEl!.className).toContain("text-green-600");
-      expect(copiedEl!.className).not.toContain("dark:");
+      expect(copiedEl!.className).toContain("text-sentiment-positive");
     });
   });
 

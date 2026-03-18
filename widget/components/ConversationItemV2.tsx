@@ -24,11 +24,13 @@ function ChannelIcon({ channel }: { channel: string }) {
 function SentimentDot({ label }: { label: string | null }) {
   const colorClass =
     label === "positive"
-      ? "bg-green-500"
+      ? "bg-sentiment-positive"
       : label === "neutral"
-      ? "bg-amber-500"
-      : label === "negative" || label === "frustrated"
-      ? "bg-red-500"
+      ? "bg-sentiment-neutral"
+      : label === "negative"
+      ? "bg-sentiment-negative"
+      : label === "frustrated"
+      ? "bg-sentiment-frustrated"
       : "bg-muted-foreground/40";
 
   return (
@@ -47,7 +49,7 @@ function TrendChip({ trend }: { trend: ConversationSummaryItem["sentiment_trend"
     return <Minus data-testid="trend-stable" className="h-3 w-3 shrink-0 text-muted-foreground" />;
   }
   if (trend === "improving") {
-    return <TrendingDown data-testid="trend-improving" className="h-3 w-3 shrink-0 text-green-600" />;
+    return <TrendingDown data-testid="trend-improving" className="h-3 w-3 shrink-0 text-sentiment-improving" />;
   }
   return null;
 }
@@ -61,7 +63,7 @@ export function ConversationItemV2({ item, selected, onClick }: ConversationItem
       aria-selected={selected}
       onClick={onClick}
       className={cn(
-        "w-full text-left px-3 py-2 flex items-start gap-2 transition-colors duration-100 border-l-2",
+        "w-full text-left px-3 py-2 flex items-start gap-2 transition-colors duration-100 border-l-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
         selected
           ? "bg-accent/50 border-l-primary"
           : "border-l-transparent hover:bg-accent/30"

@@ -10,10 +10,10 @@ interface SentimentBadgeProps {
 }
 
 const labelColors: Record<SentimentResult["label"], string> = {
-  positive: "bg-green-50 text-green-700 border-green-200 dark:bg-green-500/10 dark:text-green-400 dark:border-green-500/20",
-  neutral: "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20",
-  negative: "bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-500/10 dark:text-orange-400 dark:border-orange-500/20",
-  frustrated: "bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20",
+  positive: "bg-sentiment-positive/10 text-sentiment-positive border-sentiment-positive/20",
+  neutral: "bg-sentiment-neutral/10 text-sentiment-neutral border-sentiment-neutral/20",
+  negative: "bg-sentiment-negative/10 text-sentiment-negative border-sentiment-negative/20",
+  frustrated: "bg-sentiment-frustrated/10 text-sentiment-frustrated border-sentiment-frustrated/20",
 };
 
 const TrendIcon: Record<SentimentResult["trend"], React.ComponentType<{ className?: string }>> = {

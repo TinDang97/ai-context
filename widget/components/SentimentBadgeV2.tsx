@@ -10,10 +10,10 @@ interface SentimentBadgeV2Props {
 }
 
 const labelColors: Record<SentimentResult["label"], string> = {
-  positive: "bg-green-500/10 text-green-700 border-green-500/20",
-  neutral: "bg-amber-500/10 text-amber-700 border-amber-500/20",
-  negative: "bg-orange-500/10 text-orange-700 border-orange-500/20",
-  frustrated: "bg-destructive/10 text-destructive border-destructive/20",
+  positive: "bg-sentiment-positive/10 text-sentiment-positive border-sentiment-positive/20",
+  neutral: "bg-sentiment-neutral/10 text-sentiment-neutral border-sentiment-neutral/20",
+  negative: "bg-sentiment-negative/10 text-sentiment-negative border-sentiment-negative/20",
+  frustrated: "bg-sentiment-frustrated/10 text-sentiment-frustrated border-sentiment-frustrated/20",
 };
 
 const TrendIcon: Record<SentimentResult["trend"], React.ComponentType<{ className?: string }>> = {
@@ -23,8 +23,8 @@ const TrendIcon: Record<SentimentResult["trend"], React.ComponentType<{ classNam
 };
 
 function intensityFillColor(intensity: number): string {
-  if (intensity > 0.7) return "bg-destructive/70";
-  if (intensity >= 0.4) return "bg-amber-500/70";
+  if (intensity > 0.7) return "bg-sentiment-frustrated/70";
+  if (intensity >= 0.4) return "bg-priority-medium/70";
   return "bg-muted-foreground/40";
 }
 

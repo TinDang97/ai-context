@@ -8,10 +8,10 @@ interface EmotionJourneyProps {
 }
 
 const dotColor: Record<SentimentResult["label"], string> = {
-  positive: "bg-green-500 dark:bg-green-400",
-  neutral: "bg-amber-400 dark:bg-amber-300",
-  negative: "bg-orange-500 dark:bg-orange-400",
-  frustrated: "bg-red-500 dark:bg-red-400",
+  positive: "bg-sentiment-positive",
+  neutral: "bg-sentiment-neutral",
+  negative: "bg-sentiment-negative",
+  frustrated: "bg-sentiment-frustrated",
 };
 
 const labelAbbrev: Record<SentimentResult["label"], string> = {

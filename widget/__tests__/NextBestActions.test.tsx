@@ -24,18 +24,18 @@ describe("NextBestActionsV2", () => {
     expect(screen.getByText("Minor improvement request")).toBeInTheDocument();
   });
 
-  it("high-priority card has border-l-destructive class", () => {
+  it("high-priority card has border-l-priority-high class", () => {
     render(<NextBestActionsV2 actions={mockActions} stale={false} />);
     const highCard = document.querySelector("[data-priority='high']");
     expect(highCard).toBeTruthy();
-    expect(highCard!.className).toContain("border-l-destructive");
+    expect(highCard!.className).toContain("border-l-priority-high");
   });
 
-  it("high-priority card has bg-destructive/5 class", () => {
+  it("high-priority card has bg-priority-high/5 class", () => {
     render(<NextBestActionsV2 actions={mockActions} stale={false} />);
     const highCard = document.querySelector("[data-priority='high']");
     expect(highCard).toBeTruthy();
-    expect(highCard!.className).toContain("bg-destructive/5");
+    expect(highCard!.className).toContain("bg-priority-high/5");
   });
 
   it("high-priority action text uses font-semibold", () => {
@@ -44,11 +44,11 @@ describe("NextBestActionsV2", () => {
     expect(actionText.className).toContain("font-semibold");
   });
 
-  it("medium-priority card has border-l-amber-500 class", () => {
+  it("medium-priority card has border-l-priority-medium class", () => {
     render(<NextBestActionsV2 actions={mockActions} stale={false} />);
     const medCard = document.querySelector("[data-priority='medium']");
     expect(medCard).toBeTruthy();
-    expect(medCard!.className).toContain("border-l-amber-500");
+    expect(medCard!.className).toContain("border-l-priority-medium");
   });
 
   it("low-priority card has opacity-70 class", () => {

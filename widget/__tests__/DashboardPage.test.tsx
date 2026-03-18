@@ -27,6 +27,7 @@ const mockConversations: ConversationSummaryItem[] = [
     sentiment_label: "positive",
     last_message_preview: "Hi there",
     last_activity: "2024-01-01T10:00:00Z",
+    sentiment_trend: null,
   },
 ];
 
@@ -39,7 +40,7 @@ const idleState: AssistState = {
 };
 
 beforeEach(() => {
-  vi.mocked(useAssistStream).mockReturnValue(idleState);
+  vi.mocked(useAssistStream).mockReturnValue({ ...idleState, refresh: vi.fn() });
   vi.mocked(useConversationList).mockReturnValue({
     conversations: mockConversations,
     loading: false,
@@ -75,6 +76,7 @@ describe("DashboardPage", () => {
       ...idleState,
       conversationId: "42",
       status: "connecting",
+      refresh: vi.fn(),
     });
     await renderDashboard();
     fireEvent.click(screen.getByText("Test User"));

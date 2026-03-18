@@ -16,18 +16,18 @@ const statusConfig: Record<AssistStatus, StatusConfig> = {
   },
   connecting: {
     label: "Connecting",
-    dotClass: "bg-amber-500 animate-pulse",
-    textClass: "text-amber-600",
+    dotClass: "bg-priority-medium animate-pulse",
+    textClass: "text-priority-medium",
   },
   live: {
     label: "Live",
-    dotClass: "bg-green-500",
-    textClass: "text-green-600",
+    dotClass: "bg-sentiment-positive",
+    textClass: "text-sentiment-positive",
   },
   stale: {
     label: "Stale",
-    dotClass: "bg-amber-500",
-    textClass: "text-amber-600",
+    dotClass: "bg-priority-medium",
+    textClass: "text-priority-medium",
   },
   degraded: {
     label: "Degraded",

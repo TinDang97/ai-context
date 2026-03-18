@@ -42,18 +42,18 @@ describe("SentimentBadgeV2", () => {
     expect(screen.getByText("30%")).toBeInTheDocument();
   });
 
-  it("intensity bar fill has destructive color class for intensity > 0.7", () => {
+  it("intensity bar fill has frustrated token class for intensity > 0.7", () => {
     render(<SentimentBadgeV2 sentiment={mockPositive} stale={false} />);
     const fill = document.querySelector("[data-testid='intensity-fill']");
     expect(fill).toBeTruthy();
-    expect(fill!.className).toContain("bg-destructive/70");
+    expect(fill!.className).toContain("bg-sentiment-frustrated/70");
   });
 
-  it("intensity bar fill has amber color class for intensity 0.4-0.7", () => {
+  it("intensity bar fill has priority-medium token class for intensity 0.4-0.7", () => {
     render(<SentimentBadgeV2 sentiment={mockNeutral} stale={false} />);
     const fill = document.querySelector("[data-testid='intensity-fill']");
     expect(fill).toBeTruthy();
-    expect(fill!.className).toContain("bg-amber-500/70");
+    expect(fill!.className).toContain("bg-priority-medium/70");
   });
 
   it("intensity bar fill has muted color class for intensity < 0.4", () => {

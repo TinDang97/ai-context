@@ -41,15 +41,15 @@ describe("ConnectionStatus", () => {
     expect(dot).toBeTruthy();
   });
 
-  it("renders a green dot for the live state", () => {
+  it("renders a sentiment-positive dot for the live state", () => {
     const { container } = render(<ConnectionStatus status="live" />);
-    const dot = container.querySelector(".bg-green-500");
+    const dot = container.querySelector(".bg-sentiment-positive");
     expect(dot).toBeTruthy();
   });
 
-  it("renders an amber dot for the stale state", () => {
+  it("renders a priority-medium dot for the stale state", () => {
     const { container } = render(<ConnectionStatus status="stale" />);
-    const dot = container.querySelector(".bg-amber-500");
+    const dot = container.querySelector(".bg-priority-medium");
     expect(dot).toBeTruthy();
   });
 
