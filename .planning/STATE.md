@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v2.0
 milestone_name: Enterprise Foundation
 status: executing
-stopped_at: Completed 23-03-PLAN.md — GitHub Actions CI/CD, BaseSettings, ErrorEnvelope, cursor pagination, Inter typography
-last_updated: "2026-03-18T02:02:18.093Z"
-last_activity: 2026-03-18 — 23-03 complete; GitHub Actions CI/CD, BaseSettings, ErrorEnvelope, cursor pagination, Inter typography
+stopped_at: Completed 24-01-PLAN.md — GoTrue prerequisites, Docker service, Alembic restriction, pyjwt, Settings auth fields
+last_updated: "2026-03-18T02:24:27.471Z"
+last_activity: 2026-03-18 — 24-01 complete; GoTrue prerequisites, Docker service, Alembic restriction, pyjwt, Settings auth fields
 progress:
   total_phases: 3
   completed_phases: 1
-  total_plans: 3
-  completed_plans: 3
+  total_plans: 6
+  completed_plans: 4
   percent: 100
 ---
 
@@ -21,16 +21,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-03-17)
 
 **Core value:** An agent handling any conversation instantly knows who the customer is, what they feel, and what to do next — regardless of which omnichannel platform they use.
-**Current focus:** v2.0 Enterprise Foundation — Phase 23 complete (all 3 plans), Phase 24 next
+**Current focus:** v2.0 Enterprise Foundation — Phase 24 in progress (1 of 3 plans complete)
 
 ## Current Position
 
-Phase: 23 of 25 (Infrastructure Foundation) — COMPLETE
-Plan: 3 of 3 in Phase 23 complete
+Phase: 24 of 25 (Auth Surface Additive) — In Progress
+Plan: 1 of 3 in Phase 24 complete (24-01 done; 24-02 and 24-03 pending)
 Status: In progress
-Last activity: 2026-03-18 — 23-03 complete; GitHub Actions CI/CD, BaseSettings, ErrorEnvelope, cursor pagination, Inter typography
+Last activity: 2026-03-18 — 24-01 complete; GoTrue prerequisites, Docker service, Alembic restriction, pyjwt, Settings auth fields
 
-Progress: [██████████] 100%
+Progress: [█████████░] 94%
 
 ## Shipped Milestones
 
@@ -63,6 +63,10 @@ Progress: [██████████] 100%
 - [23-03]: str() not isoformat() for cursor created_at — SQLite stores YYYY-MM-DD HH:MM:SS (space separator); isoformat() T separator causes all rows to satisfy less-than comparison
 - [23-03]: Cursor sorts by ConversationMeta.created_at DESC, conversation_id DESC — creation time is stable sort key; message timestamps are mutable JSON fields
 - [23-03]: Geist Sans fully removed — single --font-sans CSS variable used by globals.css Tailwind theme
+- [Phase 24]: GoTrue direct routing via Traefik PathPrefix(/auth/v1) — no Kong needed without PostgREST
+- [Phase 24]: postgres superuser alias role created via init SQL — GoTrue migrations hardcode postgres role; container uses POSTGRES_USER=postgres_admin
+- [Phase 24]: pgjwt extension NOT required — GoTrue signs JWTs in Go; pgjwt only needed for PostgREST auth.jwt() which is not deployed
+- [Phase 24]: supabase_jwt_secret defaults to empty string in Phase 24 — additive/non-enforcing; Phase 25 will enforce non-empty
 
 ### Pending Todos
 
@@ -71,11 +75,11 @@ Progress: [██████████] 100%
 ### Blockers/Concerns
 
 - [Phase 23-01 resolved]: Traefik v3.x breaking changes verified — routing equivalence confirmed against nginx.conf; cutover complete
-- [Phase 24]: GoTrue `postgres` role conflict — existing container uses POSTGRES_USER=postgres_admin; GoTrue migrations hardcode `postgres` role; must validate before Phase 24 task planning
-- [Phase 24]: pgjwt extension availability in pgvector/pgvector:pg16 image is unverified — may require container customization or image switch
+- [Phase 24-01 resolved]: GoTrue postgres role conflict — solved via idempotent postgres superuser alias in init-gotrue-roles.sql
+- [Phase 24-01 resolved]: pgjwt extension NOT required for standalone GoTrue — confirmed via research; pgvector/pgvector:pg16 continues as-is
 
 ## Session Continuity
 
-Last session: 2026-03-18T02:35:00Z
-Stopped at: Completed 23-03-PLAN.md — GitHub Actions CI/CD, BaseSettings, ErrorEnvelope, cursor pagination, Inter typography
+Last session: 2026-03-18T02:24:27.470Z
+Stopped at: Completed 24-01-PLAN.md — GoTrue prerequisites, Docker service, Alembic restriction, pyjwt, Settings auth fields
 Resume: Run /gsd:execute-phase 24 (Phase 24: GoTrue Auth Foundation)

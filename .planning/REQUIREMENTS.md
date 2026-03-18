@@ -9,14 +9,14 @@ Requirements for enterprise foundation. Each maps to roadmap phases.
 
 ### Authentication
 
-- [ ] **AUTH-01**: User can sign up with email and password
-- [ ] **AUTH-02**: User can log in with email and password
-- [ ] **AUTH-03**: User can log out (JWT session destroyed)
-- [ ] **AUTH-04**: User session persists across browser refresh via refresh tokens
-- [ ] **AUTH-05**: User can reset password via email link
-- [ ] **AUTH-06**: User can log in via magic link (passwordless)
-- [ ] **AUTH-07**: User can enable MFA/TOTP on their account
-- [ ] **AUTH-08**: User can log in via OAuth provider (Google, GitHub)
+- [x] **AUTH-01**: User can sign up with email and password
+- [x] **AUTH-02**: User can log in with email and password
+- [x] **AUTH-03**: User can log out (JWT session destroyed)
+- [x] **AUTH-04**: User session persists across browser refresh via refresh tokens
+- [x] **AUTH-05**: User can reset password via email link
+- [x] **AUTH-06**: User can log in via magic link (passwordless)
+- [x] **AUTH-07**: User can enable MFA/TOTP on their account
+- [x] **AUTH-08**: User can log in via OAuth provider (Google, GitHub)
 
 ### Auth UI
 
@@ -113,14 +113,14 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| AUTH-01 | Phase 24 | Pending |
-| AUTH-02 | Phase 24 | Pending |
-| AUTH-03 | Phase 24 | Pending |
-| AUTH-04 | Phase 24 | Pending |
-| AUTH-05 | Phase 24 | Pending |
-| AUTH-06 | Phase 24 | Pending |
-| AUTH-07 | Phase 24 | Pending |
-| AUTH-08 | Phase 24 | Pending |
+| AUTH-01 | Phase 24 | Complete |
+| AUTH-02 | Phase 24 | Complete |
+| AUTH-03 | Phase 24 | Complete |
+| AUTH-04 | Phase 24 | Complete |
+| AUTH-05 | Phase 24 | Complete |
+| AUTH-06 | Phase 24 | Complete |
+| AUTH-07 | Phase 24 | Complete |
+| AUTH-08 | Phase 24 | Complete |
 | AUTHUI-01 | Phase 24 | Pending |
 | AUTHUI-02 | Phase 24 | Pending |
 | AUTHUI-03 | Phase 24 | Pending |
