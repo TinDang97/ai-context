@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { NavBar } from "@/components/NavBar";
 
+const mockSignOut = vi.fn().mockResolvedValue({});
 let mockPush: ReturnType<typeof vi.fn>;
 let currentPathname = "/dashboard";
 
@@ -10,8 +11,13 @@ vi.mock("next/navigation", () => ({
   usePathname: () => currentPathname,
 }));
 
+vi.mock("@/lib/supabase/client", () => ({
+  createClient: () => ({ auth: { signOut: mockSignOut } }),
+}));
+
 beforeEach(() => {
   mockPush = vi.fn();
+  mockSignOut.mockClear();
   currentPathname = "/dashboard";
 });
 
@@ -56,5 +62,19 @@ describe("NavBar", () => {
   it("renders the app title 'AI Context'", () => {
     render(<NavBar />);
     expect(screen.getByText("AI Context")).toBeInTheDocument();
+  });
+
+  it("renders a 'Log out' button", () => {
+    render(<NavBar />);
+    expect(screen.getByText("Log out")).toBeInTheDocument();
+  });
+
+  it("clicking 'Log out' calls signOut and redirects to /login", async () => {
+    render(<NavBar />);
+    fireEvent.click(screen.getByText("Log out"));
+    await vi.waitFor(() => {
+      expect(mockSignOut).toHaveBeenCalled();
+      expect(mockPush).toHaveBeenCalledWith("/login");
+    });
   });
 });
