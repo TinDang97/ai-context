@@ -4,7 +4,7 @@ milestone: v2.0
 milestone_name: Enterprise Foundation
 status: executing
 stopped_at: Completed 25-02-PLAN.md — JWT enforcement on conversations/assist/analytics, SSE cookie auth, Next.js manager route gate
-last_updated: "2026-03-18T03:23:57.827Z"
+last_updated: "2026-03-18T03:30:48.847Z"
 last_activity: 2026-03-18 — 24-03 complete; Next.js middleware.ts + FastAPI get_optional_user + 37 auth tests
 progress:
   total_phases: 3
