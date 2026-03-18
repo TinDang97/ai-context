@@ -30,11 +30,11 @@ Requirements for enterprise foundation. Each maps to roadmap phases.
 
 - [x] **RBAC-01**: JWT contains user role claim (agent, manager, admin) via custom access token hook
 - [x] **RBAC-02**: FastAPI middleware validates Supabase JWT on all protected endpoints
-- [ ] **RBAC-03**: Manager API endpoints reject non-manager/admin JWTs with 403
-- [ ] **RBAC-04**: Next.js middleware redirects unauthenticated users to login page
-- [ ] **RBAC-05**: Next.js middleware restricts /dashboard/manager/* to manager/admin roles
-- [ ] **RBAC-06**: Webhook and Langflow callback endpoints exempt from JWT (existing HMAC/Bearer)
-- [ ] **RBAC-07**: SSE streaming endpoint authenticated via Supabase cookie (EventSource limitation)
+- [x] **RBAC-03**: Manager API endpoints reject non-manager/admin JWTs with 403
+- [x] **RBAC-04**: Next.js middleware redirects unauthenticated users to login page
+- [x] **RBAC-05**: Next.js middleware restricts /dashboard/manager/* to manager/admin roles
+- [x] **RBAC-06**: Webhook and Langflow callback endpoints exempt from JWT (existing HMAC/Bearer)
+- [x] **RBAC-07**: SSE streaming endpoint authenticated via Supabase cookie (EventSource limitation)
 
 ### Infrastructure Security
 
@@ -128,11 +128,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 | AUTHUI-05 | Phase 24 | Complete |
 | RBAC-01 | Phase 25 | Complete |
 | RBAC-02 | Phase 25 | Complete |
-| RBAC-03 | Phase 25 | Pending |
-| RBAC-04 | Phase 25 | Pending |
-| RBAC-05 | Phase 25 | Pending |
-| RBAC-06 | Phase 25 | Pending |
-| RBAC-07 | Phase 25 | Pending |
+| RBAC-03 | Phase 25 | Complete |
+| RBAC-04 | Phase 25 | Complete |
+| RBAC-05 | Phase 25 | Complete |
+| RBAC-06 | Phase 25 | Complete |
+| RBAC-07 | Phase 25 | Complete |
 | INFRA-01 | Phase 23 | Pending |
 | INFRA-02 | Phase 23 | Pending |
 | INFRA-03 | Phase 23 | Pending |

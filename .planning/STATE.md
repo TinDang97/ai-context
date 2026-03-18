@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v2.0
 milestone_name: Enterprise Foundation
 status: executing
-stopped_at: Completed 25-01-PLAN.md — user_roles migration + custom_access_token_hook + get_required_user/require_manager + Settings JWT enforcement
-last_updated: "2026-03-18T03:03:31.998Z"
+stopped_at: Completed 25-02-PLAN.md — JWT enforcement on conversations/assist/analytics, SSE cookie auth, Next.js manager route gate
+last_updated: "2026-03-18T03:23:57.827Z"
 last_activity: 2026-03-18 — 24-03 complete; Next.js middleware.ts + FastAPI get_optional_user + 37 auth tests
 progress:
   total_phases: 3
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 8
-  completed_plans: 7
+  completed_plans: 8
   percent: 100
 ---
 
@@ -76,6 +76,9 @@ Progress: [██████████] 100%
 - [Phase 25]: custom_access_token_hook in postgres/init-rbac.sql (not Alembic): SECURITY DEFINER functions and grants are infrastructure, not schema — separate init script survives re-deployments cleanly
 - [Phase 25]: app_metadata.user_role JWT claim path (not top-level user_role): consistent with Phase 24 AuthenticatedUser contract reading from app_metadata.user_role
 - [Phase 25]: supabase_jwt_secret fail-fast enforcement active in Phase 25 — empty secret rejected at startup; Phase 24 backward compat removed
+- [Phase 25-02]: SSE inline auth: get_required_user_from_cookie(request) called before EventSourceResponse — Depends() cannot raise 401 before SSE stream starts
+- [Phase 25-02]: autouse conftest fixture clears lru_cache on get_settings() per test — prevents stale Settings() from polluting auth-dependent test isolation
+- [Phase 25-02]: Next.js middleware: isManagerRoute check after RBAC-04 unauthenticated redirect, before auth-route redirect — correct RBAC-04 then RBAC-05 precedence
 
 ### Pending Todos
 
@@ -89,6 +92,6 @@ Progress: [██████████] 100%
 
 ## Session Continuity
 
-Last session: 2026-03-18T03:03:31.995Z
-Stopped at: Completed 25-01-PLAN.md — user_roles migration + custom_access_token_hook + get_required_user/require_manager + Settings JWT enforcement
+Last session: 2026-03-18T03:23:57.825Z
+Stopped at: Completed 25-02-PLAN.md — JWT enforcement on conversations/assist/analytics, SSE cookie auth, Next.js manager route gate
 Resume: Run /gsd:execute-phase 24 (Phase 24: GoTrue Auth Foundation)
