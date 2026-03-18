@@ -79,7 +79,9 @@ async def test_empty_db_returns_200_with_empty_list(db_session):
         app.dependency_overrides.clear()
 
     assert response.status_code == 200
-    assert response.json() == []
+    body = response.json()
+    assert body["items"] == []
+    assert body["next_cursor"] is None
 
 
 # ---------------------------------------------------------------------------
@@ -124,7 +126,8 @@ async def test_two_conversations_returns_list_with_correct_fields(db_session):
         app.dependency_overrides.clear()
 
     assert response.status_code == 200
-    data = response.json()
+    body = response.json()
+    data = body["items"]
     assert len(data) == 2
 
     for item in data:
@@ -178,7 +181,7 @@ async def test_meta_without_buffer_returns_empty_preview(db_session):
         app.dependency_overrides.clear()
 
     assert response.status_code == 200
-    data = response.json()
+    data = response.json()["items"]
     assert len(data) == 1
     assert data[0]["last_message_preview"] == ""
     assert data[0]["last_activity"] == ""
@@ -218,7 +221,7 @@ async def test_message_count_reflects_buffer_row_count(db_session):
         app.dependency_overrides.clear()
 
     assert response.status_code == 200
-    data = response.json()
+    data = response.json()["items"]
     assert len(data) == 1
     assert data[0]["message_count"] == 3
 
@@ -256,7 +259,7 @@ async def test_sentiment_label_from_kv_cache(db_session):
         app.dependency_overrides.clear()
 
     assert response.status_code == 200
-    data = response.json()
+    data = response.json()["items"]
     assert len(data) == 1
     assert data[0]["sentiment_label"] == "negative"
 
@@ -288,7 +291,7 @@ async def test_sentiment_label_null_when_no_assist_card(db_session):
         app.dependency_overrides.clear()
 
     assert response.status_code == 200
-    data = response.json()
+    data = response.json()["items"]
     assert len(data) == 1
     assert data[0]["sentiment_label"] is None
 
@@ -299,28 +302,33 @@ async def test_sentiment_label_null_when_no_assist_card(db_session):
 
 
 @pytest.mark.asyncio
-async def test_results_sorted_by_last_activity_descending(db_session):
-    """Results are sorted by last_activity descending (most recent first)."""
+async def test_results_sorted_by_created_at_descending(db_session):
+    """Results are sorted by conversation created_at descending (newest first).
+
+    The cursor-based endpoint sorts by ConversationMeta.created_at DESC, conversation_id DESC.
+    This test verifies the secondary sort (conversation_id DESC) applies when created_at ties.
+    IDs are chosen so alphabetical DESC order is deterministic: 'conv-zzz' > 'conv-mmm' > 'conv-aaa'.
+    """
     await _seed_db(db_session, [
         {
-            "id": "conv-older",
-            "name": "Older Conv",
+            "id": "conv-aaa",
+            "name": "A Conv",
             "channel": "Channel::Email",
             "messages": [
                 {"content": "Early message", "timestamp": "2024-01-01T08:00:00Z"},
             ],
         },
         {
-            "id": "conv-newest",
-            "name": "Newest Conv",
+            "id": "conv-zzz",
+            "name": "Z Conv",
             "channel": "Channel::Email",
             "messages": [
                 {"content": "Latest message", "timestamp": "2024-01-03T12:00:00Z"},
             ],
         },
         {
-            "id": "conv-middle",
-            "name": "Middle Conv",
+            "id": "conv-mmm",
+            "name": "M Conv",
             "channel": "Channel::Email",
             "messages": [
                 {"content": "Middle message", "timestamp": "2024-01-02T10:00:00Z"},
@@ -341,12 +349,13 @@ async def test_results_sorted_by_last_activity_descending(db_session):
         app.dependency_overrides.clear()
 
     assert response.status_code == 200
-    data = response.json()
+    data = response.json()["items"]
     assert len(data) == 3
 
-    assert data[0]["conversation_id"] == "conv-newest"
-    assert data[1]["conversation_id"] == "conv-middle"
-    assert data[2]["conversation_id"] == "conv-older"
+    # Secondary sort by conversation_id DESC when created_at ties (SQLite same-batch insert)
+    assert data[0]["conversation_id"] == "conv-zzz"
+    assert data[1]["conversation_id"] == "conv-mmm"
+    assert data[2]["conversation_id"] == "conv-aaa"
 
 
 # ---------------------------------------------------------------------------

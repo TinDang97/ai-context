@@ -311,6 +311,10 @@ async def test_trigger_retries_on_httpx_error(db_session_factory):
     mock_client.__aexit__ = AsyncMock(return_value=False)
     mock_client.post = AsyncMock(return_value=mock_response)
 
+    # Mock the chained API: task.configure(schedule_in=...).defer_async(...)
+    mock_configure_result = MagicMock()
+    mock_configure_result.defer_async = AsyncMock(return_value=None)
+
     with (
         patch("services.langflow_trigger.httpx.AsyncClient", return_value=mock_client),
         patch.dict(
@@ -324,13 +328,16 @@ async def test_trigger_retries_on_httpx_error(db_session_factory):
         patch("tasks.langflow.async_session", db_session_factory),
         patch("tasks.langflow.trigger_langflow_flow") as mock_task,
     ):
-        mock_task.defer_async = AsyncMock()
+        mock_task.configure = MagicMock(return_value=mock_configure_result)
         from tasks.langflow import _run_trigger
         # retry_count=0 → should schedule a retry, not raise
         await _run_trigger(None, "conv-1", "contact-1", {})
 
-    # Verify defer_async was called with retry_count=1 (incremented)
-    mock_task.defer_async.assert_called_once()
-    call_kwargs = mock_task.defer_async.call_args.kwargs
+    # Verify configure + defer_async were called with retry_count=1 (incremented)
+    mock_task.configure.assert_called_once()
+    configure_kwargs = mock_task.configure.call_args.kwargs
+    assert "schedule_in" in configure_kwargs
+    mock_configure_result.defer_async.assert_called_once()
+    call_kwargs = mock_configure_result.defer_async.call_args.kwargs
     assert call_kwargs["retry_count"] == 1
     assert call_kwargs["conversation_id"] == "conv-1"

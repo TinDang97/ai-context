@@ -2,14 +2,17 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
+from dependencies.settings import get_settings
 from logging_config import configure_logging
 from middleware.correlation import setup_correlation_middleware
 from procrastinate_app import app as procrastinate_app
 from routers import analytics, assist, conversations, langflow_callback, webhooks
+from schemas.errors import ErrorEnvelope, status_to_code
 from services.pg_notify import PostgresListener
 
 
@@ -26,6 +29,7 @@ async def lifespan(app: FastAPI):
     DSN format: asyncpg requires 'postgresql://' — strip 'postgresql+asyncpg://' if present.
     """
     configure_logging()  # Must be first — all subsequent logs are structured
+    get_settings()  # Fail-fast: raises ValidationError if required env vars missing
     dsn = os.environ.get("DATABASE_URL", "postgresql://localhost/aicontext")
     if dsn.startswith("postgresql+asyncpg://"):
         dsn = dsn.replace("postgresql+asyncpg://", "postgresql://", 1)
@@ -38,6 +42,32 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+    """Return standardized ErrorEnvelope for all HTTP exceptions."""
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=ErrorEnvelope(
+            error=status_to_code(exc.status_code),
+            message=str(exc.detail),
+        ).model_dump(),
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """Return standardized ErrorEnvelope for request validation errors."""
+    return JSONResponse(
+        status_code=422,
+        content=ErrorEnvelope(
+            error="VALIDATION_ERROR",
+            message="Request validation failed",
+            detail={"errors": exc.errors()},
+        ).model_dump(),
+    )
+
 
 # CORS middleware — explicit origin allowlist from env var (never wildcard)
 _cors_origins = [

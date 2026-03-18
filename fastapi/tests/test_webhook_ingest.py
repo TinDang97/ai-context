@@ -364,8 +364,12 @@ class TestIngestTasksNoDependencyOnRedis:
         from sqlalchemy import select
         from db.models import KvCache
 
+        # Mock the chained API: task.configure(schedule_in=...).defer_async(...)
+        mock_configure_result = MagicMock()
+        mock_configure_result.defer_async = AsyncMock(return_value=42)
+
         with patch("tasks.ingest.trigger_extraction_task") as mock_trigger:
-            mock_trigger.defer_async = AsyncMock(return_value=42)
+            mock_trigger.configure = MagicMock(return_value=mock_configure_result)
 
             await _run_buffer(
                 db_session,
@@ -393,9 +397,13 @@ class TestIngestTasksNoDependencyOnRedis:
         # Pre-seed an existing timer
         await cache_set(db_session, "conv:timer:conv-999", "99", ttl_seconds=300)
 
+        # Mock the chained API: task.configure(schedule_in=...).defer_async(...)
+        mock_configure_result = MagicMock()
+        mock_configure_result.defer_async = AsyncMock(return_value=100)
+
         with patch("tasks.ingest.trigger_extraction_task") as mock_trigger, \
              patch("tasks.ingest.cancel_job") as mock_cancel:
-            mock_trigger.defer_async = AsyncMock(return_value=100)
+            mock_trigger.configure = MagicMock(return_value=mock_configure_result)
             mock_cancel.return_value = None
 
             await _run_buffer(

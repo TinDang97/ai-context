@@ -1,17 +1,19 @@
 """Conversations list and detail endpoints for the agent workspace dashboard.
 
 Provides:
-- GET /api/v1/conversations — list of active conversations with metadata
+- GET /api/v1/conversations — paginated list of active conversations with cursor
 - GET /api/v1/conversations/{conversation_id}/detail — full conversation drill-down
   with messages, contact info, channel, and AI analysis in exactly 4 queries.
 """
+import base64
 import json
 import logging
 from datetime import datetime, timezone
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from db.engine import async_session
@@ -26,6 +28,23 @@ async def get_db_session():
     """Yield an AsyncSession. Overridden in tests via app.dependency_overrides."""
     async with async_session() as session:
         yield session
+
+
+# ---------------------------------------------------------------------------
+# Cursor helpers
+# ---------------------------------------------------------------------------
+
+
+def encode_cursor(created_at: str, conversation_id: str) -> str:
+    """Encode pagination cursor as opaque base64 URL-safe token."""
+    payload = json.dumps({"ca": created_at, "cid": conversation_id})
+    return base64.urlsafe_b64encode(payload.encode()).decode()
+
+
+def decode_cursor(cursor: str) -> tuple[str, str]:
+    """Decode opaque cursor to (created_at, conversation_id)."""
+    payload = json.loads(base64.urlsafe_b64decode(cursor.encode()))
+    return payload["ca"], payload["cid"]
 
 
 # ---------------------------------------------------------------------------
@@ -44,6 +63,13 @@ class ConversationItem(BaseModel):
     last_message_preview: str
     last_activity: str
     message_count: int
+
+
+class PaginatedConversations(BaseModel):
+    """Paginated response for the conversations list endpoint."""
+
+    items: list[ConversationItem]
+    next_cursor: str | None
 
 
 # ---------------------------------------------------------------------------
@@ -95,59 +121,102 @@ class ConversationDetailResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-@router.get("", response_model=list[ConversationItem])
+@router.get("", response_model=PaginatedConversations)
 async def list_conversations(
+    limit: int = 50,
+    cursor: Optional[str] = None,
     session: AsyncSession = Depends(get_db_session),
-) -> list[ConversationItem]:
-    """Return active conversations sorted by last activity (most recent first).
+) -> PaginatedConversations:
+    """Return paginated conversations sorted by created_at DESC (most recent first).
 
-    Queries PostgreSQL conversation_meta and conversation_buffer tables.
-    Reads sentiment from kv_cache (assist:card:{conv_id}).
+    Uses cursor-based (keyset) pagination to eliminate N+1 queries. A single query
+    with correlated subqueries fetches message counts and last message previews.
+
+    Args:
+        limit: Maximum number of items to return per page (default 50).
+        cursor: Opaque pagination token from previous page's next_cursor.
+        session: Async DB session (injected via Depends, overridable in tests).
 
     Returns:
-        List of ConversationItem sorted by last_activity descending.
-        Empty list if no conversations are active.
+        PaginatedConversations with items and next_cursor (null if last page).
     """
-    # Fetch all conversation meta rows
-    meta_result = await session.execute(select(ConversationMeta))
-    meta_rows = meta_result.scalars().all()
+    # Correlated subquery for message count per conversation
+    message_count_sq = (
+        select(func.count(ConversationBuffer.id))
+        .where(ConversationBuffer.conversation_id == ConversationMeta.conversation_id)
+        .correlate(ConversationMeta)
+        .scalar_subquery()
+        .label("message_count")
+    )
 
-    if not meta_rows:
-        return []
+    # Correlated subquery for last message JSON per conversation
+    last_message_sq = (
+        select(ConversationBuffer.message)
+        .where(ConversationBuffer.conversation_id == ConversationMeta.conversation_id)
+        .correlate(ConversationMeta)
+        .order_by(ConversationBuffer.id.desc())
+        .limit(1)
+        .scalar_subquery()
+        .label("last_message")
+    )
 
-    items: list[ConversationItem] = []
+    stmt = select(
+        ConversationMeta,
+        message_count_sq,
+        last_message_sq,
+    ).order_by(
+        ConversationMeta.created_at.desc(),
+        ConversationMeta.conversation_id.desc(),
+    )
 
-    for meta in meta_rows:
-        conv_id = meta.conversation_id
-
-        # Fetch message count
-        count_result = await session.execute(
-            select(func.count(ConversationBuffer.id)).where(
-                ConversationBuffer.conversation_id == conv_id
+    # Apply cursor filter for keyset pagination
+    if cursor is not None:
+        cursor_ca, cursor_cid = decode_cursor(cursor)
+        # For DESC ordering: next page has (created_at, conversation_id) < (cursor_ca, cursor_cid)
+        # SQLite does not support tuple comparison — use explicit OR-based expansion
+        stmt = stmt.where(
+            (ConversationMeta.created_at < cursor_ca)
+            | (
+                (ConversationMeta.created_at == cursor_ca)
+                & (ConversationMeta.conversation_id < cursor_cid)
             )
         )
-        message_count = count_result.scalar_one() or 0
 
-        # Fetch the last buffer message (highest id = latest)
-        last_buf_result = await session.execute(
-            select(ConversationBuffer)
-            .where(ConversationBuffer.conversation_id == conv_id)
-            .order_by(ConversationBuffer.id.desc())
-            .limit(1)
-        )
-        last_buf_row = last_buf_result.scalar_one_or_none()
+    # Fetch limit + 1 to detect if there is a next page
+    stmt = stmt.limit(limit + 1)
 
+    result = await session.execute(stmt)
+    rows = result.all()
+
+    has_next = len(rows) > limit
+    if has_next:
+        rows = rows[:limit]
+
+    if not rows:
+        return PaginatedConversations(items=[], next_cursor=None)
+
+    # Build items — fetch sentiment from kv_cache (one per row, bounded by limit)
+    items: list[ConversationItem] = []
+    now = datetime.now(timezone.utc)
+
+    for meta, msg_count, last_msg_raw in rows:
+        conv_id = meta.conversation_id
+
+        # Parse last message preview
         last_message_preview = ""
         last_activity = ""
-        if last_buf_row is not None:
-            msg = last_buf_row.message
-            content = msg.get("content", "") or ""
-            last_message_preview = content[:100]
-            last_activity = msg.get("timestamp", "") or ""
+        if last_msg_raw is not None:
+            try:
+                msg = last_msg_raw if isinstance(last_msg_raw, dict) else json.loads(last_msg_raw)
+                content = msg.get("content", "") or ""
+                last_message_preview = content[:100]
+                last_activity = msg.get("timestamp", "") or ""
+            except (json.JSONDecodeError, AttributeError):
+                logger.warning("Failed to parse last message for conv %s", conv_id)
 
         # Fetch sentiment from kv_cache (assist:card:{conv_id})
         sentiment_label: str | None = None
-        now = datetime.now(timezone.utc)
+        sentiment_trend: str | None = None
         kv_result = await session.execute(
             select(KvCache.value).where(
                 KvCache.key == f"assist:card:{conv_id}",
@@ -155,7 +224,6 @@ async def list_conversations(
             )
         )
         card_raw = kv_result.scalar_one_or_none()
-        sentiment_trend: str | None = None
         if card_raw is not None:
             try:
                 card = json.loads(card_raw)
@@ -172,13 +240,21 @@ async def list_conversations(
             sentiment_trend=sentiment_trend,
             last_message_preview=last_message_preview,
             last_activity=last_activity,
-            message_count=message_count,
+            message_count=msg_count or 0,
         ))
 
-    # Sort by last_activity descending — ISO 8601 strings sort lexicographically
-    items.sort(key=lambda x: x.last_activity, reverse=True)
+    # Compute next_cursor from the last item in this page
+    next_cursor: str | None = None
+    if has_next:
+        last_meta = rows[-1][0]
+        # Use str() rather than isoformat() so the format matches what the DB stores.
+        # SQLite stores datetimes as "YYYY-MM-DD HH:MM:SS" (space separator).
+        # PostgreSQL returns timezone-aware datetimes; isoformat() works there.
+        # str() produces consistent output for both dialects.
+        created_at_str = str(last_meta.created_at)
+        next_cursor = encode_cursor(created_at_str, last_meta.conversation_id)
 
-    return items
+    return PaginatedConversations(items=items, next_cursor=next_cursor)
 
 
 @router.get("/{conversation_id}/detail", response_model=ConversationDetailResponse)
