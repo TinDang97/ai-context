@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     environment: str = "production"
     cors_origins: str = "http://localhost:3000"
 
+    # Auth — Phase 24 (non-enforcing, empty string OK for deployments without auth)
+    supabase_jwt_secret: str = ""
+    supabase_cookie_name: str = "sb-localhost-auth-token"
+
     @model_validator(mode="after")
     def validate_database_url(self) -> "Settings":
         if not self.database_url.startswith(("postgresql://", "postgresql+asyncpg://")):

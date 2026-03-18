@@ -67,3 +67,34 @@ def test_valid_settings(monkeypatch):
     # Defaults
     assert s.langflow_api_url == "http://langflow:7860"
     assert s.environment == "production"
+
+
+def test_auth_settings_defaults(monkeypatch):
+    """Phase 24 auth fields default to empty string / cookie name without requiring env vars."""
+    monkeypatch.setenv("DATABASE_URL", "postgresql://localhost/test")
+    monkeypatch.setenv("CHATWOOT_WEBHOOK_SECRET", "my-secret")
+    # Deliberately NOT setting SUPABASE_JWT_SECRET or SUPABASE_COOKIE_NAME
+
+    import importlib
+    import dependencies.settings as settings_mod
+    importlib.reload(settings_mod)
+
+    s = settings_mod.Settings()
+    assert s.supabase_jwt_secret == ""
+    assert s.supabase_cookie_name == "sb-localhost-auth-token"
+
+
+def test_auth_settings_configurable(monkeypatch):
+    """Auth fields can be overridden via environment variables."""
+    monkeypatch.setenv("DATABASE_URL", "postgresql://localhost/test")
+    monkeypatch.setenv("CHATWOOT_WEBHOOK_SECRET", "my-secret")
+    monkeypatch.setenv("SUPABASE_JWT_SECRET", "my-jwt-secret-32-chars-minimum-len")
+    monkeypatch.setenv("SUPABASE_COOKIE_NAME", "sb-myproject-auth-token")
+
+    import importlib
+    import dependencies.settings as settings_mod
+    importlib.reload(settings_mod)
+
+    s = settings_mod.Settings()
+    assert s.supabase_jwt_secret == "my-jwt-secret-32-chars-minimum-len"
+    assert s.supabase_cookie_name == "sb-myproject-auth-token"
