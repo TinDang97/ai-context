@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v2.0
 milestone_name: Enterprise Foundation
 status: executing
-stopped_at: "Completed 24-02-PLAN.md — Auth UI pages: Supabase client helpers, login/signup/forgot-password/MFA pages, auth callback routes, 20 vitest tests"
-last_updated: "2026-03-18T02:32:02.128Z"
+stopped_at: Completed 24-03-PLAN.md — Next.js middleware.ts + FastAPI get_optional_user + 37 auth tests
+last_updated: "2026-03-18T02:33:13.457Z"
 last_activity: 2026-03-18 — 24-02 complete; Auth UI pages, Supabase client helpers, login/signup/forgot-password/MFA pages, 20 vitest tests
 progress:
   total_phases: 3
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 6
-  completed_plans: 5
+  completed_plans: 6
   percent: 97
 ---
 
@@ -21,16 +21,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-03-17)
 
 **Core value:** An agent handling any conversation instantly knows who the customer is, what they feel, and what to do next — regardless of which omnichannel platform they use.
-**Current focus:** v2.0 Enterprise Foundation — Phase 24 in progress (2 of 3 plans complete)
+**Current focus:** v2.0 Enterprise Foundation — Phase 24 complete (all 3 plans done)
 
 ## Current Position
 
-Phase: 24 of 25 (Auth Surface Additive) — In Progress
-Plan: 2 of 3 in Phase 24 complete (24-01 and 24-02 done; 24-03 pending)
+Phase: 24 of 25 (Auth Surface Additive) — Complete
+Plan: 3 of 3 in Phase 24 complete (24-01, 24-02, 24-03 all done)
 Status: In progress
-Last activity: 2026-03-18 — 24-02 complete; Auth UI pages, Supabase client helpers, login/signup/forgot-password/MFA pages, 20 vitest tests
+Last activity: 2026-03-18 — 24-03 complete; Next.js middleware.ts + FastAPI get_optional_user + 37 auth tests
 
-Progress: [██████████] 97%
+Progress: [██████████] 100%
 
 ## Shipped Milestones
 
@@ -69,6 +69,10 @@ Progress: [██████████] 97%
 - [Phase 24]: supabase_jwt_secret defaults to empty string in Phase 24 — additive/non-enforcing; Phase 25 will enforce non-empty
 - [Phase 24-auth-surface-additive]: Force-add widget/lib with git -f: root .gitignore has lib/ for Python artifacts, incorrectly blocks Next.js widget/lib directory
 - [Phase 24-auth-surface-additive]: @supabase/ssr async cookies() pattern used in server.ts — Next.js 15 requires await cookies() in all server components
+- [Phase 24]: get_optional_user uses HTTPBearer(auto_error=False) — FastAPI never auto-rejects missing Bearer tokens in Phase 24
+- [Phase 24]: _decode_jwt returns None when supabase_jwt_secret is empty — zero-config backward compatibility for Phase 24
+- [Phase 24]: middleware.ts uses getUser() not getSession() — server-side GoTrue validation, prevents forged cookie attacks
+- [Phase 24]: vi.hoisted() required for vitest mock vars in vi.mock() factories — prevents ReferenceError on hoisted mock calls
 
 ### Pending Todos
 
@@ -82,6 +86,6 @@ Progress: [██████████] 97%
 
 ## Session Continuity
 
-Last session: 2026-03-18T02:32:02.126Z
-Stopped at: Completed 24-02-PLAN.md — Auth UI pages: Supabase client helpers, login/signup/forgot-password/MFA pages, auth callback routes, 20 vitest tests
+Last session: 2026-03-18T02:33:13.455Z
+Stopped at: Completed 24-03-PLAN.md — Next.js middleware.ts + FastAPI get_optional_user + 37 auth tests
 Resume: Run /gsd:execute-phase 24 (Phase 24: GoTrue Auth Foundation)
