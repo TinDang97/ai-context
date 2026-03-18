@@ -2,8 +2,10 @@
 
 Parses config files directly to verify critical Traefik routing, ACME TLS, security
 headers, CORS configuration, and removal of Nginx — without requiring a running stack.
+Also validates GitHub Actions CI workflow, Inter typography, and type-check script.
 Catches configuration drift early in CI.
 """
+import json
 from pathlib import Path
 
 import yaml
@@ -207,3 +209,51 @@ def test_grafana_loki_datasource():
     content = ds_path.read_text()
     assert "type: loki" in content
     assert "http://loki:3100" in content
+
+
+# ---------------------------------------------------------------------------
+# CICD-01, CICD-02: GitHub Actions CI workflow
+# ---------------------------------------------------------------------------
+
+
+def test_ci_workflow_exists():
+    """GitHub Actions CI workflow exists with backend and frontend jobs."""
+    ci_path = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
+    assert ci_path.exists(), f"CI workflow not found at {ci_path}"
+    content = ci_path.read_text()
+    ci = yaml.safe_load(content)
+    assert "backend" in ci["jobs"]
+    assert "frontend" in ci["jobs"]
+
+
+def test_ci_backend_runs_pytest():
+    """Backend CI job runs pytest."""
+    ci_path = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
+    content = ci_path.read_text()
+    assert "pytest" in content
+
+
+def test_ci_docker_build_job():
+    """CI has docker-build job that pushes to GHCR on main."""
+    ci_path = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
+    content = ci_path.read_text()
+    ci = yaml.safe_load(content)
+    assert "docker-build" in ci["jobs"]
+    assert "ghcr.io" in content
+
+
+def test_typography_uses_inter():
+    """widget/app/layout.tsx uses Inter font, not Geist Sans."""
+    layout_path = Path(__file__).resolve().parents[2] / "widget" / "app" / "layout.tsx"
+    assert layout_path.exists()
+    content = layout_path.read_text()
+    assert "Inter" in content, "layout.tsx must import Inter font"
+    assert 'variable: "--font-sans"' in content or "variable: '--font-sans'" in content
+
+
+def test_widget_type_check_script():
+    """widget/package.json has type-check script."""
+    pkg_path = Path(__file__).resolve().parents[2] / "widget" / "package.json"
+    content = pkg_path.read_text()
+    pkg = json.loads(content)
+    assert "type-check" in pkg.get("scripts", {}), "widget/package.json missing type-check script"
