@@ -28,8 +28,8 @@ Requirements for enterprise foundation. Each maps to roadmap phases.
 
 ### Authorization
 
-- [ ] **RBAC-01**: JWT contains user role claim (agent, manager, admin) via custom access token hook
-- [ ] **RBAC-02**: FastAPI middleware validates Supabase JWT on all protected endpoints
+- [x] **RBAC-01**: JWT contains user role claim (agent, manager, admin) via custom access token hook
+- [x] **RBAC-02**: FastAPI middleware validates Supabase JWT on all protected endpoints
 - [ ] **RBAC-03**: Manager API endpoints reject non-manager/admin JWTs with 403
 - [ ] **RBAC-04**: Next.js middleware redirects unauthenticated users to login page
 - [ ] **RBAC-05**: Next.js middleware restricts /dashboard/manager/* to manager/admin roles
@@ -126,8 +126,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | AUTHUI-03 | Phase 24 | Complete |
 | AUTHUI-04 | Phase 24 | Complete |
 | AUTHUI-05 | Phase 24 | Complete |
-| RBAC-01 | Phase 25 | Pending |
-| RBAC-02 | Phase 25 | Pending |
+| RBAC-01 | Phase 25 | Complete |
+| RBAC-02 | Phase 25 | Complete |
 | RBAC-03 | Phase 25 | Pending |
 | RBAC-04 | Phase 25 | Pending |
 | RBAC-05 | Phase 25 | Pending |

@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v2.0
 milestone_name: Enterprise Foundation
 status: executing
-stopped_at: Completed 24-03-PLAN.md — Next.js middleware.ts + FastAPI get_optional_user + 37 auth tests
-last_updated: "2026-03-18T02:40:56.701Z"
+stopped_at: Completed 25-01-PLAN.md — user_roles migration + custom_access_token_hook + get_required_user/require_manager + Settings JWT enforcement
+last_updated: "2026-03-18T03:03:31.998Z"
 last_activity: 2026-03-18 — 24-03 complete; Next.js middleware.ts + FastAPI get_optional_user + 37 auth tests
 progress:
   total_phases: 3
   completed_phases: 2
-  total_plans: 6
-  completed_plans: 6
+  total_plans: 8
+  completed_plans: 7
   percent: 100
 ---
 
@@ -73,6 +73,9 @@ Progress: [██████████] 100%
 - [Phase 24]: _decode_jwt returns None when supabase_jwt_secret is empty — zero-config backward compatibility for Phase 24
 - [Phase 24]: middleware.ts uses getUser() not getSession() — server-side GoTrue validation, prevents forged cookie attacks
 - [Phase 24]: vi.hoisted() required for vitest mock vars in vi.mock() factories — prevents ReferenceError on hoisted mock calls
+- [Phase 25]: custom_access_token_hook in postgres/init-rbac.sql (not Alembic): SECURITY DEFINER functions and grants are infrastructure, not schema — separate init script survives re-deployments cleanly
+- [Phase 25]: app_metadata.user_role JWT claim path (not top-level user_role): consistent with Phase 24 AuthenticatedUser contract reading from app_metadata.user_role
+- [Phase 25]: supabase_jwt_secret fail-fast enforcement active in Phase 25 — empty secret rejected at startup; Phase 24 backward compat removed
 
 ### Pending Todos
 
@@ -86,6 +89,6 @@ Progress: [██████████] 100%
 
 ## Session Continuity
 
-Last session: 2026-03-18T02:33:13.455Z
-Stopped at: Completed 24-03-PLAN.md — Next.js middleware.ts + FastAPI get_optional_user + 37 auth tests
+Last session: 2026-03-18T03:03:31.995Z
+Stopped at: Completed 25-01-PLAN.md — user_roles migration + custom_access_token_hook + get_required_user/require_manager + Settings JWT enforcement
 Resume: Run /gsd:execute-phase 24 (Phase 24: GoTrue Auth Foundation)
