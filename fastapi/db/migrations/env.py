@@ -24,6 +24,26 @@ from db.models import Base  # noqa: E402
 target_metadata = Base.metadata
 
 
+def _include_name(name, type_, parent_names):
+    """Filter Alembic reflection to public schema only.
+
+    Prevents autogenerate from detecting and dropping auth.* tables managed by GoTrue.
+    Called by Alembic context.configure(include_name=...) during autogenerate.
+
+    Args:
+        name: Schema or object name being evaluated.
+        type_: Object type string ("schema", "table", "column", etc.).
+        parent_names: Dict of parent names (e.g., {"schema_name": "public"}).
+
+    Returns:
+        True if the object should be included in autogenerate reflection.
+        False to exclude (e.g., auth schema owned by GoTrue).
+    """
+    if type_ == "schema":
+        return name in (None, "public")  # None = default schema
+    return True
+
+
 def _get_sync_url() -> str:
     """Build a synchronous database URL from the DATABASE_URL env var.
 
@@ -43,6 +63,8 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        include_schemas=True,
+        include_name=_include_name,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -56,6 +78,8 @@ def run_migrations_online() -> None:
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
+            include_schemas=True,
+            include_name=_include_name,
         )
         with context.begin_transaction():
             context.run_migrations()
