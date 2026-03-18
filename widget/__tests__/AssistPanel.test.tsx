@@ -89,7 +89,7 @@ describe("AssistPanel", () => {
   it("renders DegradedBanner AND ConnectionStatus 'Degraded' chip when status is 'degraded'", () => {
     render(<AssistPanel state={degradedState} />);
     expect(screen.getByText("Degraded")).toBeInTheDocument();
-    expect(screen.getByText("AI assist temporarily unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Generating AI assist analysis...")).toBeInTheDocument();
   });
 
   it("renders SentimentBadge when assistData.sentiment is present", () => {

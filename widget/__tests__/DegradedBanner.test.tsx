@@ -4,14 +4,14 @@ import { DegradedBanner } from "@/components/DegradedBanner";
 import type { AssistStatus } from "@/lib/types";
 
 describe("DegradedBanner", () => {
-  it("shows 'AI assist temporarily unavailable' when status is 'stale'", () => {
+  it("shows 'Generating AI assist analysis...' when status is 'stale'", () => {
     render(<DegradedBanner status="stale" />);
-    expect(screen.getByText("AI assist temporarily unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Generating AI assist analysis...")).toBeInTheDocument();
   });
 
-  it("shows 'AI assist temporarily unavailable' when status is 'degraded'", () => {
+  it("shows 'Generating AI assist analysis...' when status is 'degraded'", () => {
     render(<DegradedBanner status="degraded" />);
-    expect(screen.getByText("AI assist temporarily unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Generating AI assist analysis...")).toBeInTheDocument();
   });
 
   it("shows 'AI assist is starting up' when status is 'connecting'", () => {
