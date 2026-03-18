@@ -1,0 +1,19 @@
+test(23-01): replace nginx test with 9 Traefik infrastructure config tests
+
+Replace test_nginx_webhook_location (obsolete after Nginx removal) with
+9 tests that parse docker-compose.yml and config files to validate the
+Traefik infrastructure:
+
+- test_traefik_service_exists: image traefik:v3.6 in docker-compose.yml
+- test_traefik_acme_config: ACME httpchallenge + storage path in command args
+- test_security_headers_middleware: HSTS, frameDeny, contentTypeNosniff, CSP labels
+- test_aictx_routing_labels: PathPrefix /api, /health, /spike on aictx router
+- test_dashboard_routing_labels: PathPrefix /widget, /dashboard, /_next + strip-widget
+- test_chatwoot_catch_all_priority: priority=1 on catch-all chatwoot router
+- test_nginx_service_removed: nginx key absent from docker-compose.yml services
+- test_cors_not_wildcard: CORS_ORIGINS in main.py, no wildcard allow_origins
+- test_env_example_has_traefik_vars: DOMAIN, ACME_EMAIL, CORS_ORIGINS in env.example
+
+All 9 tests pass: uv run pytest tests/test_infrastructure.py -x --tb=short -q
+
+author: Tin Dang

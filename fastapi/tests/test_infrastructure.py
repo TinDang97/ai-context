@@ -1,23 +1,155 @@
 """Infrastructure-as-code tests.
 
-Parses config files directly to verify critical routing and infrastructure
-configuration without requiring a running stack. Catches configuration drift
-early in CI.
+Parses config files directly to verify critical Traefik routing, ACME TLS, security
+headers, CORS configuration, and removal of Nginx — without requiring a running stack.
+Catches configuration drift early in CI.
 """
 from pathlib import Path
 
+import yaml
 
-def test_nginx_webhook_location():
-    """nginx.conf contains a location block for /api/v1/webhooks/ proxying to aictx_app."""
-    nginx_conf_path = Path(__file__).resolve().parents[2] / "nginx" / "nginx.conf"
-    assert nginx_conf_path.exists(), f"nginx.conf not found at {nginx_conf_path}"
+ROOT = Path(__file__).resolve().parents[2]
+DOCKER_COMPOSE = ROOT / "docker-compose.yml"
+MAIN_PY = ROOT / "fastapi" / "main.py"
+ENV_EXAMPLE = ROOT / "aictx.env.example"
 
-    content = nginx_conf_path.read_text()
 
-    assert "location /api/v1/webhooks/" in content, (
-        "nginx.conf is missing the /api/v1/webhooks/ location block. "
-        "Webhook POSTs will fall through to Chatwoot Rails instead of FastAPI."
+def _load_compose() -> dict:
+    return yaml.safe_load(DOCKER_COMPOSE.read_text())
+
+
+def _all_labels(service_config: dict) -> list[str]:
+    return service_config.get("labels", [])
+
+
+def test_traefik_service_exists():
+    """docker-compose.yml has a traefik service with image traefik:v3.6."""
+    compose = _load_compose()
+    assert "traefik" in compose["services"], "traefik service not found in docker-compose.yml"
+    traefik_image = compose["services"]["traefik"]["image"]
+    assert "traefik:v3.6" in traefik_image, (
+        f"Expected traefik:v3.6, got: {traefik_image}"
     )
-    assert "proxy_pass http://aictx_app" in content, (
-        "nginx.conf /api/v1/webhooks/ block must proxy_pass to http://aictx_app"
+
+
+def test_traefik_acme_config():
+    """Traefik command args contain ACME httpchallenge configuration."""
+    compose = _load_compose()
+    command_args = compose["services"]["traefik"]["command"]
+    # Join list to a single string for easy substring search
+    args_str = "\n".join(str(a) for a in command_args)
+    assert "certificatesresolvers.letsencrypt.acme.httpchallenge=true" in args_str, (
+        "Traefik ACME httpchallenge not configured. "
+        "Expected: --certificatesresolvers.letsencrypt.acme.httpchallenge=true"
     )
+    assert "certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json" in args_str, (
+        "Traefik ACME storage path not configured."
+    )
+
+
+def test_security_headers_middleware():
+    """Traefik service labels define sec-headers middleware with HSTS, frameDeny, contentTypeNosniff, CSP."""
+    compose = _load_compose()
+    traefik_labels = _all_labels(compose["services"]["traefik"])
+    labels_str = "\n".join(traefik_labels)
+
+    assert "sec-headers.headers.forceSTSHeader=true" in labels_str, (
+        "Missing HSTS forceSTSHeader in sec-headers middleware"
+    )
+    assert "sec-headers.headers.frameDeny=true" in labels_str, (
+        "Missing frameDeny in sec-headers middleware"
+    )
+    assert "sec-headers.headers.contentTypeNosniff=true" in labels_str, (
+        "Missing contentTypeNosniff in sec-headers middleware"
+    )
+    assert "sec-headers.headers.contentSecurityPolicy=" in labels_str, (
+        "Missing contentSecurityPolicy in sec-headers middleware"
+    )
+
+
+def test_aictx_routing_labels():
+    """aictx service labels contain Traefik router rule with PathPrefix for /api, /health, /spike."""
+    compose = _load_compose()
+    aictx_labels = _all_labels(compose["services"]["aictx"])
+    labels_str = "\n".join(aictx_labels)
+
+    assert "traefik.http.routers.aictx.rule=" in labels_str, (
+        "aictx service missing traefik.http.routers.aictx.rule label"
+    )
+    assert "PathPrefix(`/api`)" in labels_str, (
+        "aictx router rule missing PathPrefix('/api')"
+    )
+    assert "PathPrefix(`/health`)" in labels_str, (
+        "aictx router rule missing PathPrefix('/health')"
+    )
+    assert "PathPrefix(`/spike`)" in labels_str, (
+        "aictx router rule missing PathPrefix('/spike')"
+    )
+
+
+def test_dashboard_routing_labels():
+    """dashboard service labels contain PathPrefix for /widget, /dashboard, /_next and strip-widget middleware."""
+    compose = _load_compose()
+    dashboard_labels = _all_labels(compose["services"]["dashboard"])
+    labels_str = "\n".join(dashboard_labels)
+
+    assert "PathPrefix(`/widget`)" in labels_str, (
+        "dashboard router rule missing PathPrefix('/widget')"
+    )
+    assert "PathPrefix(`/dashboard`)" in labels_str, (
+        "dashboard router rule missing PathPrefix('/dashboard')"
+    )
+    assert "PathPrefix(`/_next`)" in labels_str, (
+        "dashboard router rule missing PathPrefix('/_next')"
+    )
+    assert "strip-widget" in labels_str, (
+        "dashboard service missing strip-widget middleware reference"
+    )
+    assert "strip-widget.stripprefixregex.regex=/widget" in labels_str, (
+        "strip-widget middleware regex not configured to strip /widget prefix"
+    )
+
+
+def test_chatwoot_catch_all_priority():
+    """chatwoot service labels contain catch-all router with priority=1."""
+    compose = _load_compose()
+    chatwoot_labels = _all_labels(compose["services"]["chatwoot"])
+    labels_str = "\n".join(chatwoot_labels)
+
+    assert "traefik.http.routers.chatwoot.rule=" in labels_str, (
+        "chatwoot service missing traefik router rule label"
+    )
+    assert "traefik.http.routers.chatwoot.priority=1" in labels_str, (
+        "chatwoot catch-all router must have priority=1 to not override more specific routes"
+    )
+
+
+def test_nginx_service_removed():
+    """docker-compose.yml does NOT have an nginx service key."""
+    compose = _load_compose()
+    assert "nginx" not in compose["services"], (
+        "nginx service must be removed from docker-compose.yml. "
+        "Two reverse proxies on ports 80/443 will conflict."
+    )
+
+
+def test_cors_not_wildcard():
+    """fastapi/main.py uses CORS_ORIGINS env var and does NOT use wildcard allow_origins."""
+    content = MAIN_PY.read_text()
+
+    assert "CORS_ORIGINS" in content, (
+        "main.py must read CORS_ORIGINS from environment for the CORS allowlist"
+    )
+    assert 'allow_origins=["*"]' not in content, (
+        "main.py must not use wildcard allow_origins=[\"*\"]. "
+        "Wildcard + allow_credentials=True is rejected by browsers."
+    )
+
+
+def test_env_example_has_traefik_vars():
+    """aictx.env.example contains DOMAIN, ACME_EMAIL, and CORS_ORIGINS variables."""
+    content = ENV_EXAMPLE.read_text()
+
+    assert "DOMAIN=" in content, "aictx.env.example missing DOMAIN= variable"
+    assert "ACME_EMAIL=" in content, "aictx.env.example missing ACME_EMAIL= variable"
+    assert "CORS_ORIGINS=" in content, "aictx.env.example missing CORS_ORIGINS= variable"
