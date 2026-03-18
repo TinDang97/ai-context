@@ -64,7 +64,7 @@ Full details: `milestones/v1.3-ROADMAP.md`
 
 </details>
 
-### 🚧 v2.0 Enterprise Foundation (In Progress)
+### v2.0 Enterprise Foundation (In Progress)
 
 **Milestone Goal:** Transform AI Context from self-hosted prototype to enterprise-deployable product — Supabase GoTrue auth, Traefik TLS, structured observability, CI/CD pipeline, API hardening, and auth UI.
 
@@ -84,12 +84,12 @@ Full details: `milestones/v1.3-ROADMAP.md`
   3. Security headers (HSTS, X-Frame-Options, X-Content-Type-Options, CSP) appear on every response visible in browser DevTools
   4. Grafana shows live log streams from all Docker containers; a test log entry in FastAPI appears in Grafana within 30 seconds
   5. A pull request to the GitHub repository triggers the CI pipeline and fails if lint, type-check, or tests fail
-**Plans**: TBD
+**Plans**: 3 plans
 
 Plans:
-- [ ] 23-01: Traefik replaces Nginx — routing equivalence, TLS, security headers, CORS, X-Request-ID
-- [ ] 23-02: Observability stack — structlog, Loki + Alloy, Grafana log dashboard
-- [ ] 23-03: CI/CD pipeline — GitHub Actions lint/test/build, API improvements (BaseSettings, pagination, error envelope), typography update
+- [ ] 23-01-PLAN.md — Traefik replaces Nginx: routing equivalence, TLS, security headers, CORS, X-Request-ID
+- [ ] 23-02-PLAN.md — Observability stack: structlog, Loki + Alloy, Grafana log dashboard
+- [ ] 23-03-PLAN.md — CI/CD pipeline, API improvements (BaseSettings, pagination, error envelope), typography update
 
 ### Phase 24: Auth Surface — Additive
 **Goal**: Users can sign up, log in, and manage their accounts via dedicated auth UI pages — GoTrue issues valid JWTs and the Next.js middleware reads them, but no existing API endpoint rejects unauthenticated requests yet
