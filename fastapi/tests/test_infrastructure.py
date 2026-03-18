@@ -153,3 +153,57 @@ def test_env_example_has_traefik_vars():
     assert "DOMAIN=" in content, "aictx.env.example missing DOMAIN= variable"
     assert "ACME_EMAIL=" in content, "aictx.env.example missing ACME_EMAIL= variable"
     assert "CORS_ORIGINS=" in content, "aictx.env.example missing CORS_ORIGINS= variable"
+
+
+def test_loki_service_exists():
+    """docker-compose.yml has Loki service with correct image."""
+    compose = _load_compose()
+    assert "loki" in compose["services"]
+    assert "grafana/loki:3.6.7" in compose["services"]["loki"]["image"]
+
+
+def test_alloy_service_exists():
+    """docker-compose.yml has Alloy service."""
+    compose = _load_compose()
+    assert "alloy" in compose["services"]
+    assert "grafana/alloy" in compose["services"]["alloy"]["image"]
+
+
+def test_grafana_service_exists():
+    """docker-compose.yml has Grafana service."""
+    compose = _load_compose()
+    assert "grafana" in compose["services"]
+    assert "grafana/grafana:12.4.0" in compose["services"]["grafana"]["image"]
+
+
+def test_alloy_config_exists():
+    """alloy/config.alloy HCL file exists and references Loki endpoint."""
+    alloy_path = Path(__file__).resolve().parents[2] / "alloy" / "config.alloy"
+    assert alloy_path.exists(), f"alloy/config.alloy not found at {alloy_path}"
+    content = alloy_path.read_text()
+    assert "loki.source.docker" in content
+    assert "http://loki:3100/loki/api/v1/push" in content
+
+
+def test_loki_config_exists():
+    """data/loki/loki-config.yaml exists with auth disabled."""
+    loki_path = Path(__file__).resolve().parents[2] / "data" / "loki" / "loki-config.yaml"
+    assert loki_path.exists()
+    content = loki_path.read_text()
+    assert "auth_enabled: false" in content
+
+
+def test_grafana_loki_datasource():
+    """Grafana provisioning has Loki datasource auto-configured."""
+    ds_path = (
+        Path(__file__).resolve().parents[2]
+        / "data"
+        / "grafana"
+        / "provisioning"
+        / "datasources"
+        / "loki.yaml"
+    )
+    assert ds_path.exists()
+    content = ds_path.read_text()
+    assert "type: loki" in content
+    assert "http://loki:3100" in content
