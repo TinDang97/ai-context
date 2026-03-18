@@ -1,7 +1,8 @@
-"""Tests for fastapi/dependencies/auth.py — get_optional_user, get_optional_user_from_cookie, AuthenticatedUser.
+"""Tests for fastapi/dependencies/auth.py — Phase 24 + Phase 25 auth dependencies.
 
 Phase 24: additive auth. get_optional_user NEVER raises HTTPException.
-All failures return None.
+Phase 25: mandatory auth. get_required_user, require_manager, get_required_user_from_cookie
+raise HTTPException on missing/invalid/insufficient credentials.
 """
 import base64
 import json
@@ -18,6 +19,9 @@ from dependencies.auth import (
     _decode_jwt,
     get_optional_user,
     get_optional_user_from_cookie,
+    get_required_user,
+    get_required_user_from_cookie,
+    require_manager,
 )
 from dependencies.settings import get_settings
 
@@ -289,5 +293,229 @@ class TestGetOptionalUserFromCookie:
         # Correct name → AuthenticatedUser
         request_correct = self._make_request({"sb-custom-auth-token": cookie_value})
         result = get_optional_user_from_cookie(request_correct)
+        assert result is not None
+        assert result.user_id == TEST_USER_ID
+
+
+# ---------------------------------------------------------------------------
+# get_required_user — mandatory Bearer token enforcement (Phase 25)
+# ---------------------------------------------------------------------------
+
+class TestGetRequiredUser:
+    def test_missing_creds_raises_401_missing_token(self):
+        """No credentials → HTTPException(401, 'MISSING_TOKEN')."""
+        from fastapi import HTTPException
+
+        with pytest.raises(HTTPException) as exc_info:
+            get_required_user(creds=None)
+        assert exc_info.value.status_code == 401
+        assert exc_info.value.detail == "MISSING_TOKEN"
+
+    def test_expired_jwt_raises_401_invalid_token(self):
+        """Expired JWT → HTTPException(401, 'INVALID_TOKEN')."""
+        from fastapi import HTTPException
+
+        token = _make_jwt(exp_offset=-3600)
+        creds = MagicMock(spec=HTTPAuthorizationCredentials)
+        creds.credentials = token
+
+        with pytest.raises(HTTPException) as exc_info:
+            get_required_user(creds=creds)
+        assert exc_info.value.status_code == 401
+        assert exc_info.value.detail == "INVALID_TOKEN"
+
+    def test_wrong_secret_raises_401_invalid_token(self):
+        """JWT signed with wrong secret → HTTPException(401, 'INVALID_TOKEN')."""
+        from fastapi import HTTPException
+
+        token = _make_jwt(secret="wrong-secret-that-is-not-the-real-one-xxxxx")
+        creds = MagicMock(spec=HTTPAuthorizationCredentials)
+        creds.credentials = token
+
+        with pytest.raises(HTTPException) as exc_info:
+            get_required_user(creds=creds)
+        assert exc_info.value.status_code == 401
+        assert exc_info.value.detail == "INVALID_TOKEN"
+
+    def test_wrong_audience_raises_401_invalid_token(self):
+        """JWT with wrong audience → HTTPException(401, 'INVALID_TOKEN')."""
+        from fastapi import HTTPException
+
+        token = _make_jwt(audience="service_role")
+        creds = MagicMock(spec=HTTPAuthorizationCredentials)
+        creds.credentials = token
+
+        with pytest.raises(HTTPException) as exc_info:
+            get_required_user(creds=creds)
+        assert exc_info.value.status_code == 401
+        assert exc_info.value.detail == "INVALID_TOKEN"
+
+    def test_malformed_token_raises_401(self):
+        """Garbage token string → HTTPException(401)."""
+        from fastapi import HTTPException
+
+        creds = MagicMock(spec=HTTPAuthorizationCredentials)
+        creds.credentials = "this.is.not.a.jwt"
+
+        with pytest.raises(HTTPException) as exc_info:
+            get_required_user(creds=creds)
+        assert exc_info.value.status_code == 401
+
+    def test_valid_jwt_returns_authenticated_user(self):
+        """Valid JWT → returns AuthenticatedUser (never None)."""
+        token = _make_jwt()
+        creds = MagicMock(spec=HTTPAuthorizationCredentials)
+        creds.credentials = token
+
+        result = get_required_user(creds=creds)
+
+        assert result is not None
+        assert isinstance(result, AuthenticatedUser)
+        assert result.user_id == TEST_USER_ID
+        assert result.email == TEST_EMAIL
+
+    def test_valid_jwt_with_manager_role_returns_user(self):
+        """Valid JWT with manager role → AuthenticatedUser with user_role='manager'."""
+        token = _make_jwt(app_metadata={"user_role": "manager"})
+        creds = MagicMock(spec=HTTPAuthorizationCredentials)
+        creds.credentials = token
+
+        result = get_required_user(creds=creds)
+
+        assert result is not None
+        assert result.user_role == "manager"
+
+
+# ---------------------------------------------------------------------------
+# require_manager — role-gating dependency (Phase 25)
+# ---------------------------------------------------------------------------
+
+class TestRequireManager:
+    def test_agent_role_raises_403_insufficient_permissions(self):
+        """user_role='agent' → HTTPException(403, 'INSUFFICIENT_PERMISSIONS')."""
+        from fastapi import HTTPException
+
+        token = _make_jwt(app_metadata={"user_role": "agent"})
+        creds = MagicMock(spec=HTTPAuthorizationCredentials)
+        creds.credentials = token
+
+        with pytest.raises(HTTPException) as exc_info:
+            require_manager(user=get_required_user(creds=creds))
+        assert exc_info.value.status_code == 403
+        assert exc_info.value.detail == "INSUFFICIENT_PERMISSIONS"
+
+    def test_default_role_raises_403(self):
+        """JWT without user_role (defaults to 'agent') → HTTPException(403)."""
+        from fastapi import HTTPException
+
+        token = _make_jwt()  # no app_metadata → user_role defaults to 'agent'
+        creds = MagicMock(spec=HTTPAuthorizationCredentials)
+        creds.credentials = token
+
+        user = get_required_user(creds=creds)
+        assert user.user_role == "agent"
+
+        with pytest.raises(HTTPException) as exc_info:
+            require_manager(user=user)
+        assert exc_info.value.status_code == 403
+
+    def test_manager_role_returns_authenticated_user(self):
+        """user_role='manager' → returns AuthenticatedUser."""
+        token = _make_jwt(app_metadata={"user_role": "manager"})
+        creds = MagicMock(spec=HTTPAuthorizationCredentials)
+        creds.credentials = token
+
+        user = get_required_user(creds=creds)
+        result = require_manager(user=user)
+
+        assert result is not None
+        assert isinstance(result, AuthenticatedUser)
+        assert result.user_role == "manager"
+
+    def test_admin_role_returns_authenticated_user(self):
+        """user_role='admin' → returns AuthenticatedUser."""
+        token = _make_jwt(app_metadata={"user_role": "admin"})
+        creds = MagicMock(spec=HTTPAuthorizationCredentials)
+        creds.credentials = token
+
+        user = get_required_user(creds=creds)
+        result = require_manager(user=user)
+
+        assert result is not None
+        assert result.user_role == "admin"
+
+    def test_missing_creds_propagates_401_from_get_required_user(self):
+        """No creds → require_manager chain propagates 401 from get_required_user."""
+        from fastapi import HTTPException
+
+        with pytest.raises(HTTPException) as exc_info:
+            get_required_user(creds=None)
+        assert exc_info.value.status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# get_required_user_from_cookie — mandatory SSE cookie enforcement (Phase 25)
+# ---------------------------------------------------------------------------
+
+class TestGetRequiredUserFromCookie:
+    def _make_request(self, cookies: dict) -> MagicMock:
+        """Create a mock FastAPI Request with specified cookies."""
+        request = MagicMock()
+        request.cookies = cookies
+        return request
+
+    def test_no_cookie_raises_401_sse_auth_required(self):
+        """No cookie → HTTPException(401, 'SSE_AUTH_REQUIRED')."""
+        from fastapi import HTTPException
+
+        request = self._make_request({})
+
+        with pytest.raises(HTTPException) as exc_info:
+            get_required_user_from_cookie(request)
+        assert exc_info.value.status_code == 401
+        assert exc_info.value.detail == "SSE_AUTH_REQUIRED"
+
+    def test_expired_token_in_cookie_raises_401(self):
+        """Cookie contains expired JWT → HTTPException(401)."""
+        from fastapi import HTTPException
+
+        token = _make_jwt(exp_offset=-3600)
+        cookie_value = _make_cookie_value(token, base64url_encode=True)
+        request = self._make_request({"sb-test-auth-token": cookie_value})
+
+        with pytest.raises(HTTPException) as exc_info:
+            get_required_user_from_cookie(request)
+        assert exc_info.value.status_code == 401
+
+    def test_invalid_cookie_raises_401(self):
+        """Malformed cookie value → HTTPException(401)."""
+        from fastapi import HTTPException
+
+        request = self._make_request({"sb-test-auth-token": "!!!not-valid!!!"})
+
+        with pytest.raises(HTTPException) as exc_info:
+            get_required_user_from_cookie(request)
+        assert exc_info.value.status_code == 401
+
+    def test_valid_cookie_returns_authenticated_user(self):
+        """Valid cookie with JWT → returns AuthenticatedUser."""
+        token = _make_jwt()
+        cookie_value = _make_cookie_value(token, base64url_encode=True)
+        request = self._make_request({"sb-test-auth-token": cookie_value})
+
+        result = get_required_user_from_cookie(request)
+
+        assert result is not None
+        assert isinstance(result, AuthenticatedUser)
+        assert result.user_id == TEST_USER_ID
+
+    def test_valid_plain_json_cookie_returns_authenticated_user(self):
+        """Valid plain-JSON cookie (non-base64) → returns AuthenticatedUser."""
+        token = _make_jwt()
+        cookie_value = _make_cookie_value(token, base64url_encode=False)
+        request = self._make_request({"sb-test-auth-token": cookie_value})
+
+        result = get_required_user_from_cookie(request)
+
         assert result is not None
         assert result.user_id == TEST_USER_ID
