@@ -5,10 +5,30 @@ Tests:
     9. 3 conversations with limit=2 returns 2 items and a non-null next_cursor
     10. Providing next_cursor from test 9 returns the remaining page
 """
+import time
+
+import jwt
 import pytest
 from httpx import AsyncClient, ASGITransport
 
 from main import app
+
+_TEST_JWT_SECRET = "test-jwt-secret-minimum-32-chars-xxxxxxxxxxxxxxxx"
+
+
+def _make_auth_header(*, user_role: str = "agent") -> dict:
+    now = int(time.time())
+    payload = {
+        "sub": "test-user-uuid",
+        "email": "test@example.com",
+        "role": "authenticated",
+        "aud": "authenticated",
+        "iat": now,
+        "exp": now + 3600,
+        "app_metadata": {"user_role": user_role},
+    }
+    token = jwt.encode(payload, _TEST_JWT_SECRET, algorithm="HS256")
+    return {"Authorization": f"Bearer {token}"}
 
 
 async def _seed_conversations(db_session, count: int) -> list[str]:
@@ -51,7 +71,7 @@ async def test_empty_conversations(db_session):
     app.dependency_overrides[conversations.get_db_session] = override_db
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/conversations")
+            response = await ac.get("/api/v1/conversations", headers=_make_auth_header())
     finally:
         app.dependency_overrides.clear()
 
@@ -74,7 +94,7 @@ async def test_pagination_with_limit(db_session):
     app.dependency_overrides[conversations.get_db_session] = override_db
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/conversations?limit=2")
+            response = await ac.get("/api/v1/conversations?limit=2", headers=_make_auth_header())
     finally:
         app.dependency_overrides.clear()
 
@@ -104,8 +124,9 @@ async def test_cursor_returns_next_page(db_session):
     app.dependency_overrides[conversations.get_db_session] = override_db
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            auth = _make_auth_header()
             # Get first page
-            page1 = await ac.get("/api/v1/conversations?limit=2")
+            page1 = await ac.get("/api/v1/conversations?limit=2", headers=auth)
             assert page1.status_code == 200
             page1_body = page1.json()
             assert len(page1_body["items"]) == 2
@@ -113,7 +134,7 @@ async def test_cursor_returns_next_page(db_session):
             assert cursor is not None
 
             # Get second page using cursor
-            page2 = await ac.get(f"/api/v1/conversations?limit=2&cursor={cursor}")
+            page2 = await ac.get(f"/api/v1/conversations?limit=2&cursor={cursor}", headers=auth)
     finally:
         app.dependency_overrides.clear()
 

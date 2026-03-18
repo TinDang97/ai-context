@@ -4,13 +4,40 @@ Uses unittest.mock.patch to avoid SQLite jsonb_array_elements incompatibility
 (PostgreSQL-only function). Per research Pitfall 1: mock async_session directly
 rather than executing real SQL against the SQLite test DB.
 """
+import time
 from datetime import date, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import jwt
 import pytest
 from httpx import AsyncClient, ASGITransport
 
 from main import app
+
+# ---------------------------------------------------------------------------
+# Auth helpers — Phase 25
+# ---------------------------------------------------------------------------
+
+_TEST_JWT_SECRET = "test-jwt-secret-minimum-32-chars-xxxxxxxxxxxxxxxx"
+
+
+def _make_auth_header(*, user_role: str = "manager") -> dict:
+    """Generate a valid JWT Bearer token header for the given role.
+
+    Defaults to 'manager' since analytics endpoints require require_manager.
+    """
+    now = int(time.time())
+    payload = {
+        "sub": "test-user-uuid",
+        "email": "test@example.com",
+        "role": "authenticated",
+        "aud": "authenticated",
+        "iat": now,
+        "exp": now + 3600,
+        "app_metadata": {"user_role": user_role},
+    }
+    token = jwt.encode(payload, _TEST_JWT_SECRET, algorithm="HS256")
+    return {"Authorization": f"Bearer {token}"}
 
 
 # ---------------------------------------------------------------------------
@@ -42,7 +69,7 @@ async def test_get_analytics_7d_returns_200_with_8_element_arrays():
     with patch("routers.analytics.async_session") as mock_session_cls:
         mock_session_cls.return_value = _make_mock_session([], [])
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/analytics?range=7d")
+            response = await ac.get("/api/v1/analytics?range=7d", headers=_make_auth_header())
 
     assert response.status_code == 200
     body = response.json()
@@ -57,7 +84,7 @@ async def test_get_analytics_7d_volume_items_have_correct_fields():
     with patch("routers.analytics.async_session") as mock_session_cls:
         mock_session_cls.return_value = _make_mock_session([], [])
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/analytics?range=7d")
+            response = await ac.get("/api/v1/analytics?range=7d", headers=_make_auth_header())
 
     body = response.json()
     for item in body["volume"]:
@@ -74,7 +101,7 @@ async def test_get_analytics_7d_sentiment_items_have_correct_fields():
     with patch("routers.analytics.async_session") as mock_session_cls:
         mock_session_cls.return_value = _make_mock_session([], [])
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/analytics?range=7d")
+            response = await ac.get("/api/v1/analytics?range=7d", headers=_make_auth_header())
 
     body = response.json()
     for item in body["sentiment"]:
@@ -96,7 +123,7 @@ async def test_get_analytics_30d_returns_31_element_arrays():
     with patch("routers.analytics.async_session") as mock_session_cls:
         mock_session_cls.return_value = _make_mock_session([], [])
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/analytics?range=30d")
+            response = await ac.get("/api/v1/analytics?range=30d", headers=_make_auth_header())
 
     assert response.status_code == 200
     body = response.json()
@@ -116,7 +143,7 @@ async def test_empty_database_returns_200_with_all_zero_data():
     with patch("routers.analytics.async_session") as mock_session_cls:
         mock_session_cls.return_value = _make_mock_session([], [])
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/analytics?range=7d")
+            response = await ac.get("/api/v1/analytics?range=7d", headers=_make_auth_header())
 
     assert response.status_code == 200
     body = response.json()
@@ -154,7 +181,7 @@ async def test_volume_data_aggregates_channel_history_by_day_and_channel():
     with patch("routers.analytics.async_session") as mock_session_cls:
         mock_session_cls.return_value = _make_mock_session(volume_rows, [])
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/analytics?range=7d")
+            response = await ac.get("/api/v1/analytics?range=7d", headers=_make_auth_header())
 
     assert response.status_code == 200
     body = response.json()
@@ -194,7 +221,7 @@ async def test_sentiment_data_aggregates_profiles_by_last_seen_and_label():
     with patch("routers.analytics.async_session") as mock_session_cls:
         mock_session_cls.return_value = _make_mock_session([], sentiment_rows)
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/analytics?range=7d")
+            response = await ac.get("/api/v1/analytics?range=7d", headers=_make_auth_header())
 
     assert response.status_code == 200
     body = response.json()
@@ -335,7 +362,7 @@ async def test_summary_returns_kpi_fields():
     with patch("routers.analytics.async_session") as mock_cls:
         mock_cls.return_value = _make_summary_mock_session(kpi_rows, [])
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/analytics/summary")
+            response = await ac.get("/api/v1/analytics/summary", headers=_make_auth_header())
 
     assert response.status_code == 200
     body = response.json()
@@ -357,7 +384,7 @@ async def test_summary_returns_top_issues():
     with patch("routers.analytics.async_session") as mock_cls:
         mock_cls.return_value = _make_summary_mock_session(kpi_rows, top_issues_rows)
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/analytics/summary")
+            response = await ac.get("/api/v1/analytics/summary", headers=_make_auth_header())
 
     assert response.status_code == 200
     body = response.json()
@@ -377,7 +404,7 @@ async def test_summary_zero_division():
     with patch("routers.analytics.async_session") as mock_cls:
         mock_cls.return_value = _make_summary_mock_session([], [])
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/analytics/summary")
+            response = await ac.get("/api/v1/analytics/summary", headers=_make_auth_header())
 
     assert response.status_code == 200
     body = response.json()
@@ -404,7 +431,7 @@ async def test_escalations_returns_sorted_by_intensity():
     with patch("routers.analytics.async_session") as mock_cls:
         mock_cls.return_value = _make_escalations_mock_session(escalation_rows)
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/analytics/escalations")
+            response = await ac.get("/api/v1/analytics/escalations", headers=_make_auth_header())
 
     assert response.status_code == 200
     body = response.json()
@@ -427,7 +454,7 @@ async def test_escalations_includes_escalating_trend():
     with patch("routers.analytics.async_session") as mock_cls:
         mock_cls.return_value = _make_escalations_mock_session(escalation_rows)
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/analytics/escalations")
+            response = await ac.get("/api/v1/analytics/escalations", headers=_make_auth_header())
 
     assert response.status_code == 200
     body = response.json()
@@ -444,8 +471,115 @@ async def test_escalations_empty():
     with patch("routers.analytics.async_session") as mock_cls:
         mock_cls.return_value = _make_escalations_mock_session([])
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/analytics/escalations")
+            response = await ac.get("/api/v1/analytics/escalations", headers=_make_auth_header())
 
     assert response.status_code == 200
     body = response.json()
     assert body["escalations"] == []
+
+
+# ---------------------------------------------------------------------------
+# Tests: RBAC-03 / RBAC-04 — auth enforcement for analytics endpoints
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_analytics_without_token_returns_401():
+    """GET /api/v1/analytics without JWT returns 401 MISSING_TOKEN.
+
+    RBAC-04: All dashboard endpoints require valid JWT.
+    """
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        response = await ac.get("/api/v1/analytics")
+
+    assert response.status_code == 401
+    assert response.json()["message"] == "MISSING_TOKEN"
+
+
+@pytest.mark.asyncio
+async def test_analytics_with_agent_role_returns_403():
+    """GET /api/v1/analytics with agent-role JWT returns 403 INSUFFICIENT_PERMISSIONS.
+
+    RBAC-03: Analytics endpoints are manager-only.
+    """
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        response = await ac.get("/api/v1/analytics", headers=_make_auth_header(user_role="agent"))
+
+    assert response.status_code == 403
+    assert response.json()["message"] == "INSUFFICIENT_PERMISSIONS"
+
+
+@pytest.mark.asyncio
+async def test_analytics_with_manager_role_returns_200():
+    """GET /api/v1/analytics with manager-role JWT returns 200.
+
+    RBAC-03: Analytics endpoints are accessible to manager role.
+    """
+    with patch("routers.analytics.async_session") as mock_session_cls:
+        mock_session_cls.return_value = _make_mock_session([], [])
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/api/v1/analytics", headers=_make_auth_header(user_role="manager"))
+
+    assert response.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_analytics_summary_without_token_returns_401():
+    """GET /api/v1/analytics/summary without JWT returns 401 MISSING_TOKEN."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        response = await ac.get("/api/v1/analytics/summary")
+
+    assert response.status_code == 401
+    assert response.json()["message"] == "MISSING_TOKEN"
+
+
+@pytest.mark.asyncio
+async def test_analytics_summary_with_agent_role_returns_403():
+    """GET /api/v1/analytics/summary with agent-role JWT returns 403 INSUFFICIENT_PERMISSIONS."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        response = await ac.get("/api/v1/analytics/summary", headers=_make_auth_header(user_role="agent"))
+
+    assert response.status_code == 403
+    assert response.json()["message"] == "INSUFFICIENT_PERMISSIONS"
+
+
+@pytest.mark.asyncio
+async def test_analytics_summary_with_manager_role_returns_200():
+    """GET /api/v1/analytics/summary with manager-role JWT returns 200."""
+    with patch("routers.analytics.async_session") as mock_cls:
+        mock_cls.return_value = _make_summary_mock_session([], [])
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/api/v1/analytics/summary", headers=_make_auth_header(user_role="manager"))
+
+    assert response.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_analytics_escalations_without_token_returns_401():
+    """GET /api/v1/analytics/escalations without JWT returns 401 MISSING_TOKEN."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        response = await ac.get("/api/v1/analytics/escalations")
+
+    assert response.status_code == 401
+    assert response.json()["message"] == "MISSING_TOKEN"
+
+
+@pytest.mark.asyncio
+async def test_analytics_escalations_with_agent_role_returns_403():
+    """GET /api/v1/analytics/escalations with agent-role JWT returns 403 INSUFFICIENT_PERMISSIONS."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        response = await ac.get("/api/v1/analytics/escalations", headers=_make_auth_header(user_role="agent"))
+
+    assert response.status_code == 403
+    assert response.json()["message"] == "INSUFFICIENT_PERMISSIONS"
+
+
+@pytest.mark.asyncio
+async def test_analytics_escalations_with_manager_role_returns_200():
+    """GET /api/v1/analytics/escalations with manager-role JWT returns 200."""
+    with patch("routers.analytics.async_session") as mock_cls:
+        mock_cls.return_value = _make_escalations_mock_session([])
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/api/v1/analytics/escalations", headers=_make_auth_header(user_role="manager"))
+
+    assert response.status_code == 200

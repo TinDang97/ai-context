@@ -13,11 +13,12 @@ import logging
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy import text
 
 from db.engine import async_session
+from dependencies.auth import AuthenticatedUser, require_manager
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +103,10 @@ class EscalationsResponse(BaseModel):
 
 
 @router.get("/api/v1/analytics", response_model=AnalyticsResponse)
-async def get_analytics(range: str = "7d") -> AnalyticsResponse:
+async def get_analytics(
+    range: str = "7d",
+    user: AuthenticatedUser = Depends(require_manager),
+) -> AnalyticsResponse:
     """Return conversation volume and sentiment aggregates for the requested date range.
 
     Volume is computed by unnesting channel_history JSON array entries
@@ -162,7 +166,9 @@ async def get_analytics(range: str = "7d") -> AnalyticsResponse:
 
 
 @router.get("/api/v1/analytics/summary", response_model=SummaryResponse)
-async def get_analytics_summary() -> SummaryResponse:
+async def get_analytics_summary(
+    user: AuthenticatedUser = Depends(require_manager),
+) -> SummaryResponse:
     """Return today's KPI strip and top issues for the last 30 days.
 
     KPI query uses date_trunc range filter (not DATE(last_seen)) to allow
@@ -233,7 +239,9 @@ async def get_analytics_summary() -> SummaryResponse:
 
 
 @router.get("/api/v1/analytics/escalations", response_model=EscalationsResponse)
-async def get_analytics_escalations() -> EscalationsResponse:
+async def get_analytics_escalations(
+    user: AuthenticatedUser = Depends(require_manager),
+) -> EscalationsResponse:
     """Return frustrated/escalating conversations sorted by intensity descending.
 
     JOINs conversation_meta with kv_cache on key = 'assist:card:{conversation_id}'.

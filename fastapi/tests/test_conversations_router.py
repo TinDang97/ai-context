@@ -1,8 +1,33 @@
 """Tests for conversations router: GET /api/v1/conversations using PostgreSQL."""
+import time
+
+import jwt
 import pytest
 from httpx import AsyncClient, ASGITransport
 
 from main import app
+
+# ---------------------------------------------------------------------------
+# Auth helpers — Phase 25
+# ---------------------------------------------------------------------------
+
+_TEST_JWT_SECRET = "test-jwt-secret-minimum-32-chars-xxxxxxxxxxxxxxxx"
+
+
+def _make_auth_header(*, user_role: str = "agent") -> dict:
+    """Generate a valid JWT Bearer token header for the given role."""
+    now = int(time.time())
+    payload = {
+        "sub": "test-user-uuid",
+        "email": "test@example.com",
+        "role": "authenticated",
+        "aud": "authenticated",
+        "iat": now,
+        "exp": now + 3600,
+        "app_metadata": {"user_role": user_role},
+    }
+    token = jwt.encode(payload, _TEST_JWT_SECRET, algorithm="HS256")
+    return {"Authorization": f"Bearer {token}"}
 
 
 async def _seed_db(db_session, conversations: list[dict]) -> None:
@@ -74,7 +99,7 @@ async def test_empty_db_returns_200_with_empty_list(db_session):
     app.dependency_overrides[conversations.get_db_session] = override_db
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/conversations")
+            response = await ac.get("/api/v1/conversations", headers=_make_auth_header())
     finally:
         app.dependency_overrides.clear()
 
@@ -121,7 +146,7 @@ async def test_two_conversations_returns_list_with_correct_fields(db_session):
     app.dependency_overrides[conversations.get_db_session] = override_db
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/conversations")
+            response = await ac.get("/api/v1/conversations", headers=_make_auth_header())
     finally:
         app.dependency_overrides.clear()
 
@@ -176,7 +201,7 @@ async def test_meta_without_buffer_returns_empty_preview(db_session):
     app.dependency_overrides[conversations.get_db_session] = override_db
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/conversations")
+            response = await ac.get("/api/v1/conversations", headers=_make_auth_header())
     finally:
         app.dependency_overrides.clear()
 
@@ -216,7 +241,7 @@ async def test_message_count_reflects_buffer_row_count(db_session):
     app.dependency_overrides[conversations.get_db_session] = override_db
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/conversations")
+            response = await ac.get("/api/v1/conversations", headers=_make_auth_header())
     finally:
         app.dependency_overrides.clear()
 
@@ -254,7 +279,7 @@ async def test_sentiment_label_from_kv_cache(db_session):
     app.dependency_overrides[conversations.get_db_session] = override_db
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/conversations")
+            response = await ac.get("/api/v1/conversations", headers=_make_auth_header())
     finally:
         app.dependency_overrides.clear()
 
@@ -286,7 +311,7 @@ async def test_sentiment_label_null_when_no_assist_card(db_session):
     app.dependency_overrides[conversations.get_db_session] = override_db
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/conversations")
+            response = await ac.get("/api/v1/conversations", headers=_make_auth_header())
     finally:
         app.dependency_overrides.clear()
 
@@ -344,7 +369,7 @@ async def test_results_sorted_by_created_at_descending(db_session):
     app.dependency_overrides[conversations.get_db_session] = override_db
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/conversations")
+            response = await ac.get("/api/v1/conversations", headers=_make_auth_header())
     finally:
         app.dependency_overrides.clear()
 
@@ -429,7 +454,7 @@ async def test_conversation_detail_returns_all_fields(db_session):
     app.dependency_overrides[conversations.get_db_session] = override_db
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/conversations/conv-detail-1/detail")
+            response = await ac.get("/api/v1/conversations/conv-detail-1/detail", headers=_make_auth_header())
     finally:
         app.dependency_overrides.clear()
 
@@ -466,7 +491,7 @@ async def test_conversation_detail_missing_profile(db_session):
     app.dependency_overrides[conversations.get_db_session] = override_db
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/conversations/conv-detail-2/detail")
+            response = await ac.get("/api/v1/conversations/conv-detail-2/detail", headers=_make_auth_header())
     finally:
         app.dependency_overrides.clear()
 
@@ -490,7 +515,7 @@ async def test_conversation_detail_missing_kv_cache(db_session):
     app.dependency_overrides[conversations.get_db_session] = override_db
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/conversations/conv-detail-3/detail")
+            response = await ac.get("/api/v1/conversations/conv-detail-3/detail", headers=_make_auth_header())
     finally:
         app.dependency_overrides.clear()
 
@@ -513,7 +538,7 @@ async def test_conversation_detail_not_found(db_session):
     app.dependency_overrides[conversations.get_db_session] = override_db
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/conversations/nonexistent-conv/detail")
+            response = await ac.get("/api/v1/conversations/nonexistent-conv/detail", headers=_make_auth_header())
     finally:
         app.dependency_overrides.clear()
 
@@ -547,7 +572,7 @@ async def test_conversation_detail_no_n_plus_1(db_session):
     app.dependency_overrides[conversations.get_db_session] = override_db
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/conversations/conv-detail-4/detail")
+            response = await ac.get("/api/v1/conversations/conv-detail-4/detail", headers=_make_auth_header())
     finally:
         app.dependency_overrides.clear()
 
@@ -556,3 +581,34 @@ async def test_conversation_detail_no_n_plus_1(db_session):
     assert data["message_count"] == 10
     # Must use exactly 4 queries regardless of message count
     assert len(call_count) == 4, f"Expected 4 queries, got {len(call_count)}"
+
+
+# ---------------------------------------------------------------------------
+# Tests: RBAC-04 — unauthenticated requests return 401
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_list_conversations_without_token_returns_401():
+    """GET /api/v1/conversations without JWT returns 401 MISSING_TOKEN.
+
+    RBAC-04: All dashboard endpoints require valid JWT.
+    """
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        response = await ac.get("/api/v1/conversations")
+
+    assert response.status_code == 401
+    assert response.json()["message"] == "MISSING_TOKEN"
+
+
+@pytest.mark.asyncio
+async def test_get_conversation_detail_without_token_returns_401():
+    """GET /api/v1/conversations/{id}/detail without JWT returns 401 MISSING_TOKEN.
+
+    RBAC-04: All dashboard endpoints require valid JWT.
+    """
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        response = await ac.get("/api/v1/conversations/some-conv-id/detail")
+
+    assert response.status_code == 401
+    assert response.json()["message"] == "MISSING_TOKEN"

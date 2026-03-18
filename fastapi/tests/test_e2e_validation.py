@@ -7,12 +7,16 @@ This module serves as the final integration checkpoint for the Redis elimination
 4. TestAssistSSEE2E       — GET /api/v1/assist/{id}/stream validates SSE content-type
 """
 import ast
+import base64
 import json
+import time
 import tomllib
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
+
+import jwt
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -303,6 +307,34 @@ class TestWebhookIngestionE2E:
 
 
 # ---------------------------------------------------------------------------
+# Auth helpers for Phase 25 SSE cookie auth (RBAC-07)
+# ---------------------------------------------------------------------------
+
+_TEST_JWT_SECRET = "test-jwt-secret-minimum-32-chars-xxxxxxxxxxxxxxxx"
+
+
+def _make_sse_session_cookie() -> dict:
+    """Generate a valid Supabase session cookie for SSE stream auth.
+
+    RBAC-07: SSE uses cookie-based auth; EventSource cannot send Authorization headers.
+    """
+    now = int(time.time())
+    access_token_payload = {
+        "sub": "test-user-uuid",
+        "email": "test@example.com",
+        "role": "authenticated",
+        "aud": "authenticated",
+        "iat": now,
+        "exp": now + 3600,
+        "app_metadata": {"user_role": "agent"},
+    }
+    access_token = jwt.encode(access_token_payload, _TEST_JWT_SECRET, algorithm="HS256")
+    session_data = json.dumps({"access_token": access_token, "refresh_token": "refresh-xyz"})
+    encoded = base64.urlsafe_b64encode(session_data.encode()).decode().rstrip("=")
+    return {"sb-localhost-auth-token": encoded}
+
+
+# ---------------------------------------------------------------------------
 # Class 4: Assist SSE E2E
 # ---------------------------------------------------------------------------
 
@@ -323,7 +355,7 @@ class TestAssistSSEE2E:
 
         with patch("routers.assist.assist_event_generator", side_effect=_mock_generator):
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-                async with ac.stream("GET", "/api/v1/assist/test-conv-123/stream") as response:
+                async with ac.stream("GET", "/api/v1/assist/test-conv-123/stream", cookies=_make_sse_session_cookie()) as response:
                     assert response.status_code == 200
                     assert "text/event-stream" in response.headers.get("content-type", ""), (
                         f"Expected text/event-stream, got: {response.headers.get('content-type')}"
@@ -342,7 +374,7 @@ class TestAssistSSEE2E:
 
         with patch("routers.assist.assist_event_generator", side_effect=_mock_generator):
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-                async with ac.stream("GET", "/api/v1/assist/test-conv-123/stream") as response:
+                async with ac.stream("GET", "/api/v1/assist/test-conv-123/stream", cookies=_make_sse_session_cookie()) as response:
                     assert response.headers.get("x-accel-buffering") == "no", (
                         f"Expected X-Accel-Buffering: no, got: {response.headers.get('x-accel-buffering')}"
                     )
@@ -362,7 +394,7 @@ class TestAssistSSEE2E:
 
         with patch("routers.assist.assist_event_generator", side_effect=_capturing_generator):
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-                async with ac.stream("GET", "/api/v1/assist/test-conv-999/stream") as response:
+                async with ac.stream("GET", "/api/v1/assist/test-conv-999/stream", cookies=_make_sse_session_cookie()) as response:
                     assert response.status_code == 200
 
         assert captured_args, "Generator was never called"

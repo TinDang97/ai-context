@@ -106,7 +106,12 @@ async def _override_get_db_session():
 
 
 class TestWebhookEndpoint:
-    """Tests for POST /api/v1/webhooks/chatwoot."""
+    """Tests for POST /api/v1/webhooks/chatwoot.
+
+    # RBAC-06: webhooks exempt from JWT -- no auth header needed.
+    # Webhook auth uses HMAC signature (X-Chatwoot-Signature), not JWT Bearer tokens.
+    # All tests in this class intentionally omit the Authorization header.
+    """
 
     async def test_valid_incoming_message_returns_200_and_enqueues_task(
         self, client, webhook_secret, incoming_message_payload

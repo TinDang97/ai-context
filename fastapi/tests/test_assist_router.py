@@ -1,12 +1,60 @@
 """Tests for assist router: context card REST endpoint and ASSIST_MODE fallback."""
+import base64
 import json
+import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import jwt
 import pytest
 from httpx import AsyncClient, ASGITransport
 
 from main import app
 from services.assist_schemas import ContextCardResponse
+
+# ---------------------------------------------------------------------------
+# Auth helpers — Phase 25
+# ---------------------------------------------------------------------------
+
+_TEST_JWT_SECRET = "test-jwt-secret-minimum-32-chars-xxxxxxxxxxxxxxxx"
+
+
+def _make_auth_header(*, user_role: str = "agent") -> dict:
+    """Generate a valid JWT Bearer token header for the given role."""
+    now = int(time.time())
+    payload = {
+        "sub": "test-user-uuid",
+        "email": "test@example.com",
+        "role": "authenticated",
+        "aud": "authenticated",
+        "iat": now,
+        "exp": now + 3600,
+        "app_metadata": {"user_role": user_role},
+    }
+    token = jwt.encode(payload, _TEST_JWT_SECRET, algorithm="HS256")
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _make_session_cookie() -> dict:
+    """Generate a valid Supabase session cookie for SSE auth.
+
+    Returns a dict suitable for use as httpx cookies parameter.
+    Cookie value: base64url-encoded JSON with access_token.
+    """
+    now = int(time.time())
+    access_token_payload = {
+        "sub": "test-user-uuid",
+        "email": "test@example.com",
+        "role": "authenticated",
+        "aud": "authenticated",
+        "iat": now,
+        "exp": now + 3600,
+        "app_metadata": {"user_role": "agent"},
+    }
+    access_token = jwt.encode(access_token_payload, _TEST_JWT_SECRET, algorithm="HS256")
+    session_data = json.dumps({"access_token": access_token, "refresh_token": "refresh-xyz"})
+    encoded = base64.urlsafe_b64encode(session_data.encode()).decode().rstrip("=")
+    # Default cookie name from Settings default
+    return {"sb-localhost-auth-token": encoded}
 
 
 # ---------------------------------------------------------------------------
@@ -42,7 +90,7 @@ async def test_context_card_returns_200(mock_card, db_session):
             mock_session_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
 
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-                response = await ac.get("/api/v1/assist/7/context")
+                response = await ac.get("/api/v1/assist/7/context", headers=_make_auth_header())
 
     assert response.status_code == 200
     data = response.json()
@@ -79,7 +127,7 @@ async def test_context_card_cache_hit(db_session):
 
         with patch("routers.assist.build_context_card", new=AsyncMock()) as mock_build:
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-                response = await ac.get("/api/v1/assist/10/context")
+                response = await ac.get("/api/v1/assist/10/context", headers=_make_auth_header())
 
     assert response.status_code == 200
     data = response.json()
@@ -108,7 +156,7 @@ async def test_context_card_cache_miss(mock_card, db_session):
 
         with patch("routers.assist.build_context_card", new=AsyncMock(return_value=mock_card)) as mock_build:
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-                response = await ac.get("/api/v1/assist/7/context")
+                response = await ac.get("/api/v1/assist/7/context", headers=_make_auth_header())
 
     assert response.status_code == 200
     # build_context_card was called (DB query happened)
@@ -142,7 +190,7 @@ async def test_context_card_cache_ttl(mock_card, db_session):
 
         with patch("routers.assist.build_context_card", new=AsyncMock(return_value=mock_card)):
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-                await ac.get("/api/v1/assist/7/context")
+                await ac.get("/api/v1/assist/7/context", headers=_make_auth_header())
 
     # Verify the kv_cache entry has an expires_at ~60s from now
     result = await db_session.execute(
@@ -181,7 +229,7 @@ async def test_context_card_resolves_contact_id(mock_card, db_session):
 
         with patch("routers.assist.build_context_card", new=AsyncMock(return_value=mock_card)) as mock_build:
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-                response = await ac.get("/api/v1/assist/7/context")
+                response = await ac.get("/api/v1/assist/7/context", headers=_make_auth_header())
 
     assert response.status_code == 200
     # build_context_card must receive the resolved contact_id=42
@@ -200,7 +248,7 @@ async def test_context_card_fallback_no_meta(mock_card, db_session):
 
         with patch("routers.assist.build_context_card", new=AsyncMock(return_value=mock_card)) as mock_build:
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-                response = await ac.get("/api/v1/assist/7/context")
+                response = await ac.get("/api/v1/assist/7/context", headers=_make_auth_header())
 
     assert response.status_code == 200
     # build_context_card must receive conversation_id as fallback
@@ -223,14 +271,17 @@ async def test_context_card_accepts_string_conversation_id(mock_card, db_session
             mock_session_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
 
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-                response = await ac.get("/api/v1/assist/twilio-abc123/context")
+                response = await ac.get("/api/v1/assist/twilio-abc123/context", headers=_make_auth_header())
 
     assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
 
 
 @pytest.mark.asyncio
 async def test_stream_accepts_string_conversation_id():
-    """GET /api/v1/assist/twilio-abc123/stream returns non-422 status for non-numeric ID."""
+    """GET /api/v1/assist/twilio-abc123/stream returns non-422 status for non-numeric ID.
+
+    RBAC-07: SSE stream requires valid Supabase session cookie (not Bearer token).
+    """
     from unittest.mock import MagicMock, AsyncMock
     import asyncio
 
@@ -248,7 +299,10 @@ async def test_stream_accepts_string_conversation_id():
         mock_gen.return_value = _fake_gen()
 
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/assist/twilio-abc123/stream")
+            response = await ac.get(
+                "/api/v1/assist/twilio-abc123/stream",
+                cookies=_make_session_cookie(),
+            )
 
     assert response.status_code != 422, f"Got 422 — string conversation_id rejected by type annotation"
 
@@ -303,7 +357,7 @@ async def test_refresh_returns_202_with_meta(db_session):
             mock_session_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
 
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-                response = await ac.post("/api/v1/assist/7/refresh")
+                response = await ac.post("/api/v1/assist/7/refresh", headers=_make_auth_header())
 
     assert response.status_code == 202
 
@@ -331,7 +385,7 @@ async def test_refresh_returns_202_no_meta_fallback(db_session):
             mock_session_ctx.return_value.__aexit__ = AsyncMock(return_value=False)
 
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-                response = await ac.post("/api/v1/assist/7/refresh")
+                response = await ac.post("/api/v1/assist/7/refresh", headers=_make_auth_header())
 
     assert response.status_code == 202
 
@@ -342,3 +396,47 @@ async def test_refresh_returns_202_no_meta_fallback(db_session):
     assert isinstance(call_kwargs["contact_id"], int), (
         f"contact_id must be int zero, got {type(call_kwargs['contact_id'])}: {call_kwargs['contact_id']!r}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Tests: RBAC-04 / RBAC-07 — unauthenticated requests return 401
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_context_card_without_token_returns_401():
+    """GET /api/v1/assist/{id}/context without JWT returns 401 MISSING_TOKEN.
+
+    RBAC-04: All dashboard endpoints require valid JWT.
+    """
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        response = await ac.get("/api/v1/assist/7/context")
+
+    assert response.status_code == 401
+    assert response.json()["message"] == "MISSING_TOKEN"
+
+
+@pytest.mark.asyncio
+async def test_refresh_without_token_returns_401():
+    """POST /api/v1/assist/{id}/refresh without JWT returns 401 MISSING_TOKEN.
+
+    RBAC-04: All dashboard endpoints require valid JWT.
+    """
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        response = await ac.post("/api/v1/assist/7/refresh")
+
+    assert response.status_code == 401
+    assert response.json()["message"] == "MISSING_TOKEN"
+
+
+@pytest.mark.asyncio
+async def test_stream_without_cookie_returns_401():
+    """GET /api/v1/assist/{id}/stream without session cookie returns 401 SSE_AUTH_REQUIRED.
+
+    RBAC-07: SSE stream uses cookie-based auth (EventSource cannot send Authorization headers).
+    """
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        response = await ac.get("/api/v1/assist/7/stream")
+
+    assert response.status_code == 401
+    assert response.json()["message"] == "SSE_AUTH_REQUIRED"

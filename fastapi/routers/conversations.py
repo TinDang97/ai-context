@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from db.engine import async_session
 from db.models import ConversationBuffer, ConversationMeta, CustomerProfile, KvCache
+from dependencies.auth import AuthenticatedUser, get_required_user
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +127,7 @@ async def list_conversations(
     limit: int = 50,
     cursor: Optional[str] = None,
     session: AsyncSession = Depends(get_db_session),
+    user: AuthenticatedUser = Depends(get_required_user),
 ) -> PaginatedConversations:
     """Return paginated conversations sorted by created_at DESC (most recent first).
 
@@ -261,6 +263,7 @@ async def list_conversations(
 async def get_conversation_detail(
     conversation_id: str,
     session: AsyncSession = Depends(get_db_session),
+    user: AuthenticatedUser = Depends(get_required_user),
 ) -> ConversationDetailResponse:
     """Return full conversation detail: messages, contact info, channel, and AI analysis.
 

@@ -8,9 +8,10 @@ Provides:
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import APIRouter, Header, Request, Response
+from fastapi import APIRouter, Depends, Header, Request, Response
 from sse_starlette.sse import EventSourceResponse
 
+from dependencies.auth import AuthenticatedUser, get_required_user, get_required_user_from_cookie
 from services.assist_schemas import ContextCardResponse
 from services.assist_service import build_context_card
 from services.pg_cache import cache_get, cache_set
@@ -32,7 +33,10 @@ async def get_async_session():
 
 
 @router.get("/{conversation_id}/context", response_model=ContextCardResponse)
-async def get_context_card(conversation_id: str) -> ContextCardResponse:
+async def get_context_card(
+    conversation_id: str,
+    user: AuthenticatedUser = Depends(get_required_user),
+) -> ContextCardResponse:
     """Return the context card for a conversation.
 
     First checks kv_cache at `assist:card:{conversation_id}` (60s TTL).
@@ -82,6 +86,10 @@ async def stream_assist(
     The X-Accel-Buffering: no header is critical — it disables Nginx proxy buffering
     so SSE frames are flushed immediately to the browser.
 
+    RBAC-07: Cookie auth enforced inline (before EventSourceResponse) because
+    EventSource cannot send Authorization headers (W3C spec). Using Depends() here
+    would not raise the 401 before the SSE stream starts.
+
     Args:
         request: FastAPI Request for accessing app.state.pg_listener.
         conversation_id: Chatwoot conversation ID.
@@ -91,6 +99,9 @@ async def stream_assist(
         EventSourceResponse with assist_update events from PostgreSQL LISTEN/NOTIFY.
         Ping every 15s keeps the connection alive through Nginx proxy timeouts.
     """
+    # RBAC-07: Inline cookie auth — must happen before EventSourceResponse construction
+    # get_required_user_from_cookie raises HTTPException(401) if cookie absent/invalid
+    user = get_required_user_from_cookie(request)  # noqa: F841 — auth enforced, user unused
     pg_listener = request.app.state.pg_listener
     async with get_async_session() as session:
         generator = assist_event_generator(conversation_id, pg_listener, session, last_event_id=last_event_id)
@@ -102,7 +113,10 @@ async def stream_assist(
 
 
 @router.post("/{conversation_id}/refresh")
-async def refresh_assist(conversation_id: str) -> Response:
+async def refresh_assist(
+    conversation_id: str,
+    user: AuthenticatedUser = Depends(get_required_user),
+) -> Response:
     """Trigger a fresh assist analysis for a conversation.
 
     Resolves contact_id from ConversationMeta, then dispatches a generate_assist

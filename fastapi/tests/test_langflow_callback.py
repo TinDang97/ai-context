@@ -1,4 +1,9 @@
-"""Tests for Langflow callback endpoint — PostgreSQL-backed correlation lookup."""
+"""Tests for Langflow callback endpoint — PostgreSQL-backed correlation lookup.
+
+# RBAC-06: langflow callback exempt from JWT -- uses static Bearer token.
+# Auth for this endpoint uses LANGFLOW_CALLBACK_SECRET (static pre-shared key),
+# NOT a Supabase JWT Bearer token. All tests use the static secret directly.
+"""
 import asyncio
 from datetime import datetime, timezone, timedelta
 

@@ -5,10 +5,30 @@ Tests:
     6. HTTPException(401) returns {error: "UNAUTHORIZED", message: "..."}
     7. RequestValidationError returns {error: "VALIDATION_ERROR", message: "...", detail: {...}}
 """
+import time
+
+import jwt
 import pytest
 from httpx import AsyncClient, ASGITransport
 
 from main import app
+
+_TEST_JWT_SECRET = "test-jwt-secret-minimum-32-chars-xxxxxxxxxxxxxxxx"
+
+
+def _make_auth_header(*, user_role: str = "agent") -> dict:
+    now = int(time.time())
+    payload = {
+        "sub": "test-user-uuid",
+        "email": "test@example.com",
+        "role": "authenticated",
+        "aud": "authenticated",
+        "iat": now,
+        "exp": now + 3600,
+        "app_metadata": {"user_role": user_role},
+    }
+    token = jwt.encode(payload, _TEST_JWT_SECRET, algorithm="HS256")
+    return {"Authorization": f"Bearer {token}"}
 
 
 @pytest.mark.asyncio
@@ -22,7 +42,7 @@ async def test_http_exception_returns_envelope(db_session):
     app.dependency_overrides[conversations.get_db_session] = override_db
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            response = await ac.get("/api/v1/conversations/nonexistent-id/detail")
+            response = await ac.get("/api/v1/conversations/nonexistent-id/detail", headers=_make_auth_header())
     finally:
         app.dependency_overrides.clear()
 
@@ -62,8 +82,11 @@ async def test_http_exception_401_returns_unauthorized_envelope():
 async def test_validation_error_returns_envelope():
     """Sending invalid query param type returns VALIDATION_ERROR envelope with status 422."""
     # Send invalid limit (string instead of int) to trigger RequestValidationError
+    # Auth header required (Phase 25); FastAPI resolves auth before query param validation
+    # so an invalid Bearer token triggers 401, but a valid token lets validation run.
+    # We provide a valid token so the 422 can be reached.
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.get("/api/v1/conversations?limit=not-a-number")
+        response = await ac.get("/api/v1/conversations?limit=not-a-number", headers=_make_auth_header())
 
     assert response.status_code == 422
     body = response.json()
