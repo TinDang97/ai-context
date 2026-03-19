@@ -2,7 +2,7 @@
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { EmotionJourney } from "@/components/EmotionJourney";
+import { SentimentAreaTimeline } from "@/components/charts";
 import { ConversationSummary } from "@/components/ConversationSummary";
 import type { ConversationDetail } from "@/lib/types";
 import type { SentimentResult } from "@/lib/types";
@@ -129,7 +129,7 @@ export function ConversationDetailPanel({ detail }: ConversationDetailPanelProps
       </Card>
 
       {/* Emotion Journey */}
-      {journey.length > 0 && <EmotionJourney journey={journey} />}
+      {journey.length > 0 && <SentimentAreaTimeline journey={journey} />}
 
       {/* Key Facts */}
       {analysis.key_facts.length > 0 && (

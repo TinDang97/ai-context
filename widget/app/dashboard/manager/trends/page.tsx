@@ -4,6 +4,8 @@ import { useState } from "react";
 import {
   BarChart,
   Bar,
+  AreaChart,
+  Area,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -23,6 +25,7 @@ import { useEscalations } from "@/hooks/useEscalations";
 import { TrendKpiRow } from "@/components/manager/trends/TrendKpiRow";
 import { TopIssuesChart } from "@/components/manager/trends/TopIssuesChart";
 import { EscalationFeed } from "@/components/manager/trends/EscalationFeed";
+import { SentimentDistributionPie, ChannelBreakdownDonut } from "@/components/charts";
 
 const volumeConfig: ChartConfig = {
   chat: { label: "Chat", color: "var(--chart-1)" },
@@ -90,6 +93,7 @@ export default function TrendsPage() {
       )}
 
       {!analyticsLoading && !analyticsError && analyticsData && (
+        <>
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           {/* Volume chart */}
           <div className="rounded-lg border border-border bg-card p-4">
@@ -119,7 +123,7 @@ export default function TrendsPage() {
           <div className="rounded-lg border border-border bg-card p-4">
             <h3 className="text-sm font-semibold mb-3">Sentiment Trend</h3>
             <ChartContainer config={sentimentConfig} className="h-[220px] w-full">
-              <BarChart accessibilityLayer data={analyticsData.sentiment}>
+              <AreaChart accessibilityLayer data={analyticsData.sentiment}>
                 <CartesianGrid vertical={false} />
                 <XAxis
                   dataKey="date"
@@ -131,14 +135,21 @@ export default function TrendsPage() {
                 <YAxis tickLine={false} axisLine={false} tickMargin={8} />
                 <ChartTooltip content={<ChartTooltipContent />} />
                 <ChartLegend content={<ChartLegendContent />} />
-                <Bar dataKey="positive" stackId="a" fill="var(--color-positive)" isAnimationActive={false} />
-                <Bar dataKey="neutral" stackId="a" fill="var(--color-neutral)" isAnimationActive={false} />
-                <Bar dataKey="negative" stackId="a" fill="var(--color-negative)" isAnimationActive={false} />
-                <Bar dataKey="frustrated" stackId="a" fill="var(--color-frustrated)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
-              </BarChart>
+                <Area type="monotone" dataKey="positive" stackId="1" stroke="var(--color-positive)" fill="var(--color-positive)" fillOpacity={0.3} isAnimationActive={false} />
+                <Area type="monotone" dataKey="neutral" stackId="1" stroke="var(--color-neutral)" fill="var(--color-neutral)" fillOpacity={0.3} isAnimationActive={false} />
+                <Area type="monotone" dataKey="negative" stackId="1" stroke="var(--color-negative)" fill="var(--color-negative)" fillOpacity={0.3} isAnimationActive={false} />
+                <Area type="monotone" dataKey="frustrated" stackId="1" stroke="var(--color-frustrated)" fill="var(--color-frustrated)" fillOpacity={0.4} isAnimationActive={false} />
+              </AreaChart>
             </ChartContainer>
           </div>
         </div>
+
+        {/* Distribution charts */}
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <SentimentDistributionPie data={analyticsData.sentiment} />
+          <ChannelBreakdownDonut data={analyticsData.volume} />
+        </div>
+        </>
       )}
 
       {/* Top issues chart */}
