@@ -96,7 +96,7 @@ async def build_context_card(session: AsyncSession, contact_id: int) -> ContextC
         ValueError: If no CustomerProfile is found for contact_id.
     """
     result = await session.execute(
-        select(CustomerProfile).where(CustomerProfile.chatwoot_contact_id == contact_id)
+        select(CustomerProfile).where(CustomerProfile.chatwoot_contact_id == str(contact_id))
     )
     profile: CustomerProfile | None = result.scalar_one_or_none()
 
@@ -239,7 +239,7 @@ async def run_assist_pipeline(
         # 1. Load CustomerProfile + read buffer/summary under load_context span
         with langfuse.start_as_current_observation(name="load_context", as_type="span"):
             result = await session.execute(
-                select(CustomerProfile).where(CustomerProfile.chatwoot_contact_id == contact_id)
+                select(CustomerProfile).where(CustomerProfile.chatwoot_contact_id == str(contact_id))
             )
             profile: CustomerProfile | None = result.scalar_one_or_none()
 

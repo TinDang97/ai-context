@@ -106,12 +106,13 @@ async def _run_trigger(
             exc,
         )
         if retry_count < _MAX_RETRIES:
-            await trigger_langflow_flow.defer_async(
+            await trigger_langflow_flow.configure(
+                schedule_in={"seconds": 10 * (2 ** retry_count)},
+            ).defer_async(
                 conversation_id=conversation_id,
                 contact_id=contact_id,
                 context=context,
                 retry_count=retry_count + 1,
-                schedule_in={"seconds": 10 * (2 ** retry_count)},
             )
             return
         logger.error(

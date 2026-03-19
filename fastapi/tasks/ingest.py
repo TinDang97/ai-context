@@ -104,10 +104,9 @@ async def _run_buffer(
                     existing_job_id_str,
                 )
 
-        new_job_id = await trigger_extraction_task.defer_async(
-            conversation_id=conversation_id,
+        new_job_id = await trigger_extraction_task.configure(
             schedule_in={"seconds": _IDLE_TIMEOUT_SECONDS},
-        )
+        ).defer_async(conversation_id=conversation_id)
         await cache_set(session, timer_key, str(new_job_id), ttl_seconds=_IDLE_TIMEOUT_SECONDS + 60)
     else:
         # Production path: open a new session
@@ -126,10 +125,9 @@ async def _run_buffer(
                         existing_job_id_str,
                     )
 
-            new_job_id = await trigger_extraction_task.defer_async(
-                conversation_id=conversation_id,
+            new_job_id = await trigger_extraction_task.configure(
                 schedule_in={"seconds": _IDLE_TIMEOUT_SECONDS},
-            )
+            ).defer_async(conversation_id=conversation_id)
             await cache_set(session, timer_key, str(new_job_id), ttl_seconds=_IDLE_TIMEOUT_SECONDS + 60)
 
 

@@ -76,12 +76,13 @@ async def _run_extraction(
         if retry_count < _MAX_RETRIES:
             # Exponential backoff: 10s, 30s, 90s
             countdown = 10 * (3 ** retry_count)
-            await extract_conversation.defer_async(
+            await extract_conversation.configure(
+                schedule_in={"seconds": countdown},
+            ).defer_async(
                 conversation_id=conversation_id,
                 messages=messages,
                 contact_meta=contact_meta,
                 retry_count=retry_count + 1,
-                schedule_in={"seconds": countdown},
             )
             return
 
@@ -238,12 +239,13 @@ async def _run_voice_extraction(
 
         if retry_count < _MAX_RETRIES:
             countdown = 10 * (3 ** retry_count)
-            await extract_voice_conversation.defer_async(
+            await extract_voice_conversation.configure(
+                schedule_in={"seconds": countdown},
+            ).defer_async(
                 conversation_id=conversation_id,
                 audio_url=audio_url,
                 contact_meta=contact_meta,
                 retry_count=retry_count + 1,
-                schedule_in={"seconds": countdown},
             )
             return
 

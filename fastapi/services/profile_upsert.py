@@ -40,7 +40,7 @@ async def upsert_customer_profile(
     now = datetime.now(timezone.utc)
 
     result = await session.execute(
-        select(CustomerProfile).where(CustomerProfile.chatwoot_contact_id == contact_id)
+        select(CustomerProfile).where(CustomerProfile.chatwoot_contact_id == str(contact_id))
     )
     profile = result.scalar_one_or_none()
 

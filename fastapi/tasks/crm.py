@@ -95,7 +95,7 @@ async def _run_crm_enrich(
         # Load CustomerProfile from DB
         result = await session.execute(
             select(CustomerProfile).where(
-                CustomerProfile.chatwoot_contact_id == contact_id
+                CustomerProfile.chatwoot_contact_id == str(contact_id)
             )
         )
         profile = result.scalar_one_or_none()
@@ -135,12 +135,13 @@ async def _run_crm_enrich(
         )
         if retry_count < _MAX_RETRIES:
             countdown = 10 * (3 ** retry_count)
-            await enrich_crm_contact.defer_async(
+            await enrich_crm_contact.configure(
+                schedule_in={"seconds": countdown},
+            ).defer_async(
                 conversation_id=conversation_id,
                 contact_id=contact_id,
                 channel=channel,
                 retry_count=retry_count + 1,
-                schedule_in={"seconds": countdown},
             )
             return
         # Max retries exhausted — log and return cleanly (CRM writes must not block)
