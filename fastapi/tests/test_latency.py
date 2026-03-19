@@ -1,10 +1,10 @@
 """Integration tests for assist pipeline latency and connection health.
 
-These tests require a real ANTHROPIC_API_KEY to make live Claude API calls.
+These tests require a real GOOGLE_API_KEY to make live Gemini API calls.
 They are skipped automatically in CI when the key is not set.
 
 Run:
-    cd fastapi && ANTHROPIC_API_KEY=sk-... uv run pytest tests/test_latency.py -x -v -s
+    cd fastapi && GOOGLE_API_KEY=... uv run pytest tests/test_latency.py -x -v -s
 """
 import asyncio
 import json
@@ -18,8 +18,8 @@ from sqlalchemy.orm import sessionmaker
 from db.models import Base, ConversationBuffer, CustomerProfile
 from services.assist_service import run_assist_pipeline
 
-_HAS_API_KEY = bool(os.environ.get("ANTHROPIC_API_KEY"))
-_SKIP_REASON = "ANTHROPIC_API_KEY not set — integration test skipped"
+_HAS_API_KEY = bool(os.environ.get("GOOGLE_API_KEY"))
+_SKIP_REASON = "GOOGLE_API_KEY not set — integration test skipped"
 
 
 # ---------------------------------------------------------------------------
@@ -113,7 +113,7 @@ async def latency_db():
 async def test_p95_latency_under_3s(latency_db):
     """10 concurrent assist calls must complete with p95 < 3 seconds.
 
-    Uses real Anthropic API (requires ANTHROPIC_API_KEY). In-memory SQLite DB
+    Uses real Gemini API (requires GOOGLE_API_KEY). In-memory SQLite DB
     ensures no external storage dependencies.
     """
     session_factory, _ = latency_db
